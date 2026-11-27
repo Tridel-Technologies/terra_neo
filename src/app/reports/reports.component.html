@@ -1,60 +1,74 @@
 <div class="report_main">
   <div class="files_container">
-    <h4
-      style="
-        align-self: flex-start;
-        margin-left: 20px;
-        color: var(--font-color);
-      "
-    >
-      Explorer
-    </h4>
-
-    <div class="folder" *ngFor="let folder of files_list; let i = index">
-      <div class="folder-header" (click)="toggleFolder(i, folder.folder_id)">
-        <ng-container *ngIf="expandedFolders[i]; else closedFolder">
-          <!-- Opened Folder SVG -->
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 30 30"
-            width="30px"
-            height="30px"
-            fill="var(--folder-color1)"
-          >
-            <path
-              d="M 5 4 C 3.895 4 3 4.895 3 6 L 3 9 L 3 11 L 22 11 L 27 11 L 27 8 C 27 6.895 26.105 6 25 6 L 12.199219 6 L 11.582031 4.9707031 C 11.221031 4.3687031 10.570187 4 9.8671875 4 L 5 4 z M 2.5019531 13 C 1.4929531 13 0.77040625 13.977406 1.0664062 14.941406 L 4.0351562 24.587891 C 4.2941563 25.426891 5.0692656 26 5.9472656 26 L 15 26 L 24.052734 26 C 24.930734 26 25.705844 25.426891 25.964844 24.587891 L 28.933594 14.941406 C 29.229594 13.977406 28.507047 13 27.498047 13 L 15 13 L 2.5019531 13 z"
-            />
-          </svg>
-        </ng-container>
-
-        <ng-template #closedFolder>
-          <!-- Closed Folder SVG -->
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 30 30"
-            width="30px"
-            height="30px"
-            fill="var(--folder-color1)"
-          >
-            <path
-              d="M 4 3 C 2.895 3 2 3.895 2 5 L 2 8 L 13 8 L 28 8 L 28 7 C 28 5.895 27.105 5 26 5 L 11.199219 5 L 10.582031 3.9707031 C 10.221031 3.3687031 9.5701875 3 8.8671875 3 L 4 3 z M 3 10 C 2.448 10 2 10.448 2 11 L 2 23 C 2 24.105 2.895 25 4 25 L 26 25 C 27.105 25 28 24.105 28 23 L 28 11 C 28 10.448 27.552 10 27 10 L 3 10 z"
-            />
-          </svg>
-        </ng-template>
-        <div class="folder-info">
-          <p>
-            {{ folder.folder_name }}<br /><span>{{
-              folder.timestamp | date : "short"
-            }}</span>
-          </p>
+    <div class="explorer-header">
+      <div class="explorer-title-box">
+        <div class="explorer-icon-glow">
+          <i class="pi pi-folder-open"></i>
         </div>
-        <span class="arrow">{{ expandedFolders[i] ? "▾" : "▸" }}</span>
+        <div class="explorer-text">
+          <span class="explorer-title">Explorer</span>
+          <span class="explorer-subtitle">Project Files</span>
+        </div>
+      </div>
+      <span class="folder-total-badge" title="Total Folders">{{ files_list.length || 0 }}</span>
+      <svg width="0" height="0" style="position: absolute; width: 0; height: 0; pointer-events: none;" aria-hidden="true">
+        <defs>
+          <linearGradient id="repFolderGradOpen" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#4194ff" />
+            <stop offset="100%" stop-color="#2962ff" />
+          </linearGradient>
+          <linearGradient id="repFolderGradFront" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#64b5f6" />
+            <stop offset="100%" stop-color="#4194ff" />
+          </linearGradient>
+          <linearGradient id="repFolderGradClosed" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#4194ff" />
+            <stop offset="100%" stop-color="#1e88e5" />
+          </linearGradient>
+        </defs>
+      </svg>
+    </div>
+
+    <div
+      class="folder"
+      [class.folder-expanded]="expandedFolders[i]"
+      *ngFor="let folder of files_list; let i = index"
+    >
+      <div class="folder-header" (click)="toggleFolder(i, folder.folder_id)">
+        <div class="folder-icon-wrapper" [class.folder-open]="expandedFolders[i]">
+          <svg *ngIf="expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z" fill="url(#repFolderGradOpen)" />
+            <path d="M2.5 10H21.5L19.5 19H4.5L2.5 10Z" fill="url(#repFolderGradFront)" opacity="0.9" />
+          </svg>
+          <svg *ngIf="!expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z" fill="url(#repFolderGradClosed)" />
+          </svg>
+        </div>
+
+        <div class="folder-info">
+          <div class="folder-name-row">
+            <span class="folder-name" [title]="folder.folder_name">{{ folder.folder_name }}</span>
+          </div>
+          <div class="folder-meta-row">
+            <span class="folder-file-count">
+              <i class="pi pi-file"></i> {{ folder.files.length || 0 }}
+            </span>
+            <span class="folder-date" *ngIf="folder.timestamp">
+              {{ folder.timestamp | date : "shortDate" }}
+            </span>
+          </div>
+        </div>
+
+        <div class="arrow-container">
+          <i class="pi pi-chevron-right folder-chevron" [class.rotated]="expandedFolders[i]"></i>
+        </div>
       </div>
 
       <div class="file-list" *ngIf="expandedFolders[i]">
         <div
-          [ngClass]="getFileClass(f.file_name, f.file_id)"
           *ngFor="let f of folder.files"
+          class="file-item-wrapper"
+          [ngClass]="getFileClass(f.file_name, f.file_id)"
           (click)="
             toggleFileSelection(
               f.file_name,
@@ -64,15 +78,22 @@
             )
           "
         >
-          <img [src]="getFileImage(f.file_name)" alt="file" />
-          <p>{{ f.file_name }}</p>
-          <i
+          <div class="file-icon-box">
+            <img [src]="getFileImage(f.file_name)" alt="file" class="file-type-icon" />
+          </div>
+          <div class="file-details">
+            <span class="file-name-text" [title]="f.file_name">{{ f.file_name }}</span>
+          </div>
+          <span
             *ngIf="f.is_processed"
-            class="pi pi-file-edit"
-            style="font-size: 1rem; color: var(--font-color)"
-            title="Processed File"
-          ></i>
-          <!-- <span class="view-btn" (click)="open_file(f)">View</span> -->
+            class="processed-badge"
+            title="Processed Dataset Ready"
+          >
+            <i class="pi pi-bolt"></i>
+          </span>
+        </div>
+        <div *ngIf="!folder.files || folder.files.length === 0" class="empty-folder-hint">
+          <i class="pi pi-inbox"></i> No files in folder
         </div>
       </div>
     </div>
@@ -83,7 +104,7 @@
       #dt
       [value]="showToggleTable ? toggleTableData : main_table"
       [columns]="showToggleTable ? summaryColumns : selectedColumns"
-      [tableStyle]="{ 'min-width': '50rem' }"
+      [tableStyle]="{ 'min-width': tableMinWidth }"
       [globalFilterFields]="globalFilterFields"
       [paginator]="true"
       [rows]="15"
@@ -96,9 +117,6 @@
       selectionMode="multiple"
       currentPageReportTemplate="Showing {first} to {last} of {totalRecords} Entries"
       [filterDelay]="0"
-      [tableStyle]="{ 'min-width': '50rem' }"
-      responsiveLayout="stack"
-      [breakpoint]="'260px'"
       stripedRows="tr"
       rowHover="true"
       showCurrentPageReport="true"
@@ -122,11 +140,12 @@
                 [(ngModel)]="selectedColumns"
                 optionLabel="header"
                 selectedItemsLabel="{0} columns selected"
-                [style]="{ 'min-width': '200px' }"
+                [style]="{ 'min-width': '200px', 'max-width': '400px' }"
                 placeholder="Choose Columns"
                 [filter]="true"
                 [showToggleAll]="true"
-                [maxSelectedLabels]="9"
+                [maxSelectedLabels]="3"
+                (onSelectAllChange)="onColumnsSelectAllChange($event)"
               />
             </div>
           </div>
@@ -213,7 +232,7 @@
         let-i="rowIndex"
       >
         <!-- <tr [ngClass]="[getRowClass(row), rowMatchesSearch(row, columns) ? 'highlight-row' : '']"> -->
-        <tr [ngClass]="getRowClass(row)">
+        <tr [ngClass]="getRowClass(row)" [ngStyle]="getRowStyle(row)">
           <!-- <tr [ngClass]="{ 'highlight-row': rowMatchesSearch(row, columns) }" [ngStyle]="getRowStyle(row)"> -->
           <!-- [ngStyle]="{'background-color': row.highlight ? '#ffeb3b' : (row.high_water_level === 1 ? '#a5efd7' : '') }" -->
           <td class="centered-cell">{{ i + 1 }}</td>
@@ -233,3 +252,9 @@
     </p-table>
   </div>
 </div>
+
+<app-loader
+  *ngIf="loading || isFilesLoading"
+  [message]="isFilesLoading ? 'Loading Survey Files...' : 'Loading Report Data...'"
+  [subMessage]="isFilesLoading ? 'Retrieving survey files from server...' : 'Processing acoustic ensembles & telemetry data...'"
+></app-loader>

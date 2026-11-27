@@ -4,81 +4,69 @@
         <input type="text">
         <button>Create</button>
     </div> -->
-  <h3>Explorer</h3>
-  <h5>Processed Data</h5>
+  <div class="explorer-header settings-explorer-header">
+    <div class="explorer-title-box">
+      <div class="explorer-icon-glow">
+        <i class="pi pi-folder-open"></i>
+      </div>
+      <div class="explorer-text">
+        <span class="explorer-title">Explorer</span>
+        <span class="explorer-subtitle">Folder Configuration & Units</span>
+      </div>
+    </div>
+    <span class="folder-total-badge" title="Total Folders">{{ (processedFiles.length || 0) + (non_processed.length || 0)
+      }} Folders</span>
+  </div>
+
+  <div class="settings-section-badge">
+    <i class="pi pi-check-circle"></i>
+    <span>Processed Data</span>
+  </div>
 
   <!-- FOLDER VIEW -->
-  <div
-    class="files_cont"
-    *ngIf="openedFile2.length === 0"
-    (contextmenu)="onContainerRightClick($event)"
-  >
+  <div class="files_cont" *ngIf="openedFile2.length === 0" (contextmenu)="onContainerRightClick($event)">
     <ng-container *ngFor="let folder of processedFiles">
-      <div
-        class="Folder"
-        (click)="Foldertaped2(folder.files, folder)"
-        *ngIf="folder.files"
-      >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 30 30"
-          width="30px"
-          height="30px"
-          fill="var(--folder-color1)"
-        >
-          <path
-            d="M 4 3 C 2.895 3 2 3.895 2 5 L 2 8 L 13 8 L 28 8 L 28 7 C 28 5.895 27.105 5 26 5 L 11.199219 5 L 10.582031 3.9707031 C 10.221031 3.3687031 9.5701875 3 8.8671875 3 L 4 3 z M 3 10 C 2.448 10 2 10.448 2 11 L 2 23 C 2 24.105 2.895 25 4 25 L 26 25 C 27.105 25 28 24.105 28 23 L 28 11 C 28 10.448 27.552 10 27 10 L 3 10 z"
-          />
-        </svg>
-        <p>{{ folder.folder_name }}</p>
+      <div class="Folder" (click)="Foldertaped2(folder.files, folder)" *ngIf="folder.files"
+        [title]="folder.folder_name">
+        <div class="settings-folder-icon">
+          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path
+              d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z"
+              fill="url(#setFolderGradProc)" />
+            <defs>
+              <linearGradient id="setFolderGradProc" x1="3" y1="4.8" x2="21" y2="19" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#00c853" />
+                <stop offset="1" stop-color="#009624" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <p class="folder-title-text">{{ folder.folder_name }}</p>
+        <span class="settings-file-badge">{{ folder.files.length || 0 }} files</span>
       </div>
     </ng-container>
   </div>
-  <h2
-    style="
-      font-size: 17px;
-      font-weight: 600;
-      color: var(--font-color);
-      margin-bottom: 3px;
-    "
-    *ngIf="openedFile2.length !== 0"
-    (click)="back2()"
-  >
-    <i
-      class="fa-solid fa-arrow-left"
-      style="
-        align-self: center;
-        margin-top: 5px;
-        font-size: 17px;
-        cursor: pointer;
-      "
-    ></i>
-    {{ tappedFolder2.folder_name }}/
-  </h2>
+
+  <div class="settings-breadcrumb-btn" *ngIf="openedFile2.length !== 0" (click)="back2()">
+    <i class="pi pi-arrow-left"></i>
+    <span class="crumb-parent">Processed Data</span>
+    <span class="crumb-sep">/</span>
+    <span class="crumb-active">{{ tappedFolder2.folder_name }}</span>
+  </div>
 
   <!-- FILE VIEW -->
   <div class="files_list" *ngIf="openedFile2.length !== 0">
-    <div
-      class="Folder"
-      *ngFor="let file of openedFile2"
-      (click)="setUnits(file)"
-    >
-      <img [src]="getFileClass(file.file_name)" alt="" />
-      <p>{{ file.file_name }}</p>
+    <div class="Folder file-card" *ngFor="let file of openedFile2" (click)="setUnits(file)" [title]="file.file_name">
+      <img [src]="getFileClass(file.file_name)" alt="file" />
+      <p class="folder-title-text">{{ file.file_name }}</p>
     </div>
   </div>
   <!-- (contextmenu)="onFileRightClick($event, file)" -->
 
   <!-- CONTEXT MENU -->
-  <div
-    class="context-menu2"
-    *ngIf="contextMenu.visible"
-    [style.left.px]="contextMenu.x"
-    [style.top.px]="contextMenu.y"
-  >
+  <div class="context-menu2" *ngIf="contextMenu.visible" [style.left.px]="contextMenu.x" [style.top.px]="contextMenu.y">
     <ng-container *ngIf="contextMenu.type === 'file'">
-      <div
-        (click)="moveFile({
+      <div (click)="moveFile({
           file_name: '',
           file_id: 2,
           is_processed: true,
@@ -91,8 +79,7 @@
           datetime_unit: '',
           min_date: '',
           max_date: '',
-        })"
-      >
+        })">
         Move
       </div>
       <div (click)="cancelContext()">Cancel</div>
@@ -107,78 +94,55 @@
     </ng-container>
   </div>
 
-  <h5>Raw Data</h5>
+  <div class="settings-section-badge" style="margin-top: 18px;">
+    <i class="pi pi-database"></i>
+    <span>Raw Data</span>
+  </div>
+
   <!-- FOLDER VIEW -->
-  <div
-    class="files_cont"
-    *ngIf="openedFile.length === 0"
-    (contextmenu)="onContainerRightClick($event)"
-  >
+  <div class="files_cont" *ngIf="openedFile.length === 0" (contextmenu)="onContainerRightClick($event)">
     <ng-container *ngFor="let folder of non_processed">
-      <div
-        class="Folder"
-        (click)="Foldertaped(folder.files, folder)"
-        (contextmenu)="onFolderRightClick($event, folder)"
-      >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 30 30"
-          width="30px"
-          height="30px"
-          fill="var(--folder-color1)"
-        >
-          <path
-            d="M 4 3 C 2.895 3 2 3.895 2 5 L 2 8 L 13 8 L 28 8 L 28 7 C 28 5.895 27.105 5 26 5 L 11.199219 5 L 10.582031 3.9707031 C 10.221031 3.3687031 9.5701875 3 8.8671875 3 L 4 3 z M 3 10 C 2.448 10 2 10.448 2 11 L 2 23 C 2 24.105 2.895 25 4 25 L 26 25 C 27.105 25 28 24.105 28 23 L 28 11 C 28 10.448 27.552 10 27 10 L 3 10 z"
-          />
-        </svg>
-        <p>{{ folder.folder_name }}</p>
+      <div class="Folder" (click)="Foldertaped(folder.files, folder)" (contextmenu)="onFolderRightClick($event, folder)"
+        [title]="folder.folder_name">
+        <div class="settings-folder-icon">
+          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path
+              d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z"
+              fill="url(#setFolderGradRaw)" />
+            <defs>
+              <linearGradient id="setFolderGradRaw" x1="3" y1="4.8" x2="21" y2="19" gradientUnits="userSpaceOnUse">
+                <stop stop-color="var(--folder-color1, #4194ff)" />
+                <stop offset="1" stop-color="var(--folder-color2, #1e88e5)" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <p class="folder-title-text">{{ folder.folder_name }}</p>
+        <span class="settings-file-badge">{{ folder.files.length || 0 }} files</span>
       </div>
     </ng-container>
   </div>
-  <h2
-    style="
-      font-size: 17px;
-      font-weight: 600;
-      color: var(--font-color);
-      margin-bottom: 3px;
-    "
-    *ngIf="openedFile.length !== 0"
-    (click)="back()"
-  >
-    <i
-      class="fa-solid fa-arrow-left"
-      style="
-        align-self: center;
-        margin-top: 5px;
-        font-size: 17px;
-        cursor: pointer;
-      "
-    ></i>
-    {{ tappedFolder.folder_name }}/
-  </h2>
+
+  <div class="settings-breadcrumb-btn" *ngIf="openedFile.length !== 0" (click)="back()">
+    <i class="pi pi-arrow-left"></i>
+    <span class="crumb-parent">Raw Data</span>
+    <span class="crumb-sep">/</span>
+    <span class="crumb-active">{{ tappedFolder.folder_name }}</span>
+  </div>
+
   <!-- FILE VIEW -->
   <div class="files_list" *ngIf="openedFile.length !== 0">
-    <div
-      class="Folder"
-      *ngFor="let file of openedFile"
-      (contextmenu)="onFileRightClick($event, file)"
-      (click)="setUnits(file)"
-    >
-      <img [src]="getFileClass(file.file_name)" alt="" />
-      <p>{{ file.file_name }}</p>
+    <div class="Folder file-card" *ngFor="let file of openedFile" (contextmenu)="onFileRightClick($event, file)"
+      (click)="setUnits(file)" [title]="file.file_name">
+      <img [src]="getFileClass(file.file_name)" alt="file" />
+      <p class="folder-title-text">{{ file.file_name }}</p>
     </div>
   </div>
 
   <!-- CONTEXT MENU -->
-  <div
-    class="context-menu"
-    *ngIf="contextMenu.visible"
-    [style.left.px]="contextMenu.x"
-    [style.top.px]="contextMenu.y"
-  >
+  <div class="context-menu" *ngIf="contextMenu.visible" [style.left.px]="contextMenu.x" [style.top.px]="contextMenu.y">
     <ng-container *ngIf="contextMenu.type === 'file'">
-      <div
-        (click)="moveFile({
+      <div (click)="moveFile({
           file_name: '',
           file_id: 2,
           is_processed: true,
@@ -191,8 +155,7 @@
           datetime_unit: '',
           min_date: '',
           max_date: '',
-        })"
-      >
+        })">
         Move
       </div>
       <div (click)="cancelContext()">Cancel</div>
@@ -213,33 +176,17 @@
     <span class="header-icon">
       <i class="fa-solid fa-cog"></i>
     </span>
-    <span><h2>Parameter Settings</h2></span>
-    <button
-      style="
-        margin-left: auto;
-        cursor: pointer;
-        border-radius: 10px;
-        background-color: var(--button-bg);
-        color: var(--tooltip-text);
-        padding: 8px 15px;
-        border: none;
-      "
-      (click)="exportHeader()"
-    >
-      Export Header
-    </button>
+    <span>
+      <h2>Parameter Settings</h2>
+    </span>
   </div>
 
   <div class="parameter-grid">
-    <div
-      *ngFor="let param of unitSettings; let i = index"
-      class="parameter-row"
-      [ngStyle]="
+    <div *ngFor="let param of unitSettings; let i = index" class="parameter-row" [ngStyle]="
         i === unitSettings.length - 1
           ? { 'grid-column': 'span 2' }
           : { 'grid-column': 'span 1' }
-      "
-    >
+      ">
       <div class="parameter-card">
         <div class="parameter-content">
           <span class="parameter-icon">
@@ -249,15 +196,9 @@
         </div>
       </div>
       <div class="unit-selection">
-        <div
-          class="tooltip-container"
-          *ngFor="let unit of param.units; let j = index"
-        >
-          <button
-            class="unit-button"
-            [class.selected]="selectedUnits[param.key] === unit"
-            (click)="selectUnit(param.key, unit)"
-          >
+        <div class="tooltip-container" *ngFor="let unit of param.units; let j = index">
+          <button class="unit-button" [class.selected]="selectedUnits[param.key] === unit"
+            (click)="selectUnit(param.key, unit)">
             {{ param.unitslabels[j] }}
           </button>
           <span class="tooltip-text">{{ getTooltip(param.key, unit) }}</span>
@@ -295,3 +236,6 @@
     </div>
   </div> -->
 </div>
+
+<app-loader *ngIf="loading" [message]="'Loading File System...'"
+  [subMessage]="'Scanning folders and file configurations...'"></app-loader>

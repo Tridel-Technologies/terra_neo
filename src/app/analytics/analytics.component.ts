@@ -6,6 +6,7 @@ import {
   ElementRef,
   AfterViewInit,
   HostBinding,
+  HostListener,
   ChangeDetectorRef,
   OnDestroy,
   NgZone,
@@ -22,6 +23,7 @@ import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { HttpClient, HttpClientModule } from '@angular/common/http';
 import { ToastrService } from 'ngx-toastr';
 import { SelectModule } from 'primeng/select';
+import { MultiSelectModule } from 'primeng/multiselect';
 import { ColorPickerModule } from 'primeng/colorpicker';
 import { CalendarModule } from 'primeng/calendar';
 import { DatePickerModule } from 'primeng/datepicker';
@@ -32,6 +34,7 @@ import { ThemeService } from '../theme_service/theme.service';
 import { UnitSettings } from '../settings/unit.service';
 import { GlobalConfig } from '../global/app.global';
 import { Input } from '@angular/core';
+import { LoaderComponent } from '../widget/loader/loader.component';
 
 interface Files {
   id: number;
@@ -104,10 +107,12 @@ interface fileData {
     ButtonModule,
     HttpClientModule,
     SelectModule,
+    MultiSelectModule,
     ColorPickerModule,
     CalendarModule,
     CascadeSelectModule,
     DatePickerModule,
+    LoaderComponent,
   ],
   templateUrl: './analytics.component.html',
   styleUrl: './analytics.component.css',
@@ -159,6 +164,35 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
   private midChartInstance?: EChartsType;
 
   selectedChart: string = 'line';
+
+  // Dynamic Bin & Percentage Flow Properties
+  availableBins: number[] = [];
+  availableBinOptions: { label: string; value: number }[] = [];
+  availableRoseBins: number[] = [];
+  availableRoseBinOptions: { label: string; value: number }[] = [];
+  selectedBins: number[] = [];
+  selectedRoseBins: number[] = [];
+  validRoseBinsForRange: number[] = [];
+  userExplicitlyClearedBins: boolean = false;
+  userExplicitlyClearedRoseBins: boolean = false;
+  binColors: { [bin: number]: string } = {};
+  isVrs: boolean = false;
+  showBinColorPalette: boolean = false;
+  isProcessing: boolean = false;
+  percentageFlow: number = 50;
+  selectedPercentagePreset: string | number = 50;
+  currentFileId: number | null = null;
+  activeProcessBin: number = 1;
+  private defaultBinPalette: string[] = [
+    '#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd',
+    '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf',
+    '#393b79', '#5254a3', '#6b6ecf', '#9c9ede', '#637939',
+    '#8ca252', '#b5cf6b', '#cedb9c', '#8c6d31', '#bd9e39',
+    '#e7ba52', '#e7cb94', '#843c39', '#ad494a', '#d6616b',
+    '#e7969c', '#7b4173', '#a55194', '#ce6dbd', '#de9ed6',
+    '#3182bd', '#e6550d', '#31a354', '#756bb1', '#08519c',
+    '#a63603', '#006d2c', '#54278f'
+  ];
   PolarSelectedInterVal: number | 'all' = 60;
 
   selectedPolarDateRange: Date[] = []; // Changed from single date to date range
@@ -193,7 +227,8 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     datetime: '',
   };
 
-  onColorChange(color: string, type: string): void {
+  onColorChange(event: any, type: string): void {
+    const color = event?.value ?? event ?? (this as any)[type];
     if (type === 'tideChartColor') {
       this.tideChartColor = color;
       this.Tide();
@@ -242,59 +277,66 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     this.files_list = [];
-    this.http.get(`${this.baseUrl}files`).subscribe((response: any) => {
-      this.files_list = response['data'];
-      this.expandedFolders = this.files_list.map(() => false);
-      this.fileID = this.base.fileId!;
+    this.http.get(`${this.baseUrl}files`).subscribe({
+      next: (response: any) => {
+        this.isFilesLoading = false;
+        this.files_list = response['data'] || [];
+        this.expandedFolders = this.files_list.map(() => false);
+        this.fileID = this.base.fileId!;
 
-      let folderIndex = -1;
-      let selectedFile = null;
-      let selectedFolder = null;
+        let folderIndex = -1;
+        let selectedFile = null;
+        let selectedFolder = null;
 
-      if (this.fileID) {
-        folderIndex = this.files_list.findIndex((folder) =>
-          folder.files.some((file) => file.file_id === this.fileID)
-        );
-        if (folderIndex !== -1) {
-          selectedFolder = this.files_list[folderIndex];
-          selectedFile = selectedFolder.files.find(
-            (file) => file.file_id === this.fileID
+        if (this.fileID) {
+          folderIndex = this.files_list.findIndex((folder) =>
+            folder.files.some((file) => file.file_id === this.fileID)
           );
+          if (folderIndex !== -1) {
+            selectedFolder = this.files_list[folderIndex];
+            selectedFile = selectedFolder.files.find(
+              (file) => file.file_id === this.fileID
+            );
+          }
         }
-      }
 
-      // If no matching file found, fallback to first folder with files
-      if (folderIndex === -1) {
-        folderIndex = this.files_list.findIndex(
-          (folder) => folder.files && folder.files.length > 0
+        // If no matching file found, fallback to first folder with files
+        if (folderIndex === -1) {
+          folderIndex = this.files_list.findIndex(
+            (folder) => folder.files && folder.files.length > 0
+          );
+          if (folderIndex !== -1) {
+            selectedFolder = this.files_list[folderIndex];
+            selectedFile = selectedFolder.files[0];
+          }
+        }
+
+        // Expand the matched folder
+        this.expandedFolders = this.files_list.map(
+          (_, index) => index === folderIndex
         );
-        if (folderIndex !== -1) {
-          selectedFolder = this.files_list[folderIndex];
-          selectedFile = selectedFolder.files[0];
+
+        // Set folder and file details if found
+        if (selectedFolder && selectedFile) {
+          this.openedFolder = selectedFolder.folder_id;
+          this.selected_folder_name = selectedFolder.folder_name;
+
+          this.selectedFiles = [
+            {
+              file_name: selectedFile.file_name,
+              file_id: selectedFile.file_id,
+            },
+          ];
+          this.opened_file = selectedFile.file_name;
+
+          // Fetch data for the file
+          this.open_file(selectedFile.file_id);
         }
-      }
-
-      // Expand the matched folder
-      this.expandedFolders = this.files_list.map(
-        (_, index) => index === folderIndex
-      );
-
-      // Set folder and file details if found
-      if (selectedFolder && selectedFile) {
-        this.openedFolder = selectedFolder.folder_id;
-        this.selected_folder_name = selectedFolder.folder_name;
-
-        this.selectedFiles = [
-          {
-            file_name: selectedFile.file_name,
-            file_id: selectedFile.file_id,
-          },
-        ];
-        this.opened_file = selectedFile.file_name;
-
-        // Fetch data for the file
-        this.open_file(selectedFile.file_id);
-      }
+      },
+      error: (err) => {
+        console.error('Error fetching files:', err);
+        this.isFilesLoading = false;
+      },
     });
     this.viewModes = [
       {
@@ -325,8 +367,6 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       this.show = true;
     }
     this.subscribeToThemeChanges();
-
-    this.isFilesLoading = false;
 
     const datetimeValue = JSON.parse(
       localStorage.getItem('unitSettings') ?? '{}'
@@ -363,36 +403,18 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     folder_name: string
   ) {
     this.base.fileId = file_id;
-    // this.dir = false;
+    this.fileID = file_id;
+    this.opened_file = fileName;
     this.selected_folder_name = folder_name;
     this.isLive = true;
-    // const isCtrlPressed = event.ctrlKey || event.metaKey; // Detect if Ctrl (Windows/Linux) or Cmd (Mac) is pressed
-
-    // if (isCtrlPressed) {
-    //   this.isMulti = true;
-    //   // If Ctrl/Cmd is pressed, toggle file selection
-    //   const index = this.selectedFiles.indexOf(fileName);
-    //   if (index === -1) {
-    //     this.selectedFiles.push({
-    //       file_name: fileName,
-    //       file_id:file_id
-    //     });  // Add file to selection
-    //     console.log(this.selectedFiles)
-    //     this.open_file(fileName, file_id)
-    //   } else {
-    //     this.selectedFiles.splice(index, 1);  // Remove file from selection
-    //   }
-    // } else {
     this.isMulti = false;
-    // If Ctrl/Cmd is not pressed, select this file and deselect all others
     this.selectedFiles = [
       {
         file_name: fileName,
         file_id: file_id,
       },
-    ]; // Only keep the clicked file selected
+    ];
     this.open_file(file_id);
-    // }
   }
 
   getFileImage(fileName: string): string {
@@ -407,8 +429,574 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         return 'assets/file.png'; // Default file image
     }
   }
+  onSelectAllBinsChange(event: any): void {
+    const checked = !!event?.checked;
+    this.userExplicitlyClearedBins = !checked;
+    this.selectedBins = checked ? [...this.availableBins] : [];
+    this.onBinSelectionChange();
+  }
+
+  selectAllBins(): void {
+    this.userExplicitlyClearedBins = false;
+    this.selectedBins = [...this.availableBins];
+    this.onBinSelectionChange();
+  }
+
+  clearAllBins(): void {
+    this.userExplicitlyClearedBins = true;
+    this.selectedBins = [];
+    this.onBinSelectionChange();
+  }
+
+  onRoseSelectAllChange(event: any): void {
+    const checked = !!event?.checked;
+    this.userExplicitlyClearedRoseBins = !checked;
+    this.selectedRoseBins = checked ? [...this.availableRoseBins] : [];
+    this.validRoseBinsForRange = (this.selectedRoseBins || []).filter((b) =>
+      this.availableRoseBins.includes(b)
+    );
+    if (this.selectedRoseBins.length === 0) {
+      this.cleanupRoseCharts();
+    } else {
+      this.midpolar();
+    }
+  }
+
+  selectAllRoseBins(): void {
+    this.userExplicitlyClearedRoseBins = false;
+    this.selectedRoseBins = [...this.availableRoseBins];
+    this.validRoseBinsForRange = [...this.availableRoseBins];
+    this.midpolar();
+  }
+
+  clearAllRoseBins(): void {
+    this.userExplicitlyClearedRoseBins = true;
+    this.selectedRoseBins = [];
+    this.validRoseBinsForRange = [];
+    this.cleanupRoseCharts();
+  }
+
+  onRoseBinSelectionChange(): void {
+    if (this.selectedRoseBins && this.selectedRoseBins.length > 0) {
+      this.userExplicitlyClearedRoseBins = false;
+      this.validRoseBinsForRange = (this.selectedRoseBins || []).filter((b) =>
+        this.availableRoseBins.includes(b)
+      );
+      this.midpolar();
+    } else {
+      this.userExplicitlyClearedRoseBins = true;
+      this.validRoseBinsForRange = [];
+      this.cleanupRoseCharts();
+    }
+  }
+
+  private cleanupRoseCharts(): void {
+    this.chartInstances.forEach((chart) => {
+      const dom = chart.getDom();
+      if (dom && dom.id && dom.id.startsWith('midpolar')) {
+        if (!chart.isDisposed()) {
+          chart.dispose();
+        }
+      }
+    });
+    this.chartInstances = this.chartInstances.filter((c) => !c.isDisposed());
+  }
+
+  hasValidPolarData(bin: number, startDate?: string, endDate?: string): boolean {
+    if (!this.fullData || this.fullData.length === 0) return false;
+    const dateStart = startDate ? new Date(startDate) : null;
+    const dateEnd = endDate ? new Date(endDate) : null;
+
+    return this.fullData.some((entry) => {
+      if (dateStart && dateEnd) {
+        const localTime = this.toTimezoneDate(entry.date);
+        if (localTime < dateStart || localTime > dateEnd) {
+          return false;
+        }
+      }
+      const spd = this.getBinValue(entry, bin, 'speed');
+      const dir = this.getBinValue(entry, bin, 'direction');
+      const validSpd =
+        spd !== null && spd !== undefined && spd !== '' && !isNaN(parseFloat(spd));
+      const validDir =
+        dir !== null && dir !== undefined && dir !== '' && !isNaN(parseFloat(dir));
+      return validSpd && validDir;
+    });
+  }
+
+  updateAvailableRoseBins(): void {
+    let startDate: string | undefined;
+    let endDate: string | undefined;
+
+    if (
+      this.selectedPolarDateRange &&
+      this.selectedPolarDateRange.length > 0 &&
+      this.selectedPolarDateRange[0]
+    ) {
+      const start = this.selectedPolarDateRange[0];
+      const end = this.selectedPolarDateRange[1] || this.selectedPolarDateRange[0];
+      startDate = this.formatDateToYMD(start) + 'T00:00:00';
+      endDate = this.formatDateToYMD(end) + 'T23:59:59';
+    }
+
+    const interval =
+      typeof this.PolarSelectedInterVal === 'number'
+        ? this.PolarSelectedInterVal
+        : 60;
+
+    this.availableRoseBins = this.availableBins.filter((b) => {
+      if (startDate && endDate) {
+        const grouped = this.groupByIntervalWithinDateRange(
+          this.fullData,
+          startDate,
+          endDate,
+          interval,
+          b
+        );
+        const avg = this.computeAverages(grouped);
+        return avg.length > 0;
+      } else {
+        return this.fullData.some((row) => {
+          const spd = this.getBinValue(row, b, 'speed');
+          const dir = this.getBinValue(row, b, 'direction');
+          const spdNum = spd != null && spd !== '' ? parseFloat(spd) : NaN;
+          const dirNum = dir != null && dir !== '' ? parseFloat(dir) : NaN;
+          return !isNaN(spdNum) && !isNaN(dirNum);
+        });
+      }
+    });
+
+    this.availableRoseBinOptions = this.availableRoseBins.map((b) => ({
+      label: `Bin ${b}`,
+      value: b,
+    }));
+
+    if (this.selectedRoseBins && this.selectedRoseBins.length > 0) {
+      this.selectedRoseBins = this.selectedRoseBins.filter((b) =>
+        this.availableRoseBins.includes(b)
+      );
+    } else if (
+      this.availableRoseBins.length > 0 &&
+      !this.userExplicitlyClearedRoseBins
+    ) {
+      this.selectedRoseBins = [...this.availableRoseBins];
+    }
+
+    this.validRoseBinsForRange = (this.selectedRoseBins || []).filter((b) =>
+      this.availableRoseBins.includes(b)
+    );
+  }
+
+  onPercentagePresetChange(): void {
+    if (this.selectedPercentagePreset !== 'custom') {
+      this.percentageFlow = Number(this.selectedPercentagePreset);
+    }
+  }
+
+  detectAvailableBins(): void {
+    const binSet = new Set<number>();
+    if (!this.fullData || this.fullData.length === 0) {
+      this.availableBins = [];
+      this.availableBinOptions = [];
+      this.availableRoseBins = [];
+      this.availableRoseBinOptions = [];
+      this.selectedBins = [];
+      this.selectedRoseBins = [];
+      this.validRoseBinsForRange = [];
+      return;
+    }
+
+    // 1. Inspect row-based bin columns (e.g., bin, bin_number, bin_no, bin_id, bin#)
+    for (const row of this.fullData) {
+      const rAny = row as any;
+      const bVal =
+        rAny["bin"] ??
+        rAny["bin_number"] ??
+        rAny["bin_no"] ??
+        rAny["bin_id"] ??
+        rAny["bin#"];
+      if (bVal != null && bVal !== '') {
+        const num = parseInt(bVal, 10);
+        if (!isNaN(num) && num > 0) {
+          binSet.add(num);
+        }
+      }
+    }
+
+    // 2. Inspect column-based bin patterns (e.g., bin_1_speed, speed_bin1, speed#1, etc.)
+    const sampleRows = this.fullData.slice(0, Math.min(this.fullData.length, 100));
+    for (const row of sampleRows) {
+      Object.keys(row).forEach((key) => {
+        const match = key.match(
+          /^(?:bin_?(\d+)(?:_(?:speed|direction|spd|dir))?|(?:speed|direction|spd|dir)_?bin_?(\d+)|(?:speed|direction)#(\d+)|(?:speed|direction)_(\d+))$/i
+        );
+        if (match) {
+          const num = parseInt(match[1] || match[2] || match[3] || match[4], 10);
+          if (!isNaN(num) && num > 0) {
+            binSet.add(num);
+          }
+        }
+      });
+    }
+
+    // 3. Fallback for single-bin files (if no numbered bins found, check for speed/direction)
+    if (binSet.size === 0) {
+      const hasSpeedOrDir = this.fullData.some(
+        (r: any) =>
+          (r["speed"] != null && r["speed"] !== '') ||
+          (r["direction"] != null && r["direction"] !== '')
+      );
+      if (hasSpeedOrDir) {
+        binSet.add(1);
+      }
+    }
+
+    // For line plots in analysis page, show ALL bins of the file even if they have null values
+    this.availableBins = Array.from(binSet).sort((a, b) => a - b);
+    this.availableBinOptions = this.availableBins.map((b) => ({
+      label: `Bin ${b}`,
+      value: b,
+    }));
+
+    this.updateAvailableRoseBins();
+
+    // Auto-select all bins if switching files or first load
+    const activeFileId = this.fullData[0]?.file_id;
+    if (this.currentFileId !== activeFileId) {
+      this.currentFileId = activeFileId;
+      this.userExplicitlyClearedBins = false;
+      this.userExplicitlyClearedRoseBins = false;
+      this.selectedBins = [...this.availableBins];
+      this.selectedRoseBins = [...this.availableRoseBins];
+      this.validRoseBinsForRange = [...this.availableRoseBins];
+    } else {
+      // Retain previously selected bins that are still valid
+      this.selectedBins = this.selectedBins.filter((b) =>
+        this.availableBins.includes(b)
+      );
+      if (
+        this.selectedBins.length === 0 &&
+        this.availableBins.length > 0 &&
+        !this.userExplicitlyClearedBins
+      ) {
+        this.selectedBins = [...this.availableBins];
+      }
+      this.selectedRoseBins = this.selectedRoseBins.filter((b) =>
+        this.availableRoseBins.includes(b)
+      );
+      if (
+        this.selectedRoseBins.length === 0 &&
+        this.availableRoseBins.length > 0 &&
+        !this.userExplicitlyClearedRoseBins
+      ) {
+        this.selectedRoseBins = [...this.availableRoseBins];
+      }
+      this.validRoseBinsForRange = (this.selectedRoseBins || []).filter((b) =>
+        this.availableRoseBins.includes(b)
+      );
+    }
+
+    this.initBinColors();
+  }
+
+  initBinColors(): void {
+    this.availableBins.forEach((b, index) => {
+      if (!this.binColors[b]) {
+        this.binColors[b] = this.defaultBinPalette[index % this.defaultBinPalette.length];
+      }
+    });
+  }
+
+  getBinColor(bin: number): string {
+    if (!this.binColors[bin]) {
+      const idx = this.availableBins.indexOf(bin);
+      const paletteIdx = idx >= 0 ? idx : bin - 1;
+      this.binColors[bin] = this.defaultBinPalette[Math.abs(paletteIdx) % this.defaultBinPalette.length];
+    }
+    return this.binColors[bin];
+  }
+
+  onBinColorChange(bin: number, event: any): void {
+    const color = event?.value ?? event;
+    if (color && typeof color === 'string') {
+      this.binColors[bin] = color;
+    }
+    this.loadChart();
+  }
+
+  detectVrsFile(): void {
+    const currentFileId = this.selectedFiles?.[0]?.file_id || this.fileID;
+    let currentFileName = '';
+    let currentFileType = '';
+
+    if (this.files_list && this.files_list.length > 0) {
+      for (const folder of this.files_list) {
+        const match = (folder.files || []).find((f: any) => f.file_id === currentFileId);
+        if (match) {
+          currentFileName = match.file_name || '';
+          currentFileType = ((match as any).type || '').toLowerCase();
+          break;
+        }
+      }
+    }
+
+    if (!currentFileName) {
+      currentFileName =
+        this.selectedFiles?.[0]?.file_name ||
+        this.fullData?.[0]?.file_name ||
+        this.opened_file ||
+        '';
+    }
+
+    const rowType = (
+      (this.fullData?.[0] as any)?.type ||
+      currentFileType ||
+      ''
+    ).toLowerCase();
+
+    const sampleRow = this.fullData?.[0] || {};
+    const keys = Object.keys(sampleRow);
+    const hasAnalog = keys.some((k) => k.toLowerCase().includes('analog'));
+    const hasVrsBin = keys.some((k) => /^bin_\d+_speed$/i.test(k) || /^speed#\d+/i.test(k));
+    const hasManyBins = Boolean(this.availableBins && this.availableBins.length > 10);
+
+    this.isVrs =
+      rowType === 'vrs' ||
+      currentFileName.toLowerCase().includes('vrs') ||
+      hasAnalog ||
+      (hasVrsBin && keys.length > 30) ||
+      hasManyBins;
+
+    this.cdr.detectChanges();
+  }
+
+  toggleBinColorPalette(event?: MouseEvent): void {
+    if (event) {
+      event.stopPropagation();
+    }
+    this.showBinColorPalette = !this.showBinColorPalette;
+  }
+
+  closeBinColorPalette(): void {
+    this.showBinColorPalette = false;
+  }
+
+  resetBinColors(): void {
+    this.availableBins.forEach((b, index) => {
+      this.binColors[b] = this.defaultBinPalette[index % this.defaultBinPalette.length];
+    });
+    this.loadChart();
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (!this.showBinColorPalette) return;
+    const target = event.target as HTMLElement;
+    if (!target) return;
+    const path = event.composedPath ? event.composedPath() : [];
+    const isInside =
+      (target.closest && (
+        target.closest('.bin-palette-container') ||
+        target.closest('.p-colorpicker-panel') ||
+        target.closest('.p-colorpicker') ||
+        target.closest('.p-colorpicker-overlay')
+      )) ||
+      path.some((el: any) =>
+        el?.classList?.contains?.('p-colorpicker-panel') ||
+        el?.classList?.contains?.('p-colorpicker') ||
+        el?.classList?.contains?.('p-colorpicker-overlay') ||
+        el?.classList?.contains?.('bin-palette-container')
+      );
+    if (!isInside) {
+      this.showBinColorPalette = false;
+    }
+  }
+
+  onBinSelectionChange(): void {
+    if (this.selectedBins && this.selectedBins.length > 0) {
+      this.userExplicitlyClearedBins = false;
+      if (!this.selectedBins.includes(this.activeProcessBin)) {
+        this.activeProcessBin = this.selectedBins[0];
+      }
+    } else {
+      this.userExplicitlyClearedBins = true;
+    }
+    this.loadChart();
+  }
+
+  onProcessBinChange(newBin: any): void {
+    const b = parseInt(newBin, 10);
+    if (!isNaN(b)) {
+      this.activeProcessBin = b;
+      this.filterTableForActiveBin();
+      this.cdr.detectChanges();
+    }
+  }
+
+  getBinValue(row: any, bin: number, type: 'speed' | 'direction'): any {
+    if (!row) return null;
+    const r = row as any;
+
+    // 1. If row-based bins
+    const rBin = r['bin'] ?? r['bin_number'] ?? r['bin_no'] ?? r['bin_id'] ?? r['bin#'];
+    if (rBin != null && parseInt(rBin, 10) === bin) {
+      return type === 'speed' ? r['speed'] : r['direction'];
+    }
+
+    // 2. Column-based bins
+    if (type === 'speed') {
+      const candidates = [
+        `bin_${bin}_speed`,
+        `bin${bin}_speed`,
+        `speed_bin_${bin}`,
+        `speed_bin${bin}`,
+        `speed#${bin}`,
+        `speed_${bin}`,
+        `bin_${bin}_spd`,
+        `bin${bin}_spd`,
+        `spd_bin_${bin}`,
+        `spd_bin${bin}`,
+        `spd#${bin}`,
+        `spd_${bin}`
+      ];
+      for (const k of candidates) {
+        if (r[k] !== undefined && r[k] !== null && r[k] !== '') {
+          return r[k];
+        }
+      }
+      const foundKey = Object.keys(r).find((k) => {
+        const lk = k.toLowerCase().replace(/[\s_-]+/g, '');
+        return lk === `bin${bin}speed` || lk === `speedbin${bin}` || lk === `bin${bin}spd` || lk === `spdbin${bin}`;
+      });
+      if (foundKey && r[foundKey] !== undefined && r[foundKey] !== null && r[foundKey] !== '') {
+        return r[foundKey];
+      }
+      if (bin === 1 && r['speed'] !== undefined && r['speed'] !== null && r['speed'] !== '') {
+        return r['speed'];
+      }
+    } else {
+      const candidates = [
+        `bin_${bin}_direction`,
+        `bin${bin}_direction`,
+        `direction_bin_${bin}`,
+        `direction_bin${bin}`,
+        `direction#${bin}`,
+        `direction_${bin}`,
+        `bin_${bin}_dir`,
+        `bin${bin}_dir`,
+        `dir_bin_${bin}`,
+        `dir_bin${bin}`,
+        `dir#${bin}`,
+        `dir_${bin}`
+      ];
+      for (const k of candidates) {
+        if (r[k] !== undefined && r[k] !== null && r[k] !== '') {
+          return r[k];
+        }
+      }
+      const foundKey = Object.keys(r).find((k) => {
+        const lk = k.toLowerCase().replace(/[\s_-]+/g, '');
+        return lk === `bin${bin}direction` || lk === `directionbin${bin}` || lk === `bin${bin}dir` || lk === `dirbin${bin}`;
+      });
+      if (foundKey && r[foundKey] !== undefined && r[foundKey] !== null && r[foundKey] !== '') {
+        return r[foundKey];
+      }
+      if (bin === 1 && r['direction'] !== undefined && r['direction'] !== null && r['direction'] !== '') {
+        return r['direction'];
+      }
+    }
+    return null;
+  }
+
+  formatChartTooltip(params: any): string {
+    if (!params || !params.length) return '';
+    const first = params[0];
+    const rawDate = first.data?.value ? first.data.value[0] : (Array.isArray(first.data) ? first.data[0] : '');
+    let formattedDate = rawDate;
+    try {
+      if (rawDate) {
+        formattedDate = formatDate(new Date(rawDate), this.dateFormat || 'yyyy-MM-dd HH:mm:ss', 'en-US', this.timezone);
+      }
+    } catch (e) {
+      formattedDate = rawDate;
+    }
+
+    let tooltip = `<div style="padding: 2px 4px; font-size: 12px; line-height: 1.5;">`;
+    tooltip += `<div><b>Timestamp:</b> ${formattedDate}</div>`;
+
+    params.forEach((item: any) => {
+      const dataObj = item.data;
+      const binNum = dataObj?.binNumber;
+      const val = dataObj?.value ? dataObj.value[1] : (Array.isArray(dataObj) ? dataObj[1] : item.value);
+      if (val == null || isNaN(val)) return;
+
+      const seriesName = item.seriesName || 'Value';
+      let unit = '';
+      if (seriesName.toLowerCase().includes('speed')) {
+        unit = this.units?.currentSpeed || this.fullData?.[0]?.current_speed_unit_to || 'm/s';
+      } else if (seriesName.toLowerCase().includes('direction')) {
+        unit = this.units?.currentDirection || this.fullData?.[0]?.current_direction_unit_to || '°';
+      } else if (seriesName.toLowerCase().includes('water level') || seriesName.toLowerCase().includes('tide') || seriesName.toLowerCase().includes('pressure')) {
+        unit = this.units?.waterLevel || this.fullData?.[0]?.water_level_unit_to || 'm';
+      }
+
+      tooltip += `<div style="margin-top: 4px; border-top: 1px solid rgba(128,128,128,0.2); padding-top: 2px;">`;
+      if (binNum != null) {
+        tooltip += `<div><b>Bin:</b> ${binNum}</div>`;
+      }
+      tooltip += `<div><span style="display:inline-block;margin-right:5px;border-radius:10px;width:9px;height:9px;background-color:${item.color};"></span><b>Parameter:</b> ${seriesName}</div>`;
+      tooltip += `<div><b>Value:</b> ${val} ${unit}</div>`;
+      tooltip += `</div>`;
+    });
+
+    tooltip += `</div>`;
+    return tooltip;
+  }
+
+  processSelectedBins(): void {
+    if (!this.selectedBins || this.selectedBins.length === 0) {
+      this.toast.warning('Please select at least one bin to process.', 'Warning');
+      return;
+    }
+    const fileId = this.fullData?.[0]?.file_id;
+    if (!fileId) {
+      this.toast.warning('No file loaded to process.', 'Warning');
+      return;
+    }
+
+    const payload = {
+      file_id: fileId,
+      percentage_flow: this.percentageFlow || 50,
+      selected_bins: this.selectedBins,
+    };
+
+    this.isProcessing = true;
+    this.http.post(`${this.baseUrl}/process_file`, payload).subscribe({
+      next: (res: any) => {
+        this.isProcessing = false;
+        this.toast.success(
+          `Processed ${this.percentageFlow}% flow for bins: ${this.selectedBins.join(', ')}`,
+          'Success'
+        );
+        this.open_file(fileId);
+      },
+      error: (err: any) => {
+        this.isProcessing = false;
+        console.error('Error processing bins:', err);
+        this.toast.error('Failed to process flow for selected bins.', 'Error');
+      },
+    });
+  }
+
   open_file(file_id: number) {
     this.loading = true;
+    this.fileID = file_id;
+    this.isVrs = false;
+    this.showBinColorPalette = false;
+    this.availableBins = [];
+    this.availableBinOptions = [];
+    this.selectedBins = [];
+    this.selectedRoseBins = [];
 
     // Clear all data and state before fetching
     this.fullData = [];
@@ -440,8 +1028,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
     this.http
       .get(
-        `${this.baseUrl}${
-          this.isProcessedData ? 'get_processed_data' : 'fetch_data_by_file'
+        `${this.baseUrl}${this.isProcessedData ? 'get_processed_data' : 'fetch_data_by_file'
         }/${file_id}`
       )
       .subscribe({
@@ -449,10 +1036,17 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           this.fullData = [];
           setTimeout(() => {
             this.fullData = response;
-            // Sort the data by date in ascending order
-            this.fullData.sort(
-              (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-            );
+            this.detectAvailableBins();
+            this.detectVrsFile();
+            // Fast sort verification (data is pre-sorted ORDER BY date ASC from backend)
+            if (
+              this.fullData.length > 1 &&
+              this.fullData[0].date > this.fullData[this.fullData.length - 1].date
+            ) {
+              this.fullData.sort((a, b) =>
+                a.date < b.date ? -1 : a.date > b.date ? 1 : 0
+              );
+            }
             this.totalRecords = this.fullData.length;
 
             // Set Units
@@ -517,6 +1111,14 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           this.midSpeedDirection();
           break;
         case 'Rose Plot':
+          this.updateAvailableRoseBins();
+          if (
+            !this.userExplicitlyClearedRoseBins &&
+            (!this.selectedRoseBins || this.selectedRoseBins.length === 0)
+          ) {
+            this.selectedRoseBins = [...this.availableRoseBins];
+            this.validRoseBinsForRange = [...this.availableRoseBins];
+          }
           this.midpolar();
           break;
       }
@@ -583,23 +1185,37 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   onUpdateClick() {
-    // Check for empty values
-    const emptyRows = this.main_table.filter(
-      (row) => row.speed === '' || row.direction === '' || row.pressure === ''
+    // Find all newly added rows and edited rows
+    const newRows = this.main_table.filter((row) => row.isNewRow);
+    const changedRows = this.main_table.filter(
+      (row) => this.changedRows.has(row.id) && !row.isNewRow
     );
 
-    if (emptyRows.length > 0) {
+    if (newRows.length === 0 && changedRows.length === 0) {
+      this.toast.info('No changes to update');
+      return;
+    }
+
+    // Only validate the rows that are being added or updated
+    const rowsToValidate = [...newRows, ...changedRows];
+    const invalidRows = rowsToValidate.filter((row) => {
+      const spd = this.getBinValue(row, this.activeProcessBin, 'speed') ?? row.speed;
+      const dir = this.getBinValue(row, this.activeProcessBin, 'direction') ?? row.direction;
+      const prs = this.getWaterLevelValue(row);
+
+      const isSpdEmpty = spd === '' || spd == null || isNaN(parseFloat(spd));
+      const isDirEmpty = dir === '' || dir == null || isNaN(parseFloat(dir));
+      const isPrsEmpty = prs === '' || prs == null || isNaN(parseFloat(prs));
+
+      return isSpdEmpty || isDirEmpty || isPrsEmpty;
+    });
+
+    if (invalidRows.length > 0) {
       this.toast.error('Please fill all fields before updating');
       return;
     }
 
     this.loading = true;
-
-    // Find all newly added rows using the isNewRow flag
-    const newRows = this.main_table.filter((row) => row.isNewRow);
-    const changedRows = this.main_table.filter(
-      (row) => this.changedRows.has(row.id) && !row.isNewRow
-    );
 
     const sourceUnits: { [key: string]: string } = {
       waterLevel: this.main_table[0].water_level_unit,
@@ -622,72 +1238,61 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         .every((key) => this.units[key] === sourceUnits[key]);
 
       const newRowsPromises = newRows.map((newRow) => {
-        // Parse the date string to get hours and minutes
-        const date = new Date(newRow.date);
-        const hours = date.getHours().toString().padStart(2, '0');
-        const minutes = date.getMinutes().toString().padStart(2, '0');
-        const timeString = `${hours}:${minutes}`;
+        const date = this.parseDateValue(newRow.date) || new Date(newRow.date);
+        let timeString = '';
+        try {
+          timeString = formatDate(date, 'HH:mm:ss', 'en-US', this.timezone);
+        } catch {
+          const hours = date.getHours().toString().padStart(2, '0');
+          const minutes = date.getMinutes().toString().padStart(2, '0');
+          const seconds = date.getSeconds().toString().padStart(2, '0');
+          timeString = `${hours}:${minutes}:${seconds}`;
+        }
 
-        let newRowPayload: any;
+        const spdRaw = this.getBinValue(newRow, this.activeProcessBin, 'speed') ?? newRow.speed;
+        const dirRaw = this.getBinValue(newRow, this.activeProcessBin, 'direction') ?? newRow.direction;
+        const prsRaw = newRow.pressure;
 
-        if (unitsMatch) {
-          newRowPayload = {
-            id: newRow.id,
-            file_id: newRow.file_id,
-            timestamp: newRow.date,
-            speed: parseFloat(newRow.speed),
-            direction: parseFloat(newRow.direction),
-            tide: parseFloat(newRow.pressure),
-            time: timeString,
-          };
+        let spdVal = parseFloat(spdRaw);
+        let dirVal = parseFloat(dirRaw);
+        let prsVal = parseFloat(prsRaw);
+
+        if (sourceUnits['currentSpeed'] !== this.units['currentSpeed'] && !isNaN(spdVal)) {
+          spdVal = this.convertValues(spdVal, sourceUnits['currentSpeed'], this.units['currentSpeed']);
+        }
+        if (sourceUnits['currentDirection'] !== this.units['currentDirection'] && !isNaN(dirVal)) {
+          dirVal = this.convertValues(dirVal, sourceUnits['currentDirection'], this.units['currentDirection']);
+        }
+        if (sourceUnits['waterLevel'] !== this.units['waterLevel'] && !isNaN(prsVal)) {
+          prsVal = this.convertValues(prsVal, sourceUnits['waterLevel'], this.units['waterLevel']);
+        }
+
+        const existingType =
+          (newRow as any)['type'] ||
+          (this.fullData?.find((r: any) => r['type']) as any)?.['type'] ||
+          (this.main_table?.find((r: any) => r['type']) as any)?.['type'] ||
+          '';
+
+        const hasMultipleBins = this.availableBins && this.availableBins.length > 1;
+        const newRowPayload: any = {
+          id: newRow.id,
+          file_id: newRow.file_id,
+          date: newRow.date,
+          datetime: newRow.date,
+          timestamp: newRow.date,
+          time: timeString,
+          bin_number: this.activeProcessBin,
+          tide: prsVal,
+          pressure: prsVal,
+          type: existingType,
+        };
+
+        if (hasMultipleBins) {
+          newRowPayload[`bin_${this.activeProcessBin}_speed`] = spdVal;
+          newRowPayload[`bin_${this.activeProcessBin}_direction`] = dirVal;
         } else {
-          newRowPayload = {
-            id: newRow.id,
-            file_id: newRow.file_id,
-            timestamp: newRow.date,
-            time: timeString,
-          };
-
-          // Convert speed if units don't match
-          if (sourceUnits['currentSpeed'] !== this.units['currentSpeed']) {
-            if (newRow.speed !== null && newRow.speed !== undefined) {
-              newRowPayload.speed = this.convertValues(
-                parseFloat(newRow.speed),
-                sourceUnits['currentSpeed'],
-                this.units['currentSpeed']
-              );
-            }
-          } else {
-            newRowPayload.speed = parseFloat(newRow.speed);
-          }
-
-          // Convert direction if units don't match
-          if (
-            sourceUnits['currentDirection'] !== this.units['currentDirection']
-          ) {
-            if (newRow.direction !== null && newRow.direction !== undefined) {
-              newRowPayload.direction = this.convertValues(
-                parseFloat(newRow.direction),
-                sourceUnits['currentDirection'],
-                this.units['currentDirection']
-              );
-            }
-          } else {
-            newRowPayload.direction = parseFloat(newRow.direction);
-          }
-
-          // Convert pressure (tide) if units don't match
-          if (sourceUnits['waterLevel'] !== this.units['waterLevel']) {
-            if (newRow.pressure !== null && newRow.pressure !== undefined) {
-              newRowPayload.tide = this.convertValues(
-                parseFloat(newRow.pressure),
-                sourceUnits['waterLevel'],
-                this.units['waterLevel']
-              );
-            }
-          } else {
-            newRowPayload.tide = parseFloat(newRow.pressure);
-          }
+          newRowPayload.speed = spdVal;
+          newRowPayload.direction = dirVal;
         }
 
         return this.http
@@ -707,62 +1312,39 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         .every((key) => this.units[key] === sourceUnits[key]);
 
       const updatePayload = changedRows.map((row) => {
-        let rowPayload: any;
+        const spdRaw = this.getBinValue(row, this.activeProcessBin, 'speed') ?? row.speed;
+        const dirRaw = this.getBinValue(row, this.activeProcessBin, 'direction') ?? row.direction;
+        const prsRaw = row.pressure;
 
-        if (unitsMatch) {
-          rowPayload = {
-            id: row.id,
-            file_id: row.file_id,
-            speed: parseFloat(row.speed),
-            direction: parseFloat(row.direction),
-            pressure: parseFloat(row.pressure),
-          };
+        let spdVal = parseFloat(spdRaw);
+        let dirVal = parseFloat(dirRaw);
+        let prsVal = parseFloat(prsRaw);
+
+        if (sourceUnits['currentSpeed'] !== this.units['currentSpeed'] && !isNaN(spdVal)) {
+          spdVal = this.convertValues(spdVal, sourceUnits['currentSpeed'], this.units['currentSpeed']);
+        }
+        if (sourceUnits['currentDirection'] !== this.units['currentDirection'] && !isNaN(dirVal)) {
+          dirVal = this.convertValues(dirVal, sourceUnits['currentDirection'], this.units['currentDirection']);
+        }
+        if (sourceUnits['waterLevel'] !== this.units['waterLevel'] && !isNaN(prsVal)) {
+          prsVal = this.convertValues(prsVal, sourceUnits['waterLevel'], this.units['waterLevel']);
+        }
+
+        const hasMultipleBins = this.availableBins && this.availableBins.length > 1;
+        const rowPayload: any = {
+          id: row.id,
+          file_id: row.file_id,
+          bin_number: this.activeProcessBin,
+          pressure: prsVal,
+          tide: prsVal,
+        };
+
+        if (hasMultipleBins) {
+          rowPayload[`bin_${this.activeProcessBin}_speed`] = spdVal;
+          rowPayload[`bin_${this.activeProcessBin}_direction`] = dirVal;
         } else {
-          rowPayload = {
-            id: row.id,
-            file_id: row.file_id,
-          };
-
-          // Convert speed if units don't match
-          if (sourceUnits['currentSpeed'] !== this.units['currentSpeed']) {
-            if (row.speed !== null && row.speed !== undefined) {
-              rowPayload.speed = this.convertValues(
-                parseFloat(row.speed),
-                sourceUnits['currentSpeed'],
-                this.units['currentSpeed']
-              );
-            }
-          } else {
-            rowPayload.speed = parseFloat(row.speed);
-          }
-
-          // Convert direction if units don't match
-          if (
-            sourceUnits['currentDirection'] !== this.units['currentDirection']
-          ) {
-            if (row.direction !== null && row.direction !== undefined) {
-              rowPayload.direction = this.convertValues(
-                parseFloat(row.direction),
-                sourceUnits['currentDirection'],
-                this.units['currentDirection']
-              );
-            }
-          } else {
-            rowPayload.direction = parseFloat(row.direction);
-          }
-
-          // Convert pressure if units don't match
-          if (sourceUnits['waterLevel'] !== this.units['waterLevel']) {
-            if (row.pressure !== null && row.pressure !== undefined) {
-              rowPayload.pressure = this.convertValues(
-                parseFloat(row.pressure),
-                sourceUnits['waterLevel'],
-                this.units['waterLevel']
-              );
-            }
-          } else {
-            rowPayload.pressure = parseFloat(row.pressure);
-          }
+          rowPayload.speed = spdVal;
+          rowPayload.direction = dirVal;
         }
 
         return rowPayload;
@@ -802,47 +1384,161 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
+  parseDateValue(val: any): Date | null {
+    if (!val) return null;
+    if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
+    if (typeof val === 'number') return new Date(val);
+    const str = String(val).trim();
+    if (!str) return null;
+
+    // 1. dd MMM yyyy (e.g. 03 Jan 2024 21:03:50 or 3 Jan 2024 21:03)
+    const ddMmmPattern = /^(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/;
+    let m = str.match(ddMmmPattern);
+    if (m) {
+      const d = new Date(str);
+      if (!isNaN(d.getTime())) return d;
+    }
+
+    // 2. ISO or standard YYYY-MM-DD
+    const ymdPattern = /^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d+))?)?)?(Z|[+-]\d{2}:?\d{2})?$/;
+    m = str.match(ymdPattern);
+    if (m) {
+      const d = new Date(str);
+      if (!isNaN(d.getTime())) return d;
+    }
+
+    // 3. DD-MM-YYYY or DD/MM/YYYY
+    const dmyPattern = /^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/;
+    m = str.match(dmyPattern);
+    if (m) {
+      const day = parseInt(m[1], 10);
+      const month = parseInt(m[2], 10) - 1;
+      const year = parseInt(m[3], 10);
+      const h = m[4] ? parseInt(m[4], 10) : 0;
+      const min = m[5] ? parseInt(m[5], 10) : 0;
+      const s = m[6] ? parseInt(m[6], 10) : 0;
+      const d = new Date(year, month, day, h, min, s);
+      if (!isNaN(d.getTime())) return d;
+    }
+
+    const fallback = new Date(str);
+    return isNaN(fallback.getTime()) ? null : fallback;
+  }
+
+  interpolateNum(v1: any, v2: any, decimals: number = 3): string {
+    const n1 = v1 !== null && v1 !== undefined && v1 !== '' ? parseFloat(v1) : NaN;
+    const n2 = v2 !== null && v2 !== undefined && v2 !== '' ? parseFloat(v2) : NaN;
+    if (!isNaN(n1) && !isNaN(n2)) {
+      return ((n1 + n2) / 2).toFixed(decimals);
+    } else if (!isNaN(n1)) {
+      return n1.toFixed(decimals);
+    } else if (!isNaN(n2)) {
+      return n2.toFixed(decimals);
+    }
+    return '0';
+  }
+
+  interpolateDirection(d1Raw: any, d2Raw: any): string {
+    const d1 = d1Raw !== null && d1Raw !== undefined && d1Raw !== '' ? parseFloat(d1Raw) : NaN;
+    const d2 = d2Raw !== null && d2Raw !== undefined && d2Raw !== '' ? parseFloat(d2Raw) : NaN;
+    if (!isNaN(d1) && !isNaN(d2)) {
+      const diff = ((d2 - d1 + 540) % 360) - 180;
+      let mid = d1 + diff * 0.5;
+      mid = ((mid % 360) + 360) % 360;
+      return mid.toFixed(2);
+    } else if (!isNaN(d1)) {
+      return ((d1 % 360 + 360) % 360).toFixed(2);
+    } else if (!isNaN(d2)) {
+      return ((d2 % 360 + 360) % 360).toFixed(2);
+    }
+    return '0';
+  }
+
   addRowBelow(item: any) {
     const currentIndex = this.main_table.findIndex((row) => row.id === item.id);
     if (currentIndex !== -1) {
-      // Parse the current date string directly
-      const currentDateStr = item.date;
-      const currentDate = new Date(currentDateStr);
+      // 1. Parse current row timestamp
+      const currentDate = this.parseDateValue(item.date) || new Date();
+      const currentTime = currentDate.getTime();
 
-      // Calculate the new timestamp
-      let newDate: Date;
-      if (currentIndex < this.main_table.length - 1) {
-        // If there's a next row, calculate midpoint between current and next row
-        const nextDateStr = this.main_table[currentIndex + 1].date;
-        const nextDate = new Date(nextDateStr);
-        newDate = new Date((currentDate.getTime() + nextDate.getTime()) / 2);
-      } else {
-        // If it's the last row, add 1 hour to the current timestamp
-        newDate = new Date(currentDate.getTime() + 60 * 60 * 1000);
+      // 2. Find the next row strictly after this row in the timeline
+      let nextTime: number | null = null;
+      let nextRow: any = null;
+      for (let i = currentIndex + 1; i < this.main_table.length; i++) {
+        const d = this.parseDateValue(this.main_table[i].date);
+        if (d && d.getTime() > currentTime) {
+          nextTime = d.getTime();
+          nextRow = this.main_table[i];
+          break;
+        }
       }
 
-      // Keep the ISO format with UTC timezone
+      // 3. Calculate in-between timestamp considering all date/time components (year, month, day, hour, min, sec)
+      let newDate: Date;
+      if (nextTime !== null && nextTime > currentTime) {
+        // Calculate exact in-between midpoint
+        const midMs = Math.round(currentTime + (nextTime - currentTime) / 2);
+        newDate = new Date(midMs);
+      } else {
+        // Last row or no strictly greater subsequent row: determine interval from previous rows
+        let prevInterval: number | null = null;
+        for (let i = currentIndex - 1; i >= 0; i--) {
+          const d = this.parseDateValue(this.main_table[i].date);
+          if (d && currentTime > d.getTime()) {
+            prevInterval = currentTime - d.getTime();
+            break;
+          }
+        }
+        const step = prevInterval && prevInterval > 0 ? prevInterval : (60 * 1000); // default to 1 min
+        newDate = new Date(currentTime + step);
+      }
+
+      // Keep ISO timestamp with UTC
       const formattedDate = newDate.toISOString();
 
+      let timeString = '';
+      try {
+        timeString = formatDate(newDate, 'HH:mm:ss', 'en-US', this.timezone);
+      } catch {
+        timeString = formattedDate.split('T')[1]?.split('.')[0] || '';
+      }
+
       // Generate a unique ID for the new row
-      const maxId = Math.max(...this.main_table.map((row) => row.id));
+      const maxId = Math.max(
+        0,
+        ...this.fullData.map((row) => row.id || 0),
+        ...this.main_table.map((row) => row.id || 0)
+      );
       const newId = maxId + 1;
+
+      // 4. Calculate interpolated speed, direction, and water level from adjacent rows
+      const spd1 = this.getBinValue(item, this.activeProcessBin, 'speed') ?? item.speed;
+      const spd2 = nextRow ? (this.getBinValue(nextRow, this.activeProcessBin, 'speed') ?? nextRow.speed) : null;
+      const newSpeed = this.interpolateNum(spd1, spd2, 3);
+
+      const dir1 = this.getBinValue(item, this.activeProcessBin, 'direction') ?? item.direction;
+      const dir2 = nextRow ? (this.getBinValue(nextRow, this.activeProcessBin, 'direction') ?? nextRow.direction) : null;
+      const newDirection = this.interpolateDirection(dir1, dir2);
+
+      const prs1 = this.getWaterLevelValue(item);
+      const prs2 = nextRow ? this.getWaterLevelValue(nextRow) : null;
+      const newPressure = this.interpolateNum(prs1, prs2, 4);
 
       const newRow: ApiData = {
         id: newId,
         date: formattedDate,
-        speed: '',
-        direction: '',
-        pressure: '',
+        speed: newSpeed,
+        direction: newDirection,
+        pressure: newPressure,
         file_id: item.file_id,
         file_name: item.file_name,
-        battery: '',
-        dept: '',
+        battery: item.battery ?? '',
+        dept: item.dept ?? item.depth ?? '',
         high_water_level: 0,
-        lat: '',
-        lon: '',
-        station_id: '',
-        time: formattedDate.split('T')[1].split('.')[0],
+        lat: item.lat ?? '',
+        lon: item.lon ?? '',
+        station_id: item.station_id || item.station || '',
+        time: timeString,
         isNewRow: true,
         water_level_unit: item.water_level_unit,
         current_speed_unit: item.current_speed_unit,
@@ -857,16 +1553,70 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         depth_unit_to: '',
         coord_unit_to: '',
       };
-      this.main_table.splice(currentIndex + 1, 0, newRow);
-      this.fullData = [...this.main_table];
+      const existingRowType =
+        item['type'] ||
+        (this.fullData?.find((r: any) => r['type']) as any)?.['type'] ||
+        (this.main_table?.find((r: any) => r['type']) as any)?.['type'] ||
+        '';
+      (newRow as any).type = existingRowType;
+      (newRow as any).bin = this.activeProcessBin;
+      (newRow as any).bin_number = this.activeProcessBin;
+      (newRow as any).water_level = newPressure;
+      (newRow as any).tide = newPressure;
+      (newRow as any)[`bin_${this.activeProcessBin}_speed`] = newSpeed;
+      (newRow as any)[`bin${this.activeProcessBin}_speed`] = newSpeed;
+      (newRow as any)[`speed_bin_${this.activeProcessBin}`] = newSpeed;
+      (newRow as any)[`speed_bin${this.activeProcessBin}`] = newSpeed;
+      (newRow as any)[`bin_${this.activeProcessBin}_direction`] = newDirection;
+      (newRow as any)[`bin${this.activeProcessBin}_direction`] = newDirection;
+      (newRow as any)[`direction_bin_${this.activeProcessBin}`] = newDirection;
+      (newRow as any)[`direction_bin${this.activeProcessBin}`] = newDirection;
 
-      // Sort the arrays by date in ascending order
-      this.main_table.sort(
-        (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-      );
-      this.fullData.sort(
-        (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-      );
+      if (this.availableBins && this.availableBins.length > 0) {
+        this.availableBins.forEach((b) => {
+          if (b === this.activeProcessBin) {
+            (newRow as any)[`bin_${b}_speed`] = newSpeed;
+            (newRow as any)[`bin${b}_speed`] = newSpeed;
+            (newRow as any)[`speed_bin_${b}`] = newSpeed;
+            (newRow as any)[`speed_bin${b}`] = newSpeed;
+            (newRow as any)[`bin_${b}_direction`] = newDirection;
+            (newRow as any)[`bin${b}_direction`] = newDirection;
+            (newRow as any)[`direction_bin_${b}`] = newDirection;
+            (newRow as any)[`direction_bin${b}`] = newDirection;
+          } else {
+            const bSpd1 = this.getBinValue(item, b, 'speed');
+            const bSpd2 = nextRow ? this.getBinValue(nextRow, b, 'speed') : null;
+            const bSpd = this.interpolateNum(bSpd1, bSpd2, 3);
+
+            const bDir1 = this.getBinValue(item, b, 'direction');
+            const bDir2 = nextRow ? this.getBinValue(nextRow, b, 'direction') : null;
+            const bDir = this.interpolateDirection(bDir1, bDir2);
+
+            (newRow as any)[`bin_${b}_speed`] = bSpd;
+            (newRow as any)[`bin${b}_speed`] = bSpd;
+            (newRow as any)[`speed_bin_${b}`] = bSpd;
+            (newRow as any)[`speed_bin${b}`] = bSpd;
+            (newRow as any)[`bin_${b}_direction`] = bDir;
+            (newRow as any)[`bin${b}_direction`] = bDir;
+            (newRow as any)[`direction_bin_${b}`] = bDir;
+            (newRow as any)[`direction_bin${b}`] = bDir;
+          }
+        });
+      }
+      this.changedRows.add(newRow.id);
+      this.main_table.splice(currentIndex + 1, 0, newRow);
+      if (!this.fullData.includes(newRow)) {
+        this.fullData.push(newRow);
+      }
+
+      // Sort safely by date in ascending order
+      const sortByDate = (a: any, b: any) => {
+        const ta = this.parseDateValue(a.date)?.getTime() || 0;
+        const tb = this.parseDateValue(b.date)?.getTime() || 0;
+        return ta - tb;
+      };
+      this.main_table.sort(sortByDate);
+      this.fullData.sort(sortByDate);
 
       this.cdr.detectChanges();
     }
@@ -877,13 +1627,19 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       const index = this.main_table.findIndex((row) => row.id === item.id);
       if (index !== -1) {
         this.main_table.splice(index, 1);
-        this.fullData = [...this.main_table];
-        this.main_table.sort(
-          (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-        );
-        this.fullData.sort(
-          (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-        );
+        const fullIndex = this.fullData.findIndex((row) => row.id === item.id);
+        if (fullIndex !== -1) {
+          this.fullData.splice(fullIndex, 1);
+        }
+        this.changedRows.delete(item.id);
+
+        const sortByDate = (a: any, b: any) => {
+          const ta = this.parseDateValue(a.date)?.getTime() || 0;
+          const tb = this.parseDateValue(b.date)?.getTime() || 0;
+          return ta - tb;
+        };
+        this.main_table.sort(sortByDate);
+        this.fullData.sort(sortByDate);
         this.cdr.detectChanges();
       }
     } else {
@@ -899,10 +1655,129 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     this.themeChange$.complete();
   }
 
-  onDialogShow() {
-    if (this.main_table.length === 0 && this.fullData.length > 0) {
-      this.main_table = this.fullData;
+  filterTableForActiveBin(): void {
+    if (!this.fullData || this.fullData.length === 0) {
+      this.main_table = [];
+      return;
     }
+    const isRowBased = this.fullData.some(
+      (r: any) => r['bin'] != null || r['bin_number'] != null
+    );
+    if (isRowBased) {
+      this.main_table = this.fullData.filter((r: any) => {
+        const b = parseInt(r['bin'] ?? r['bin_number'], 10);
+        return isNaN(b) || b === this.activeProcessBin;
+      });
+    } else {
+      this.main_table = [...this.fullData];
+    }
+  }
+
+  updateBinField(item: any, bin: number, type: 'speed' | 'direction', event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    const candidates =
+      type === 'speed'
+        ? [
+          `bin_${bin}_speed`,
+          `bin${bin}_speed`,
+          `speed_bin_${bin}`,
+          `speed_bin${bin}`,
+          `speed#${bin}`,
+          `speed_${bin}`,
+          `bin_${bin}_spd`,
+          `bin${bin}_spd`,
+          `speed`,
+        ]
+        : [
+          `bin_${bin}_direction`,
+          `bin${bin}_direction`,
+          `direction_bin_${bin}`,
+          `direction_bin${bin}`,
+          `direction#${bin}`,
+          `direction_${bin}`,
+          `bin_${bin}_dir`,
+          `bin${bin}_dir`,
+          `direction`,
+        ];
+
+    let foundCol = candidates.find((c) => item[c] !== undefined);
+    if (!foundCol) {
+      foundCol = `bin_${bin}_${type}`;
+    }
+    item[foundCol] = value;
+    item[type] = value;
+
+    item.bin_number = bin;
+    this.changedRows.add(item.id);
+  }
+
+  updateWaterLevelField(item: any, event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    item.pressure = value;
+    item.water_level = value;
+    item.tide = value;
+    this.changedRows.add(item.id);
+  }
+
+  getWaterLevelValue(row: any): any {
+    if (!row) return null;
+    return row.pressure ?? row.water_level ?? row.tide ?? null;
+  }
+
+  getDisplayBinValue(item: any, bin: number, type: 'speed' | 'direction'): string {
+    const val = this.getBinValue(item, bin, type);
+    if (val === null || val === undefined || val === '') return '';
+    const str = String(val);
+    const num = parseFloat(str);
+    if (!isNaN(num) && str.includes('.') && str.split('.')[1].length > 4) {
+      return num.toFixed(4);
+    }
+    return str;
+  }
+
+  getDisplayWaterLevel(item: any): string {
+    const val = this.getWaterLevelValue(item);
+    if (val === null || val === undefined || val === '') return '';
+    const str = String(val);
+    const num = parseFloat(str);
+    if (!isNaN(num) && str.includes('.') && str.split('.')[1].length > 4) {
+      return num.toFixed(4);
+    }
+    return str;
+  }
+
+  getDisplayDate(item: any): string {
+    if (!item?.date) return '';
+    try {
+      const d = this.parseDateValue(item.date);
+      if (!d || isNaN(d.getTime())) return String(item.date);
+      return formatDate(d, this.dateFormat || 'dd MMM yyyy HH:mm:ss', 'en-US', this.timezone);
+    } catch {
+      return String(item.date);
+    }
+  }
+
+  updateDateField(item: any, event: Event): void {
+    const val = (event.target as HTMLInputElement).value;
+    if (!val || !val.trim()) return;
+    const str = val.trim();
+    const d = this.parseDateValue(str);
+    if (d && !isNaN(d.getTime())) {
+      item.date = d.toISOString();
+      try {
+        item.time = formatDate(d, 'HH:mm:ss', 'en-US', this.timezone);
+      } catch {
+        item.time = d.toISOString().split('T')[1]?.split('.')[0] || '';
+      }
+      this.changedRows.add(item.id);
+    } else {
+      item.date = str;
+      this.changedRows.add(item.id);
+    }
+  }
+
+  onDialogShow() {
+    this.filterTableForActiveBin();
 
     // defer the scroll & highlight logic to avoid recursive detection
     setTimeout(() => {
@@ -1190,13 +2065,19 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       const option = {
         title: {
           text: 'Water Level',
-          left: '2%',
+          left: this.isVrs ? 20 : 54,
+          top: 12,
           textStyle: {
-            // color:
-            //   localStorage.getItem('theme') === 'light' ? 'black' : 'white',
-            color: mainText,
-            fontSize: 20,
+            color: this.isVrs ? mainText : this.tideChartColor,
+            fontSize: 18,
+            fontWeight: 'bold',
           },
+        },
+        grid: {
+          top: 65,
+          left: '7%',
+          right: '5%',
+          bottom: 75,
         },
         tooltip: {
           trigger: 'axis',
@@ -1314,22 +2195,29 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           },
         },
         toolbox: {
+          right: 20,
+          top: 10,
+          itemSize: 18,
+          itemGap: 14,
           feature: {
-            // dataZoom: {
-            //   yAxisIndex: 'none',
-            //   title: {
-            //     zoom: 'Zoom',
-            //     back: 'Reset Zoom',
-            //   },
-            // },
-            restore: {},
+            restore: {
+              title: 'Restore',
+            },
             saveAsImage: {
+              title: 'Save as Image',
               backgroundColor: bgColor,
               pixelRatio: 2,
             },
           },
           iconStyle: {
             borderColor: mainText,
+            borderWidth: 1.5,
+          },
+          emphasis: {
+            iconStyle: {
+              borderColor: '#0284c7',
+              borderWidth: 2,
+            },
           },
         },
         dataZoom: [
@@ -1358,6 +2246,9 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             barWidth: chartType === 'bar' ? '50%' : undefined,
             itemStyle: {
               color: this.tideChartColor, // Use selected color
+            },
+            lineStyle: {
+              color: this.tideChartColor,
             },
             showSymbol: false,
             symbolSize: 10,
@@ -1419,8 +2310,10 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           );
           if (clickedItem) {
             this.ngZone.run(() => {
+              this.activeProcessBin = this.selectedBins?.[0] || this.activeProcessBin || 1;
               this.selectedPointId = clickedItem.id;
               this.visible = true;
+              this.filterTableForActiveBin();
               this.cdr.detectChanges();
             });
           }
@@ -1454,39 +2347,24 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       const option = {
         title: {
           text: 'Current Speed',
-          left: '2%',
+          left: this.isVrs ? 20 : 54,
+          top: 12,
           textStyle: {
-            color: mainText,
-            fontSize: 20,
+            color: this.isVrs ? mainText : this.currentSpeedColor,
+            fontSize: 18,
+            fontWeight: 'bold',
           },
+        },
+        grid: {
+          top: 65,
+          left: '7%',
+          right: '5%',
+          bottom: 75,
         },
         tooltip: {
           trigger: 'axis',
-          formatter: (params: any) => {
-            // params[0] is the main series point
-            if (params && params.length > 0) {
-              const date = params[0].data[0];
-              let formattedDate = date;
-              try {
-                formattedDate = formatDate(
-                  new Date(date),
-                  this.dateFormat,
-                  'en-US',
-                  this.timezone
-                );
-              } catch (e) {
-                // fallback to original date string
-              }
-              let tooltip = `<b>Date:</b> ${formattedDate}`;
-              params.forEach((item: any) => {
-                tooltip += `<br/><b>${item.seriesName}:</b> ${item.data[1]}`;
-              });
-              return tooltip;
-            }
-            return '';
-          },
+          formatter: (params: any) => this.formatChartTooltip(params),
         },
-        // grid: { left: '7%', right: '5%' },
         xAxis: [
           {
             type: 'time',
@@ -1540,7 +2418,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             name: `Current speed (${this.units.currentSpeed})`,
             nameLocation: 'middle',
             nameTextStyle: {
-              color: this.currentSpeedColor,
+              color: this.isVrs ? mainText : this.currentSpeedColor,
               padding: [0, 0, 30, 0],
               fontSize: 16,
             },
@@ -1580,26 +2458,52 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         ],
 
         legend: {
-          // data: ['Current Speed'],
-          orient: 'vertical',
-          right: '15%',
-          top: '2%',
+          type: 'scroll',
+          orient: 'horizontal',
+          top: 12,
+          left: this.isVrs ? 180 : 205,
+          width: this.isVrs ? '65%' : '60%',
+          data: (this.selectedBins || []).map((b) => `Bin ${b} Speed`),
+          pageButtonPosition: 'end',
+          pageIconSize: 14,
+          pageButtonGap: 8,
+          pageButtonItemGap: 6,
+          pageIconColor: mainText,
+          pageIconInactiveColor: subText,
+          pageTextStyle: {
+            color: mainText,
+            fontSize: 12,
+            fontWeight: '600',
+          },
           textStyle: {
-            color: this.currentSpeedColor,
-            fontSize: 14,
+            color: mainText,
+            fontSize: 12,
           },
         },
         toolbox: {
+          right: 20,
+          top: 10,
+          itemSize: 18,
+          itemGap: 14,
           feature: {
-            // dataZoom: { yAxisIndex: 'none' },
-            restore: {},
+            restore: {
+              title: 'Restore',
+            },
             saveAsImage: {
+              title: 'Save as Image',
               backgroundColor: bgColor,
               pixelRatio: 2,
             },
           },
           iconStyle: {
             borderColor: mainText,
+            borderWidth: 1.5,
+          },
+          emphasis: {
+            iconStyle: {
+              borderColor: '#0284c7',
+              borderWidth: 2,
+            },
           },
         },
 
@@ -1620,40 +2524,44 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           },
         ],
 
-        series: [
-          {
-            name: 'Current Speed',
+        series: (this.selectedBins || []).map((b) => {
+          const color = this.isVrs ? this.getBinColor(b) : this.currentSpeedColor;
+          return {
+            name: `Bin ${b} Speed`,
             data: this.fullData.map((item) => {
-              return [item.date, this.formatValue(item.speed)];
+              const val = this.getBinValue(item, b, 'speed');
+              return {
+                value: [item.date, val != null ? this.formatValue(val) : null],
+                binNumber: b,
+                parameter: `Bin ${b} Speed`,
+                id: item.id,
+              };
             }),
-            // data: this.sampleDataAdcp.map((item) => [
-            //   item.timestamp,
-            //   item.current_speed,
-            // ]),
             type: chartType,
-            // smooth: 'line',
-            // lineStyle: { color: '#00ff00' },
-            itemStyle: { color: this.currentSpeedColor },
+            itemStyle: { color: color },
+            lineStyle: { color: color },
             showSymbol: false,
-            symbolSize: 10,
-            label: { show: true, fontSize: 12 },
-            // yAxisIndex: 0,
-          },
-        ],
+            symbolSize: 8,
+          };
+        }),
       };
 
       currentSpeed.setOption(option);
       currentSpeed.off('click');
       currentSpeed.on('click', (params: any) => {
-        if (params.data && params.data[0] && this.isProcessedData) {
-          const clickedDate = params.data[0];
-          const clickedItem = this.fullData.find(
-            (item) => item.date === clickedDate
-          );
+        if (params.data && this.isProcessedData) {
+          const clickedId = params.data.id;
+          const clickedDate = params.data.value ? params.data.value[0] : (Array.isArray(params.data) ? params.data[0] : params.data);
+          const clickedBin = params.data.binNumber || (this.selectedBins?.[0] || 1);
+          const clickedItem = clickedId
+            ? this.fullData.find((item) => item.id === clickedId)
+            : this.fullData.find((item) => item.date === clickedDate);
           if (clickedItem) {
             this.ngZone.run(() => {
+              this.activeProcessBin = clickedBin;
               this.selectedPointId = clickedItem.id;
               this.visible = true;
+              this.filterTableForActiveBin();
               this.cdr.detectChanges();
             });
           }
@@ -1695,39 +2603,24 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       const option = {
         title: {
           text: 'Current Direction',
-          left: '2%',
+          left: this.isVrs ? 20 : 54,
+          top: 12,
           textStyle: {
-            color: mainText,
-            fontSize: 20,
+            color: this.isVrs ? mainText : this.currentDirectionColor,
+            fontSize: 18,
+            fontWeight: 'bold',
           },
+        },
+        grid: {
+          top: 65,
+          left: '7%',
+          right: '5%',
+          bottom: 75,
         },
         tooltip: {
           trigger: 'axis',
-          formatter: (params: any) => {
-            // params[0] is the main series point
-            if (params && params.length > 0) {
-              const date = params[0].data[0];
-              let formattedDate = date;
-              try {
-                formattedDate = formatDate(
-                  new Date(date),
-                  this.dateFormat,
-                  'en-US',
-                  this.timezone
-                );
-              } catch (e) {
-                // fallback to original date string
-              }
-              let tooltip = `<b>Date:</b> ${formattedDate}`;
-              params.forEach((item: any) => {
-                tooltip += `<br/><b>${item.seriesName}:</b> ${item.data[1]}`;
-              });
-              return tooltip;
-            }
-            return '';
-          },
+          formatter: (params: any) => this.formatChartTooltip(params),
         },
-        // grid: { left: '7%', right: '5%' },
 
         xAxis: [
           {
@@ -1782,7 +2675,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             name: `Current Direction (${this.units.currentDirection})`,
             nameLocation: 'middle',
             nameTextStyle: {
-              color: this.currentDirectionColor,
+              color: this.isVrs ? mainText : this.currentDirectionColor,
               padding: [0, 0, 30, 0],
               fontSize: 16,
             },
@@ -1822,29 +2715,52 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         ],
 
         legend: {
-          data: ['Current Direction'],
-          // selected: {
-          //   'Current Direction': true,
-          // },
-          orient: 'vertical',
-          right: '15%',
-          top: '2%',
+          type: 'scroll',
+          orient: 'horizontal',
+          top: 12,
+          left: this.isVrs ? 195 : 225,
+          width: this.isVrs ? '65%' : '60%',
+          data: (this.selectedBins || []).map((b) => `Bin ${b} Direction`),
+          pageButtonPosition: 'end',
+          pageIconSize: 14,
+          pageButtonGap: 8,
+          pageButtonItemGap: 6,
+          pageIconColor: mainText,
+          pageIconInactiveColor: subText,
+          pageTextStyle: {
+            color: mainText,
+            fontSize: 12,
+            fontWeight: '600',
+          },
           textStyle: {
-            color: this.currentDirectionColor,
-            fontSize: 14,
+            color: mainText,
+            fontSize: 12,
           },
         },
         toolbox: {
+          right: 20,
+          top: 10,
+          itemSize: 18,
+          itemGap: 14,
           feature: {
-            // dataZoom: { yAxisIndex: 'none' },
-            restore: {},
+            restore: {
+              title: 'Restore',
+            },
             saveAsImage: {
+              title: 'Save as Image',
               backgroundColor: bgColor,
               pixelRatio: 2,
             },
           },
           iconStyle: {
             borderColor: mainText,
+            borderWidth: 1.5,
+          },
+          emphasis: {
+            iconStyle: {
+              borderColor: '#0284c7',
+              borderWidth: 2,
+            },
           },
         },
 
@@ -1865,74 +2781,45 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           },
         ],
 
-        series: [
-          {
-            name: 'Current Direction',
-            // data: this.sampleDataAdcp.map((item) => [
-            //   item.timestamp,
-            //   item.current_direction,
-            // ]),
+        series: (this.selectedBins || []).map((b) => {
+          const color = this.isVrs ? this.getBinColor(b) : this.currentDirectionColor;
+          return {
+            name: `Bin ${b} Direction`,
             data: this.fullData.map((item) => {
-              return [item.date, this.formatValue(item.direction)];
+              const val = this.getBinValue(item, b, 'direction');
+              return {
+                value: [item.date, val != null ? this.formatValue(val) : null],
+                binNumber: b,
+                parameter: `Bin ${b} Direction`,
+                id: item.id,
+              };
             }),
             type: chartType,
-            // smooth: 'line',
-            // lineStyle: { color: '#00ff00' },
-            itemStyle: { color: this.currentDirectionColor },
-            // showSymbol: false,
-            // symbol:
-            //   'path://M122.88,61.217L59.207,122.433V83.029H0V39.399H59.207V0L122.88,61.217Z',
-            // symbolSize: 14,
-            // symbolOffset: [0, -7],
-            // symbolRotate: (value: any) => value[1],
-            // label: { show: false, fontSize: 12 },
-            yAxisIndex: 0,
+            itemStyle: { color: color },
+            lineStyle: { color: color },
             showSymbol: false,
-            symbolSize: 10,
-          },
-
-          {
-            data: this.fullData.map((item) => [item.date, 0]), // fix Y at bottom
-            type: 'scatter', // use scatter so it doesn't draw a line
-            // itemStyle: { color: '#1f77b4' },
-            itemStyle: { color: mainText },
-            symbol:
-              'path://M122.88,61.217L59.207,122.433V83.029H0V39.399H59.207V0L122.88,61.217Z',
-            symbolSize: 14,
-            symbolOffset: [0, -7],
-            symbolRotate: (value: any, params: any) =>
-              this.convertValues(
-                parseFloat(this.fullData[params.dataIndex].direction),
-                this.fullData[params.dataIndex].current_direction_unit,
-                '°'
-              ),
-            label: { show: false },
+            symbolSize: 8,
             yAxisIndex: 0,
-            // name: '',
-            // showLegendSymbol: false,
-            // legendHoverLink: false,
-            // emphasis: {
-            //   disabled: true,
-            // },
-            tooltip: {
-              show: false, // prevent tooltips too
-            },
-          },
-        ],
+          };
+        }),
       };
 
       currentDirection.setOption(option);
       currentDirection.off('click');
       currentDirection.on('click', (params: any) => {
-        if (params.data && params.data[0] && this.isProcessedData) {
-          const clickedDate = params.data[0];
-          const clickedItem = this.fullData.find(
-            (item) => item.date === clickedDate
-          );
+        if (params.data && this.isProcessedData) {
+          const clickedId = params.data.id;
+          const clickedDate = params.data.value ? params.data.value[0] : (Array.isArray(params.data) ? params.data[0] : params.data);
+          const clickedBin = params.data.binNumber || (this.selectedBins?.[0] || 1);
+          const clickedItem = clickedId
+            ? this.fullData.find((item) => item.id === clickedId)
+            : this.fullData.find((item) => item.date === clickedDate);
           if (clickedItem) {
             this.ngZone.run(() => {
+              this.activeProcessBin = clickedBin;
               this.selectedPointId = clickedItem.id;
               this.visible = true;
+              this.filterTableForActiveBin();
               this.cdr.detectChanges();
             });
           }
@@ -1954,7 +2841,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   currentSpeedAndDirection(): void {
-    const chartType = this.selectedChart;
+    const chartType = this.selectedChart === 'area' ? 'line' : this.selectedChart;
     const chartContainer = document.getElementById('currentSpeedDirection');
 
     const computedStyle = getComputedStyle(document.body);
@@ -1975,11 +2862,19 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       const option = {
         title: {
           text: 'Dual Axis',
-          left: '2%',
+          left: 20,
+          top: 12,
           textStyle: {
             color: mainText,
-            fontSize: 20,
+            fontSize: 18,
+            fontWeight: 'bold',
           },
+        },
+        grid: {
+          top: 65,
+          left: '7%',
+          right: '5%',
+          bottom: 75,
         },
         tooltip: {
           trigger: 'axis',
@@ -1995,40 +2890,57 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
               borderWidth: 1,
             },
           },
-          formatter: (params: any) => {
-            // params[0] is the main series point
-            if (params && params.length > 0) {
-              const date = params[0].data[0];
-              let formattedDate = date;
-              try {
-                formattedDate = formatDate(
-                  new Date(date),
-                  this.dateFormat,
-                  'en-US',
-                  this.timezone
-                );
-              } catch (e) {
-                // fallback to original date string
-              }
-              let tooltip = `<b>Date:</b> ${formattedDate}`;
-              params.forEach((item: any) => {
-                tooltip += `<br/><b>${item.seriesName}:</b> ${item.data[1]}`;
-              });
-              return tooltip;
-            }
-            return '';
+          formatter: (params: any) => this.formatChartTooltip(params),
+        },
+        legend: {
+          type: 'scroll',
+          orient: 'horizontal',
+          top: 12,
+          left: 175,
+          width: '62%',
+          data: (this.selectedBins || []).flatMap((b) => [`Bin ${b} Speed`, `Bin ${b} Direction`]),
+          pageButtonPosition: 'end',
+          pageIconSize: 14,
+          pageButtonGap: 8,
+          pageButtonItemGap: 6,
+          pageIconColor: mainText,
+          pageIconInactiveColor: subText,
+          pageTextStyle: {
+            color: mainText,
+            fontSize: 12,
+            fontWeight: '600',
+          },
+          textStyle: {
+            color: mainText,
+            fontSize: 12,
           },
         },
-        // grid: { left: '7%', right: '7%' },
-        // legend: {
-        //   data: ['Current Speed', 'Current Direction'],
-        //   top: '5%',
-        //   right: '5%',
-        //   textStyle: {
-        //     color: subText,
-        //   },
-        // },
-
+        toolbox: {
+          right: 20,
+          top: 10,
+          itemSize: 18,
+          itemGap: 14,
+          feature: {
+            restore: {
+              title: 'Restore',
+            },
+            saveAsImage: {
+              title: 'Save as Image',
+              backgroundColor: bgColor,
+              pixelRatio: 2,
+            },
+          },
+          iconStyle: {
+            borderColor: mainText,
+            borderWidth: 1.5,
+          },
+          emphasis: {
+            iconStyle: {
+              borderColor: '#0284c7',
+              borderWidth: 2,
+            },
+          },
+        },
         xAxis: {
           type: 'time',
           name: 'Day',
@@ -2057,7 +2969,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             name: `Current Speed (${this.units.currentSpeed})`,
             nameLocation: 'middle',
             nameTextStyle: {
-              color: this.currentSpeedColor,
+              color: this.isVrs ? mainText : this.currentSpeedColor,
               padding: [0, 0, 30, 0],
               fontSize: 16,
             },
@@ -2083,7 +2995,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             name: `Current Direction (${this.units.currentDirection})`,
             nameLocation: 'middle',
             nameTextStyle: {
-              color: this.currentDirectionColor,
+              color: this.isVrs ? mainText : this.currentDirectionColor,
               padding: [30, 0, 0, 0],
               fontSize: 16,
             },
@@ -2092,6 +3004,9 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             },
             axisLine: { show: true },
             splitLine: { show: false },
+            min: 0,
+            max: 360,
+            interval: 90,
           },
         ],
         dataZoom: [
@@ -2110,127 +3025,69 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             moveOnMouseMove: true,
           },
         ],
-        legend: {
-          data: ['Current Speed', 'Current Direction'],
-          orient: 'vertical',
-          right: '15%',
-          top: '2%',
-          textStyle: {
-            rich: {
-              speed: {
-                color: this.currentSpeedColor,
-                fontSize: 14,
-              },
-              direction: {
-                color: this.currentDirectionColor,
-                fontSize: 14,
-              },
+        series: (this.selectedBins || []).flatMap((b) => {
+          const color = this.getBinColor(b);
+          const speedName = `Bin ${b} Speed`;
+          const dirName = `Bin ${b} Direction`;
+          return [
+            {
+              name: speedName,
+              data: this.fullData.map((item) => {
+                const val = this.getBinValue(item, b, 'speed');
+                const num = val != null && val !== '' ? parseFloat(val) : NaN;
+                return {
+                  value: [item.date, !isNaN(num) ? num.toFixed(4) : null],
+                  binNumber: b,
+                  parameter: speedName,
+                  id: item.id,
+                };
+              }),
+              type: chartType,
+              itemStyle: { color: color },
+              lineStyle: { color: color },
+              showSymbol: false,
+              symbolSize: 8,
+              yAxisIndex: 0,
             },
-          },
-          formatter: (name: string) => {
-            if (name === 'Current Speed') {
-              return '{speed|Current Speed}';
-            } else if (name === 'Current Direction') {
-              return '{direction|Current Direction}';
-            }
-            return name;
-          },
-        },
-
-        toolbox: {
-          feature: {
-            // dataZoom: { yAxisIndex: 'none' },
-            restore: {},
-            saveAsImage: {
-              backgroundColor: bgColor,
-              pixelRatio: 2,
+            {
+              name: dirName,
+              data: this.fullData.map((item) => {
+                const val = this.getBinValue(item, b, 'direction');
+                const num = val != null && val !== '' ? parseFloat(val) : NaN;
+                return {
+                  value: [item.date, !isNaN(num) ? num.toFixed(4) : null],
+                  binNumber: b,
+                  parameter: dirName,
+                  id: item.id,
+                };
+              }),
+              type: chartType,
+              itemStyle: { color: color },
+              lineStyle: { color: color, type: 'dashed' },
+              showSymbol: false,
+              symbolSize: 8,
+              yAxisIndex: 1,
             },
-          },
-          iconStyle: {
-            borderColor: mainText,
-          },
-        },
-
-        series: [
-          {
-            name: 'Current Speed',
-            data: this.fullData.map((item) => {
-              return [item.date, this.formatValue(item.speed)];
-            }),
-            // data: this.sampleDataAdcp.map((item) => [
-            //   item.timestamp,
-            //   item.current_speed,
-            // ]),
-            type: chartType,
-            itemStyle: { color: this.currentSpeedColor },
-            showSymbol: false,
-            symbolSize: 10,
-            label: { show: true, fontSize: 12 },
-            yAxisIndex: 0,
-          },
-          {
-            name: 'Current Direction',
-            // data: this.sampleDataAdcp.map((item) => [
-            //   item.timestamp,
-            //   item.current_direction,
-            // ]),
-            data: this.fullData.map((item) => {
-              return [item.date, this.formatValue(item.direction)];
-            }),
-            type: chartType,
-            itemStyle: { color: this.currentDirectionColor },
-            // showSymbol: true,
-            // symbol:
-            //   'path://M122.88,61.217L59.207,122.433V83.029H0V39.399H59.207V0L122.88,61.217Z',
-            // symbolSize: 14,
-            // symbolOffset: [0, -7],
-            // symbolRotate: (value: any) => value[1],
-            // label: {
-            //   show: false,
-            //   fontSize: 12,
-            // },
-            yAxisIndex: 1,
-            showSymbol: false,
-            symbolSize: 10,
-          },
-          // {
-          //   data: this.fullData.map((item) => [item.date, 0]), // fix Y at bottom
-          //   type: 'scatter', // use scatter so it doesn't draw a line
-          //   // itemStyle: { color: '#1f77b4' },
-          //   itemStyle: { color: 'blue' },
-          //   symbol:
-          //     'path://M122.88,61.217L59.207,122.433V83.029H0V39.399H59.207V0L122.88,61.217Z',
-          //   symbolSize: 14,
-          //   symbolOffset: [0, -7],
-          //   symbolRotate: (value: any, params: any) =>
-          //     parseFloat(this.fullData[params.dataIndex].direction),
-          //   label: { show: false },
-          //   yAxisIndex: 0,
-          //   // name: '',
-          //   // showLegendSymbol: false,
-          //   // legendHoverLink: false,
-          //   // emphasis: {
-          //   //   disabled: true,
-          //   // },
-          //   tooltip: {
-          //     show: false, // prevent tooltips too
-          //   },
-          // },
-        ],
+          ];
+        }),
       };
 
       chart.setOption(option);
       chart.off('click');
       chart.on('click', (params: any) => {
-        if (params.data && params.data[0] && this.isProcessedData) {
-          const clickedDate = params.data[0];
-          const clickedItem = this.fullData.find(
-            (item) => item.date === clickedDate
-          );
+        if (params.data && this.isProcessedData) {
+          const clickedId = params.data.id;
+          const clickedDate = params.data.value ? params.data.value[0] : (Array.isArray(params.data) ? params.data[0] : params.data);
+          const clickedBin = params.data.binNumber || (this.selectedBins?.[0] || 1);
+          const clickedItem = clickedId
+            ? this.fullData.find((item) => item.id === clickedId)
+            : this.fullData.find((item) => item.date === clickedDate);
           if (clickedItem) {
             this.ngZone.run(() => {
+              this.activeProcessBin = clickedBin;
               this.selectedPointId = clickedItem.id;
               this.visible = true;
+              this.filterTableForActiveBin();
               this.cdr.detectChanges();
             });
           }
@@ -2241,10 +3098,10 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       window.addEventListener('resize', () => {
         chart.resize();
       });
-      chart.on('dataZoom', (params) => {
-        const option = chart.getOption() as EChartsOption;
-        const startValue = (option.dataZoom as any[])[0].startValue;
-        const endValue = (option.dataZoom as any[])[0].endValue;
+      chart.on('dataZoom', (params: any) => {
+        const opt = chart.getOption() as EChartsOption;
+        const startValue = (opt.dataZoom as any[])[0].startValue;
+        const endValue = (opt.dataZoom as any[])[0].endValue;
         this.updateXAxisLabel(chart, startValue, endValue);
       });
     } else {
@@ -2274,45 +3131,24 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       const option = {
         title: {
           text: 'Tri-axis',
-          // text: 'Tri-axis (🌊 Tide, 🌀 Current Speed, 🧭 Current Direction)',
-          left: '1%',
-          // top: '0%',
+          left: 20,
+          top: 12,
           textStyle: {
             color: mainText,
-            fontSize: 20,
+            fontSize: 18,
+            fontWeight: 'bold',
           },
+        },
+        grid: {
+          top: 65,
+          left: '9%',
+          right: '5%',
+          bottom: 75,
         },
         tooltip: {
           trigger: 'axis',
-          formatter: (params: any) => {
-            // params[0] is the main series point
-            if (params && params.length > 0) {
-              const date = params[0].data[0];
-              let formattedDate = date;
-              try {
-                formattedDate = formatDate(
-                  new Date(date),
-                  this.dateFormat,
-                  'en-US',
-                  this.timezone
-                );
-              } catch (e) {
-                // fallback to original date string
-              }
-              let tooltip = `<b>Date:</b> ${formattedDate}`;
-              params.forEach((item: any) => {
-                tooltip += `<br/><b>${item.seriesName}:</b> ${item.data[1]}`;
-              });
-              return tooltip;
-            }
-            return '';
-          },
+          formatter: (params: any) => this.formatChartTooltip(params),
         },
-        // grid: {
-        //   left: '9%',
-        //   // bottom: '30%',
-        //   right: '5%',
-        // },
         xAxis: [
           {
             type: 'time',
@@ -2362,7 +3198,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             name: `Current Speed (${this.units.currentSpeed})`,
             nameLocation: 'middle',
             nameTextStyle: {
-              color: this.currentSpeedColor,
+              color: this.isVrs ? mainText : this.currentSpeedColor,
               padding: [0, 0, 15, 0],
               fontSize: 16,
             },
@@ -2372,7 +3208,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             axisLine: {
               show: true,
               lineStyle: {
-                color: this.currentSpeedColor,
+                color: this.isVrs ? mainText : this.currentSpeedColor,
               },
             },
             splitLine: {
@@ -2416,7 +3252,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             name: `Current Direction (${this.units.currentDirection})`,
             nameLocation: 'middle',
             nameTextStyle: {
-              color: this.currentDirectionColor,
+              color: this.isVrs ? mainText : this.currentDirectionColor,
               padding: [30, 0, 0, 0],
               fontSize: 16,
             },
@@ -2443,49 +3279,52 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           },
         ],
         legend: {
-          data: ['Water Level', 'Current Speed', 'Current Direction'],
+          type: 'scroll',
           orient: 'horizontal',
-          right: '15%',
-          textStyle: {
-            rich: {
-              tide: {
-                color: this.tideChartColor,
-                fontSize: 14,
-              },
-              speed: {
-                color: this.currentSpeedColor,
-                fontSize: 14,
-              },
-              direction: {
-                color: this.currentDirectionColor,
-                fontSize: 14,
-              },
-            },
+          top: 12,
+          left: 140,
+          width: '65%',
+          data: ['Water Level', ...(this.selectedBins || []).flatMap((b) => [`Bin ${b} Speed`, `Bin ${b} Direction`])],
+          pageButtonPosition: 'end',
+          pageIconSize: 14,
+          pageButtonGap: 8,
+          pageButtonItemGap: 6,
+          pageIconColor: mainText,
+          pageIconInactiveColor: subText,
+          pageTextStyle: {
+            color: mainText,
+            fontSize: 12,
+            fontWeight: '600',
           },
-          formatter: (name: string) => {
-            if (name === 'Current Speed') {
-              return '{speed|Current Speed}';
-            } else if (name === 'Current Direction') {
-              return '{direction|Current Direction}';
-            } else if (name === 'Water Level') {
-              return '{tide|Water Level}';
-            }
-            return name;
+          textStyle: {
+            color: mainText,
+            fontSize: 12,
           },
         },
         toolbox: {
+          right: 20,
+          top: 10,
+          itemSize: 18,
+          itemGap: 14,
           feature: {
-            // dataZoom: {
-            //   yAxisIndex: 'none',
-            // },
-            restore: {},
+            restore: {
+              title: 'Restore',
+            },
             saveAsImage: {
+              title: 'Save as Image',
               backgroundColor: bgColor,
               pixelRatio: 2,
             },
           },
           iconStyle: {
             borderColor: mainText,
+            borderWidth: 1.5,
+          },
+          emphasis: {
+            iconStyle: {
+              borderColor: '#0284c7',
+              borderWidth: 2,
+            },
           },
         },
         dataZoom: [
@@ -2507,108 +3346,70 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         series: [
           {
             name: 'Water Level',
-            // data: this.sampleDataAdcp.map((item) => [
-            //   item.timestamp,
-            //   item.tide,
-            // ]),
-            data: this.fullData.map((item) => {
-              return [item.date, this.formatValue(item.pressure)];
-            }),
+            data: this.fullData.map((item) => ({
+              value: [item.date, this.formatValue(item.pressure)],
+              parameter: 'Water Level',
+              id: item.id,
+            })),
             type: chartType,
-            // lineStyle: {
-            //   color: '#1f77b4',
-            // },
             itemStyle: {
               color: this.tideChartColor,
             },
-            showSymbol: false,
-            symbolSize: 10,
-            label: {
-              show: false,
-              fontSize: 12,
+            lineStyle: {
+              color: this.tideChartColor,
             },
+            showSymbol: false,
+            symbolSize: 8,
+            label: { show: false },
             yAxisIndex: 1,
           },
-          {
-            name: 'Current Speed',
-            // data: this.sampleDataAdcp.map((item) => [
-            //   item.timestamp,
-            //   item.current_speed,
-            // ]),
-            data: this.fullData.map((item) => {
-              return [item.date, this.formatValue(item.speed)];
-            }),
-            type: chartType,
-            // lineStyle: {
-            //   color: '#00ff00',
-            // },
-            itemStyle: {
-              color: this.currentSpeedColor,
-            },
-            showSymbol: false,
-            symbolSize: 10,
-            label: {
-              show: false,
-              fontSize: 12,
-            },
-            yAxisIndex: 0,
-          },
-
-          {
-            name: 'Current Direction',
-            // data: this.sampleDataAdcp.map((item) => [
-            //   item.timestamp,
-            //   item.current_direction,
-            // ]),
-            data: this.fullData.map((item) => {
-              return [item.date, this.formatValue(item.direction)];
-            }),
-            type: chartType,
-            // lineStyle: {
-            //   color: '#0000ff',
-            //   type: 'dashed',
-            // },
-            itemStyle: {
-              color: this.currentDirectionColor,
-            },
-            // showSymbol: true,
-            // symbol:
-            //   'path://M122.88,61.217L59.207,122.433V83.029H0V39.399H59.207V0L122.88,61.217Z',
-            // symbolSize: 14,
-            // symbolOffset: [0, -7],
-            // symbolRotate: (value: any) => value[1],
-            // label: {
-            //   show: false,
-            //   fontSize: 12,
-            // },
-            yAxisIndex: 2,
-            showSymbol: false,
-            symbolSize: 10,
-          },
-
-          // {
-          //   data: this.fullData.map((item) => [item.date, 0]), // fix Y at bottom
-          //   type: 'scatter', // use scatter so it doesn't draw a line
-          //   // itemStyle: { color: '#1f77b4' },
-          //   itemStyle: { color: 'blue' },
-          //   symbol:
-          //     'path://M122.88,61.217L59.207,122.433V83.029H0V39.399H59.207V0L122.88,61.217Z',
-          //   symbolSize: [10, 10], // Reduce size here (width, height)
-          //   symbolOffset: [0, -7],
-          //   symbolRotate: (value: any, params: any) =>
-          //     parseFloat(this.fullData[params.dataIndex].direction),
-          //   label: { show: false },
-          //   yAxisIndex: 2,
-          //   // name: '',
-          //   // showLegendSymbol: false,
-          //   // legendHoverLink: false,
-          //   // emphasis: {
-          //   //   disabled: true,
-          //   // },
-          //   tooltip: {
-          //     show: false, // prevent tooltips too
-          //   },
-          // },
+          ...(this.selectedBins || []).flatMap((b) => {
+            const color = this.getBinColor(b);
+            const speedName = `Bin ${b} Speed`;
+            const dirName = `Bin ${b} Direction`;
+            return [
+              {
+                name: speedName,
+                data: this.fullData.map((item) => {
+                  const val = this.getBinValue(item, b, 'speed');
+                  const num = val != null && val !== '' ? parseFloat(val) : NaN;
+                  return {
+                    value: [item.date, !isNaN(num) ? num.toFixed(4) : null],
+                    binNumber: b,
+                    parameter: speedName,
+                    id: item.id,
+                  };
+                }),
+                type: chartType,
+                itemStyle: { color: color },
+                lineStyle: { color: color },
+                showSymbol: false,
+                symbolSize: 8,
+                label: { show: false },
+                yAxisIndex: 0,
+              },
+              {
+                name: dirName,
+                data: this.fullData.map((item) => {
+                  const val = this.getBinValue(item, b, 'direction');
+                  const num = val != null && val !== '' ? parseFloat(val) : NaN;
+                  return {
+                    value: [item.date, !isNaN(num) ? num.toFixed(4) : null],
+                    binNumber: b,
+                    parameter: dirName,
+                    id: item.id,
+                  };
+                }),
+                type: chartType,
+                itemStyle: { color: color },
+                lineStyle: { color: color, type: 'dashed' },
+                showSymbol: false,
+                symbolSize: 8,
+                label: { show: false },
+                yAxisIndex: 2,
+              },
+            ];
+          }),
         ],
       };
 
@@ -2617,15 +3418,19 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       // Add click event after setting options
       midspeedanddirection.off('click');
       midspeedanddirection.on('click', (params: any) => {
-        if (params.data && params.data[0] && this.isProcessedData) {
-          const clickedDate = params.data[0];
-          const clickedItem = this.fullData.find(
-            (item) => item.date === clickedDate
-          );
+        if (params.data && this.isProcessedData) {
+          const clickedId = params.data.id;
+          const clickedDate = params.data.value ? params.data.value[0] : (Array.isArray(params.data) ? params.data[0] : params.data);
+          const clickedBin = params.data.binNumber || (this.selectedBins?.[0] || 1);
+          const clickedItem = clickedId
+            ? this.fullData.find((item) => item.id === clickedId)
+            : this.fullData.find((item) => item.date === clickedDate);
           if (clickedItem) {
             this.ngZone.run(() => {
+              this.activeProcessBin = clickedBin;
               this.selectedPointId = clickedItem.id;
               this.visible = true;
+              this.filterTableForActiveBin();
               this.cdr.detectChanges();
             });
           }
@@ -2636,7 +3441,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       window.addEventListener('resize', () => {
         midspeedanddirection.resize();
       });
-      midspeedanddirection.on('dataZoom', (params) => {
+      midspeedanddirection.on('dataZoom', (params: any) => {
         const option = midspeedanddirection.getOption() as EChartsOption;
         const startValue = (option.dataZoom as any[])[0].startValue;
         const endValue = (option.dataZoom as any[])[0].endValue;
@@ -2648,51 +3453,136 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   midpolar(): void {
-    const startDate =
-      this.formatDateToYMD(this.selectedPolarDateRange[0]) + 'T00:00:00';
-    const endDate =
-      this.formatDateToYMD(this.selectedPolarDateRange[1]) + 'T23:59:59';
+    if (
+      !this.selectedPolarDateRange ||
+      this.selectedPolarDateRange.length === 0 ||
+      !this.selectedPolarDateRange[0]
+    ) {
+      return;
+    }
+
+    const start = this.selectedPolarDateRange[0];
+    const end = this.selectedPolarDateRange[1] || this.selectedPolarDateRange[0];
+    const startDate = this.formatDateToYMD(start) + 'T00:00:00';
+    const endDate = this.formatDateToYMD(end) + 'T23:59:59';
+
+    this.updateAvailableRoseBins();
+
+    const candidateBins = this.selectedRoseBins || [];
+    if (candidateBins.length === 0) {
+      this.validRoseBinsForRange = [];
+      this.cleanupRoseCharts();
+      return;
+    }
 
     if (this.PolarSelectedInterVal === 'all') {
       const intervals = [30, 60, 360, 1440];
+      const binDataMap = new Map<
+        number,
+        { interval: number; averagedData: { speed: number; direction: number }[] }[]
+      >();
+      const nonNullBins: number[] = [];
 
-      setTimeout(() => {
+      candidateBins.forEach((b) => {
+        const intvResults: {
+          interval: number;
+          averagedData: { speed: number; direction: number }[];
+        }[] = [];
+        let hasAnyData = false;
+
         intervals.forEach((interval) => {
           const groupedData = this.groupByIntervalWithinDateRange(
             this.fullData,
             startDate,
             endDate,
-            interval
+            interval,
+            b
           );
           const averagedData = this.computeAverages(groupedData);
-          this.renderPolarChart(
-            `midpolar_${interval}`,
-            averagedData,
-            startDate,
-            endDate,
-            interval
-          );
+          if (averagedData.length > 0) {
+            hasAnyData = true;
+          }
+          intvResults.push({ interval, averagedData });
         });
-      }, 100);
-    } else {
-      const interval = this.PolarSelectedInterVal;
+
+        if (hasAnyData) {
+          nonNullBins.push(b);
+          binDataMap.set(b, intvResults);
+        }
+      });
+
+      this.validRoseBinsForRange = nonNullBins;
+      this.cleanupRoseCharts();
+
+      if (this.validRoseBinsForRange.length === 0) {
+        return;
+      }
 
       setTimeout(() => {
+        this.validRoseBinsForRange.forEach((b) => {
+          const intvResults = binDataMap.get(b);
+          if (intvResults) {
+            intvResults.forEach(({ interval, averagedData }) => {
+              this.renderPolarChart(
+                `midpolar_${b}_${interval}`,
+                averagedData,
+                startDate,
+                endDate,
+                interval,
+                b
+              );
+            });
+          }
+        });
+      }, 150);
+    } else {
+      const interval =
+        typeof this.PolarSelectedInterVal === 'number'
+          ? this.PolarSelectedInterVal
+          : 60;
+
+      const binDataMap = new Map<
+        number,
+        { speed: number; direction: number }[]
+      >();
+      const nonNullBins: number[] = [];
+
+      candidateBins.forEach((b) => {
         const groupedData = this.groupByIntervalWithinDateRange(
           this.fullData,
           startDate,
           endDate,
-          interval
+          interval,
+          b
         );
         const averagedData = this.computeAverages(groupedData);
-        this.renderPolarChart(
-          'midpolar',
-          averagedData,
-          startDate,
-          endDate,
-          interval
-        );
-      }, 100);
+
+        if (averagedData.length > 0) {
+          nonNullBins.push(b);
+          binDataMap.set(b, averagedData);
+        }
+      });
+
+      this.validRoseBinsForRange = nonNullBins;
+      this.cleanupRoseCharts();
+
+      if (this.validRoseBinsForRange.length === 0) {
+        return;
+      }
+
+      setTimeout(() => {
+        this.validRoseBinsForRange.forEach((b) => {
+          const averagedData = binDataMap.get(b) || [];
+          this.renderPolarChart(
+            `midpolar_bin_${b}`,
+            averagedData,
+            startDate,
+            endDate,
+            interval,
+            b
+          );
+        });
+      }, 150);
     }
   }
 
@@ -2701,18 +3591,19 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     averagedPolarData: { speed: number; direction: number }[],
     startDate: string,
     endDate: string,
-    interval: number
+    interval: number,
+    binNumber?: number
   ): void {
     const computedStyle = getComputedStyle(document.body);
     const bgColor = computedStyle.getPropertyValue('--background-color').trim();
-    const mainText = computedStyle.getPropertyValue('--text-color').trim();
+    const mainText =
+      computedStyle.getPropertyValue('--text-color').trim() || '#333333';
 
     const element = document.getElementById(elementId);
 
-    const speedUnit = this.units?.currentSpeed || 'm/s'; // default to m/s
-    const directionUnit = this.units?.currentDirection || '°'; // default to degree
+    const speedUnit = this.units?.currentSpeed || 'm/s';
+    const directionUnit = this.units?.currentDirection || '°';
     if (!element) {
-      console.error(`Element with id '${elementId}' not found`);
       return;
     }
 
@@ -2722,63 +3613,26 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     const chart = echarts.init(element);
+    this.addChartInstance(chart, element);
 
     const directionLabels = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-
     const speedLabelUnit = speedUnit === 'knots' ? 'knots' : 'm/s';
 
-    let graphic: any = undefined;
-
-    // if (this.PolarSelectedInterVal !== 'all' || interval === 60) {
-    //   graphic = {
-    //     elements: [
-    //       {
-    //         type: 'text',
-    //         right: '0%',
-    //         top: '0%',
-    //         style: {
-    //           text: `Current Speed (${speedLabelUnit})`,
-    //           fill: mainText,
-    //           font: 'bold 12px sans-serif',
-    //           textAlign: 'left',
-    //         },
-    //       },
-    //     ],
-    //   };
-    // }
-    if (this.PolarSelectedInterVal !== 'all') {
-      graphic = {
-        elements: [
-          {
-            type: 'text',
-            right: '2.5%',
-            top: '6%',
-            style: {
-              text: `(${speedLabelUnit})`,
-              fill: mainText,
-              font: 'bold 12px sans-serif',
-              textAlign: 'left',
-            },
+    const graphic = {
+      elements: [
+        {
+          type: 'text',
+          right: '3%',
+          top: '12%',
+          style: {
+            text: `(${speedLabelUnit})`,
+            fill: mainText,
+            font: 'bold 10px sans-serif',
+            textAlign: 'left',
           },
-        ],
-      };
-    } else {
-      graphic = {
-        elements: [
-          {
-            type: 'text',
-            right: '5%',
-            top: '8%',
-            style: {
-              text: `(${speedLabelUnit})`,
-              fill: mainText,
-              font: 'bold 12px sans-serif',
-              textAlign: 'left',
-            },
-          },
-        ],
-      };
-    }
+        },
+      ],
+    };
 
     const speedCategories = [
       '<0.5',
@@ -2822,14 +3676,10 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     }));
 
     averagedPolarData.forEach(({ speed, direction }) => {
-      // Convert speed to m/s if needed
-      // const normalizedSpeed = speedUnit === 'knots' ? speed * 0.514444 : speed;
-
-      // Convert direction to degrees if needed
       const normalizedDirection =
         directionUnit === 'radians' ? direction * (180 / Math.PI) : direction;
-
-      const directionIndex = Math.round(normalizedDirection / 45) % 8;
+      const normalizedDeg = ((normalizedDirection % 360) + 360) % 360;
+      const directionIndex = Math.round(normalizedDeg / 45) % 8;
       const speedCategory = categorizeSpeed(speed);
 
       dataBins[directionIndex][speedCategory].count += 1;
@@ -2853,65 +3703,26 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       },
     }));
 
-    const option = {
-      title:
-        this.PolarSelectedInterVal === 'all'
-          ? {
-              text: this.formatInterval(interval),
-              top: '0%',
-              left: 'center',
-              textStyle: {
-                color: mainText,
-                fontSize: 18,
-              },
-            }
-          : {
-              text: this.formatInterval(interval),
-              top: '0%',
-              left: 'center',
-              textStyle: {
-                color: mainText,
-                fontSize: 18,
-              },
-            },
-      polar: { center: ['50%', '55%'] },
-      // legend:
-      //   this.PolarSelectedInterVal === 'all'
-      //     ? {
-      //         show: interval == 60,
-      //         // data: ['30 min', '60 min', '360 min', '1440 min'],
-      //         orient: 'vertical',
-      //         top: '5%',
-      //         right: '0%',
-      //         textStyle: {
-      //           color: mainText,
-      //           fontSize: 12,
-      //         },
-      //       }
-      //     : {
-      //         show: true,
-      //         data: speedCategories,
-      //         orient: 'vertical',
-      //         top: '2%',
-      //         right: '0%',
-      //         textStyle: {
-      //           color: mainText,
-      //           fontSize: 12,
-      //         },
-      //       },
+    const option: any = {
+      polar: {
+        center: ['42%', '53%'],
+        radius: '62%',
+      },
       legend: {
         show: true,
         data: speedCategories,
         orient: 'vertical',
-        top: '10%',
-        right: '0%',
+        top: 'middle',
+        right: '2%',
+        itemWidth: 12,
+        itemHeight: 10,
+        itemGap: 5,
         textStyle: {
           color: mainText,
-          fontSize: 12,
+          fontSize: 10,
         },
       },
       graphic,
-
       angleAxis: {
         type: 'category',
         data: directionLabels,
@@ -2919,33 +3730,39 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         startAngle: 110,
         axisLabel: {
           color: mainText,
+          fontSize: 10,
         },
       },
       radiusAxis: {
         min: 0,
         axisLabel: {
           color: mainText,
+          fontSize: 9,
           formatter: '{value}',
         },
       },
       toolbox: {
         feature: {
-          // dataZoom: {
-          //   yAxisIndex: 'none',
-          //   title: {
-          //     zoom: 'Zoom',
-          //     back: 'Reset Zoom',
-          //   },
-          // },
-
           saveAsImage: {
-            backgroundColor: bgColor,
+            title: 'Save Image',
+            name: `Bin_${binNumber || 1}_Rose_Plot`,
+            backgroundColor: bgColor || '#ffffff',
             pixelRatio: 2,
           },
         },
+        itemSize: 18,
         iconStyle: {
           borderColor: mainText,
+          borderWidth: 1.5,
         },
+        emphasis: {
+          iconStyle: {
+            borderColor: '#0284c7',
+            borderWidth: 2,
+          },
+        },
+        top: 10,
+        right: 15,
       },
       tooltip: {
         trigger: 'item',
@@ -2953,27 +3770,29 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         formatter: (params: any) => {
           const speedCategory = params.seriesName;
           const count = params.data.value;
-          const averageSpeed = params.data.averageSpeed;
+          const avgSpd = params.data.averageSpeed;
+          const binLabel =
+            binNumber != null ? `<strong>Bin ${binNumber}</strong><br/>` : '';
           if (count === 0) {
-            return `${speedCategory}: No data`;
+            return `${binLabel}${speedCategory}: No data`;
           }
-          return `Range: ${speedCategory}</br>No.of sample: ${count}<br/>Average Speed: ${averageSpeed.toFixed(
+          return `${binLabel}Range: ${speedCategory}<br/>Samples: ${count}<br/>Average Speed: ${avgSpd.toFixed(
             3
           )} ${speedUnit}`;
         },
       },
       series: seriesData,
-      animationDuration: 800,
+      animationDuration: 600,
     };
 
     chart.setOption(option);
-    window.addEventListener('resize', () => chart.resize());
   }
 
-  private formatInterval(interval: number): string {
-    switch (interval) {
+  formatInterval(interval: number | string): string {
+    const num = typeof interval === 'string' ? parseInt(interval, 10) : interval;
+    switch (num) {
       case 30:
-        return '30 Minutes';
+        return '30 Min';
       case 60:
         return '1 Hour';
       case 360:
@@ -2981,7 +3800,9 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       case 1440:
         return '24 Hours';
       default:
-        return `${interval} Minutes`;
+        return typeof interval === 'string' && interval === 'all'
+          ? 'All Intervals'
+          : `${interval} Min`;
     }
   }
 
@@ -2995,7 +3816,8 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     data: ApiData[],
     startDate: string,
     endDate: string,
-    intervalMinutes: number
+    intervalMinutes: number,
+    targetBin?: number
   ): Record<string, { speed: number; direction: number }[]> {
     const grouped: Record<string, { speed: number; direction: number }[]> = {};
 
@@ -3008,21 +3830,53 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       if (localTime >= dateStart && localTime <= dateEnd) {
         const roundedTime = new Date(
           Math.floor(localTime.getTime() / (intervalMinutes * 60 * 1000)) *
-            intervalMinutes *
-            60 *
-            1000
+          intervalMinutes *
+          60 *
+          1000
         );
 
         const key = roundedTime.toISOString();
 
-        if (!grouped[key]) {
-          grouped[key] = [];
-        }
+        if (targetBin != null) {
+          const spd = this.getBinValue(entry, targetBin, 'speed');
+          const dir = this.getBinValue(entry, targetBin, 'direction');
+          const spdNum = spd != null && spd !== '' ? parseFloat(spd) : NaN;
+          const dirNum = dir != null && dir !== '' ? parseFloat(dir) : NaN;
 
-        grouped[key].push({
-          speed: parseFloat(entry.speed),
-          direction: parseFloat(entry.direction),
-        });
+          if (!isNaN(spdNum) && !isNaN(dirNum)) {
+            if (!grouped[key]) {
+              grouped[key] = [];
+            }
+            grouped[key].push({
+              speed: spdNum,
+              direction: dirNum,
+            });
+          }
+        } else {
+          const binsToUse =
+            this.selectedRoseBins && this.selectedRoseBins.length > 0
+              ? this.selectedRoseBins
+              : this.availableBins.length > 0
+                ? [this.availableBins[0]]
+                : [1];
+
+          binsToUse.forEach((b) => {
+            const spd = this.getBinValue(entry, b, 'speed');
+            const dir = this.getBinValue(entry, b, 'direction');
+            const spdNum = spd != null && spd !== '' ? parseFloat(spd) : NaN;
+            const dirNum = dir != null && dir !== '' ? parseFloat(dir) : NaN;
+
+            if (!isNaN(spdNum) && !isNaN(dirNum)) {
+              if (!grouped[key]) {
+                grouped[key] = [];
+              }
+              grouped[key].push({
+                speed: spdNum,
+                direction: dirNum,
+              });
+            }
+          });
+        }
       }
     });
 
@@ -3038,13 +3892,16 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
   private computeAverages(
     grouped: Record<string, { speed: number; direction: number }[]>
   ): { speed: number; direction: number }[] {
-    return Object.values(grouped).map((group) => {
-      const avgSpeed =
-        group.reduce((sum, item) => sum + item.speed, 0) / group.length;
-      const avgDirection =
-        group.reduce((sum, item) => sum + item.direction, 0) / group.length;
-      return { speed: avgSpeed, direction: avgDirection };
-    });
+    return Object.values(grouped)
+      .filter((group) => group && group.length > 0)
+      .map((group) => {
+        const avgSpeed =
+          group.reduce((sum, item) => sum + item.speed, 0) / group.length;
+        const avgDirection =
+          group.reduce((sum, item) => sum + item.direction, 0) / group.length;
+        return { speed: avgSpeed, direction: avgDirection };
+      })
+      .filter((avg) => !isNaN(avg.speed) && !isNaN(avg.direction));
   }
 
   private formatDateToYMD(date: Date): string {

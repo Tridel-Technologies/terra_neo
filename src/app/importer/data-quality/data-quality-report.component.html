@@ -1,0 +1,592 @@
+<div class="quality-modal-overlay" *ngIf="visible">
+  <div class="quality-modal-dialog">
+    <!-- Header -->
+    <div class="quality-header">
+      <div class="quality-title-area">
+        <div class="quality-header-icon">
+          <i class="pi pi-shield"></i>
+        </div>
+        <div>
+          <h2 class="quality-title">Data Quality Detection & Review</h2>
+          <p class="quality-subtitle">
+            Automated validation across bin columns, sampling intervals, and role configurations
+          </p>
+        </div>
+      </div>
+      <button class="quality-close-btn" (click)="handleCancel()" title="Close & Cancel">
+        <i class="pi pi-times"></i>
+      </button>
+    </div>
+
+    <!-- Filter & Control Toolbar -->
+    <div class="quality-toolbar">
+      <!-- Tabs -->
+      <div class="quality-tabs">
+        <button class="tab-btn" [class.active]="activeTab === 'all'" (click)="setTab('all')">
+          All Issues
+          <span class="tab-badge">{{ issues.length }}</span>
+        </button>
+
+        <button class="tab-btn" [class.active]="activeTab === 'speed'" (click)="setTab('speed')">
+          Speed Spikes
+          <span class="tab-badge" *ngIf="liveSummary">{{ liveSummary.speedIssuesCount }}</span>
+        </button>
+
+        <button class="tab-btn" [class.active]="activeTab === 'direction'" (click)="setTab('direction')">
+          Direction Spikes
+          <span class="tab-badge" *ngIf="liveSummary">{{ liveSummary.directionIssuesCount }}</span>
+        </button>
+
+        <button class="tab-btn" [class.active]="activeTab === 'water_level'" (click)="setTab('water_level')">
+          Water Level Spikes
+          <span class="tab-badge" *ngIf="liveSummary">{{ liveSummary.waterLevelIssuesCount }}</span>
+        </button>
+
+        <button *ngIf="liveSummary && liveSummary.otherIssuesCount > 0" class="tab-btn" [class.active]="activeTab === 'other'" (click)="setTab('other')">
+          Other Bins
+          <span class="tab-badge">{{ liveSummary.otherIssuesCount }}</span>
+        </button>
+
+        <button class="tab-btn" [class.active]="activeTab === 'gap'" (click)="setTab('gap')">
+          Time Gaps
+          <span class="tab-badge" *ngIf="liveSummary">{{ liveSummary.timestampGapsCount }}</span>
+        </button>
+
+        <button class="tab-btn" [class.active]="activeTab === 'role'" (click)="setTab('role')">
+          Role Issues
+          <span class="tab-badge" *ngIf="liveSummary">
+            {{ liveSummary.missingRolesCount + liveSummary.invalidRolesCount }}
+          </span>
+        </button>
+      </div>
+
+      <!-- Filters & Search -->
+      <div class="toolbar-actions">
+        <div class="search-box">
+          <i class="pi pi-search search-icon"></i>
+          <input type="text" [(ngModel)]="searchQuery" placeholder="Search timestamp, row, parameter..."
+            class="search-input" />
+          <button *ngIf="searchQuery" (click)="searchQuery = ''" class="clear-search-btn">
+            <i class="pi pi-times"></i>
+          </button>
+        </div>
+
+        <select [(ngModel)]="selectedDecision" class="filter-select" title="Filter by Decision">
+          <option value="all">All Decisions</option>
+          <option value="pending">Pending</option>
+          <option value="keep">Keep</option>
+          <option value="remove">Remove</option>
+          <option value="correct">Corrected</option>
+          <option value="acknowledged">Acknowledged</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Bulk Action Strip -->
+    <div class="bulk-action-bar">
+      <div class="bulk-left">
+        <label class="select-all-label">
+          <input type="checkbox" [(ngModel)]="selectAllFiltered" (change)="toggleSelectAll()" />
+          <span>Select All Filtered ({{ filteredIssues.length }})</span>
+        </label>
+        <span class="selected-chip" *ngIf="getSelectedCount() > 0">
+          {{ getSelectedCount() }} selected
+        </span>
+      </div>
+
+      <div class="bulk-right">
+        <button class="btn-bulk btn-bulk-keep" [class.active]="isBulkActive('keep')"
+          (click)="bulkSetDecision('keep')" title="Keep all selected records (click again to unselect)">
+          <i class="pi pi-check"></i> Keep
+        </button>
+
+        <button class="btn-bulk btn-bulk-remove" [class.active]="isBulkActive('remove')"
+          (click)="bulkSetDecision('remove')" title="Remove all selected records from import (click again to unselect)">
+          <i class="pi pi-trash"></i> Remove
+        </button>
+
+        <button class="btn-bulk btn-bulk-ack" *ngIf="activeTab === 'gap' || activeTab === 'all'"
+          [class.active]="isBulkActive('acknowledged')"
+          (click)="bulkSetDecision('acknowledged')" title="Acknowledge timestamp gaps (click again to unselect)">
+          <i class="pi pi-clock"></i> Acknowledge Gaps
+        </button>
+
+        <button class="btn-bulk btn-bulk-reset" (click)="bulkSetDecision('pending')" title="Reset decisions to pending">
+          <i class="pi pi-replay"></i> Reset
+        </button>
+      </div>
+    </div>
+
+    <!-- Issues Table -->
+    <div class="quality-table-container">
+      <table class="quality-table">
+        <thead>
+          <tr *ngIf="activeTab !== 'gap'">
+            <th style="width: 40px; text-align: center;"></th>
+            <th style="width: 70px;">Row #</th>
+            <th style="width: 170px;">Timestamp</th>
+            <th style="width: 120px;">Issue Type</th>
+            <th>Description & Parameters</th>
+            <th style="width: 250px; text-align: center;">Decision Action</th>
+            <th style="width: 45px;"></th>
+          </tr>
+
+          <!-- Specialized Header for Timestamp Gaps Tab -->
+          <tr *ngIf="activeTab === 'gap'" class="gap-tab-header">
+            <th style="width: 40px; text-align: center;"></th>
+            <th style="width: 95px;">Rows</th>
+            <th style="width: 175px;">Previous Time</th>
+            <th style="width: 175px;">Present Time</th>
+            <th style="width: 180px;">Exact Gap Duration</th>
+            <th style="width: 140px;">Expected Interval</th>
+            <th style="width: 110px;">Missing Records</th>
+            <th style="width: 190px; text-align: center;">Decision Action</th>
+            <th style="width: 45px;"></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngIf="filteredIssues.length === 0">
+            <td [attr.colspan]="activeTab === 'gap' ? 9 : 7" class="empty-table-cell">
+              <i class="pi pi-check-circle empty-icon"></i>
+              <span>No data quality issues match the current filter or search criteria.</span>
+            </td>
+          </tr>
+
+          <ng-container *ngFor="let issue of paginatedIssues">
+            <!-- Normal Row for All, Spikes, Drops, Roles Tabs -->
+            <tr
+              *ngIf="activeTab !== 'gap'"
+              class="issue-row"
+              [class.row-selected]="issue.selected"
+              [class.decision-remove]="issue.userDecision === 'remove'"
+              [class.decision-keep]="issue.userDecision === 'keep'"
+              [class.decision-correct]="issue.userDecision === 'correct'"
+              [class.decision-acknowledged]="issue.userDecision === 'acknowledged'"
+            >
+              <!-- Checkbox -->
+              <td style="text-align: center;">
+                <input type="checkbox" [(ngModel)]="issue.selected" class="issue-checkbox" />
+              </td>
+
+              <!-- Row # -->
+              <td class="row-index-cell">
+                <span class="badge-row">{{ issue.rowIndex }}</span>
+              </td>
+
+              <!-- Timestamp -->
+              <td class="timestamp-cell">
+                <div *ngIf="issue.gapIssue" class="gap-dual-time">
+                  <div class="time-line prev">
+                    <span class="time-lbl">Prev:</span>
+                    <span class="time-val">{{ issue.gapIssue.previousTimestamp }}</span>
+                  </div>
+                  <div class="time-line pres">
+                    <span class="time-lbl">Pres:</span>
+                    <span class="time-val">{{ issue.gapIssue.nextTimestamp }}</span>
+                  </div>
+                </div>
+                <span *ngIf="!issue.gapIssue">{{ issue.timestamp }}</span>
+              </td>
+
+              <!-- Issue Type -->
+              <td>
+                <div class="issue-badges-stack">
+                  <span class="badge-type" [ngClass]="'type-' + issue.primaryType">
+                    <i *ngIf="issue.primaryType === 'spike'" class="pi pi-arrow-up-right"></i>
+                    <i *ngIf="issue.primaryType === 'drop'" class="pi pi-arrow-down-right"></i>
+                    <i *ngIf="issue.primaryType === 'trend'" class="pi pi-chart-line"></i>
+                    <i *ngIf="issue.primaryType === 'gap'" class="pi pi-clock"></i>
+                    <i *ngIf="issue.primaryType === 'missing_role' || issue.primaryType === 'invalid_role'"
+                      class="pi pi-user"></i>
+                    {{ issue.primaryType === 'missing_role' ? 'Missing Role' : issue.primaryType === 'invalid_role' ?
+                    'Invalid Role' : issue.primaryType | titlecase }}
+                  </span>
+                  <span *ngIf="issue.paramCategory && issue.paramCategory !== 'other'"
+                    class="badge-param" [ngClass]="'param-' + issue.paramCategory">
+                    {{ issue.paramCategory === 'speed' ? '⚡ Speed' : issue.paramCategory === 'direction' ? '🧭 Direction' : issue.paramCategory === 'water_level' ? '🌊 Water Level' : issue.paramCategory === 'gap' ? '⏱️ Gap' : '👤 Role' }}
+                  </span>
+                </div>
+              </td>
+
+              <!-- Description & Parameters -->
+              <td class="desc-cell">
+                <div *ngIf="issue.gapIssue" class="gap-desc-summary">
+                  <div class="gap-exact-pill">
+                    <i class="pi pi-clock"></i>
+                    <strong>Exact Gap:</strong> {{ formatExactDuration(issue.gapIssue.actualGapSeconds) }}
+                    <span class="gap-raw-sec">({{ formatTimeDigital(issue.gapIssue.actualGapSeconds) }})</span>
+                  </div>
+                  <div class="desc-sub">
+                    Expected: {{ formatExactDuration(issue.gapIssue.expectedIntervalSeconds) }} &bull; ~{{ issue.gapIssue.missingRecordsEstimate }} missing records
+                  </div>
+                </div>
+                <div *ngIf="!issue.gapIssue" class="desc-main">{{ issue.description }}</div>
+                <div class="desc-sub" *ngIf="issue.binIssues && issue.binIssues.length > 1">
+                  <span class="multi-bin-tag">
+                    <i class="pi pi-tags"></i> {{ issue.binIssues.length }} affected measurements in this row
+                  </span>
+                </div>
+              </td>
+
+              <!-- Decision Buttons -->
+              <td class="decision-cell">
+                <div class="decision-btn-group">
+                  <!-- Keep button -->
+                  <button class="btn-dec btn-dec-keep" [class.active]="issue.userDecision === 'keep'"
+                    (click)="setIndividualDecision(issue, 'keep')" title="Keep this record as valid">
+                    <i class="pi pi-check"></i> Keep
+                  </button>
+
+                  <!-- Remove button (not for timestamp gaps) -->
+                  <button *ngIf="issue.primaryType !== 'gap'" class="btn-dec btn-dec-remove"
+                    [class.active]="issue.userDecision === 'remove'" (click)="setIndividualDecision(issue, 'remove')"
+                    title="Remove this record from import">
+                    <i class="pi pi-trash"></i> Remove
+                  </button>
+
+                  <!-- Acknowledge button for timestamp gaps -->
+                  <button *ngIf="issue.primaryType === 'gap'" class="btn-dec btn-dec-ack"
+                    [class.active]="issue.userDecision === 'acknowledged'"
+                    (click)="setIndividualDecision(issue, 'acknowledged')" title="Acknowledge time gap and continue">
+                    <i class="pi pi-check-circle"></i> Acknowledge
+                  </button>
+
+                  <!-- Correct button (for bins and roles) -->
+                  <button *ngIf="issue.primaryType !== 'gap'" class="btn-dec btn-dec-correct"
+                    [class.active]="issue.userDecision === 'correct'" (click)="setIndividualDecision(issue, 'correct')"
+                    title="Correct anomalous value inline">
+                    <i class="pi pi-pencil"></i> Correct
+                  </button>
+                </div>
+              </td>
+
+              <!-- Expand/Collapse toggle -->
+              <td style="text-align: center;">
+                <button class="btn-expand" (click)="toggleRowExpand(issue.id)"
+                  [title]="isRowExpanded(issue.id) ? 'Collapse Details' : 'Expand Details'">
+                  <i class="pi pi-chevron-right" [class.rotated]="isRowExpanded(issue.id)"></i>
+                </button>
+              </td>
+            </tr>
+
+            <!-- SPECIALIZED ROW FOR TIMESTAMP GAPS TAB -->
+            <tr
+              *ngIf="activeTab === 'gap'"
+              class="issue-row gap-tab-row"
+              [class.row-selected]="issue.selected"
+              [class.decision-acknowledged]="issue.userDecision === 'acknowledged'"
+              [class.decision-keep]="issue.userDecision === 'keep'"
+            >
+              <!-- Checkbox -->
+              <td style="text-align: center;">
+                <input type="checkbox" [(ngModel)]="issue.selected" class="issue-checkbox" />
+              </td>
+
+              <!-- Rows (Previous -> Present) -->
+              <td class="row-index-cell">
+                <div class="row-range-pill" title="Previous Row -> Present Row">
+                  <span class="badge-row">{{ issue.gapIssue ? issue.gapIssue.previousRow : issue.rowIndex - 1 }}</span>
+                  <i class="pi pi-arrow-right range-arrow"></i>
+                  <span class="badge-row">{{ issue.gapIssue ? issue.gapIssue.nextRow : issue.rowIndex }}</span>
+                </div>
+              </td>
+
+              <!-- Previous Time -->
+              <td class="time-cell-prev">
+                <div class="time-display-box prev">
+                  <span class="time-micro-label">PREVIOUS TIME</span>
+                  <span class="time-string">{{ issue.gapIssue ? issue.gapIssue.previousTimestamp : 'N/A' }}</span>
+                </div>
+              </td>
+
+              <!-- Present Time -->
+              <td class="time-cell-pres">
+                <div class="time-display-box pres">
+                  <span class="time-micro-label">PRESENT TIME</span>
+                  <span class="time-string">{{ issue.gapIssue ? issue.gapIssue.nextTimestamp : issue.timestamp }}</span>
+                </div>
+              </td>
+
+              <!-- Exact Gap Duration -->
+              <td class="duration-cell">
+                <div class="exact-gap-box">
+                  <span class="exact-gap-badge">
+                    <i class="pi pi-clock"></i>
+                    {{ formatExactDuration(issue.gapIssue ? issue.gapIssue.actualGapSeconds : 0) }}
+                  </span>
+                  <span class="exact-gap-digital">
+                    {{ formatTimeDigital(issue.gapIssue ? issue.gapIssue.actualGapSeconds : 0) }}
+                  </span>
+                </div>
+              </td>
+
+              <!-- Expected Interval -->
+              <td class="expected-cell">
+                <span class="expected-val">{{ formatExactDuration(issue.gapIssue ? issue.gapIssue.expectedIntervalSeconds : 0) }}</span>
+              </td>
+
+              <!-- Missing Records -->
+              <td class="missing-cell">
+                <span class="badge-missing">~{{ issue.gapIssue ? issue.gapIssue.missingRecordsEstimate : 0 }} records</span>
+              </td>
+
+              <!-- Decision Buttons -->
+              <td class="decision-cell">
+                <div class="decision-btn-group">
+                  <button class="btn-dec btn-dec-ack" [class.active]="issue.userDecision === 'acknowledged'"
+                    (click)="setIndividualDecision(issue, 'acknowledged')" title="Acknowledge time gap and continue">
+                    <i class="pi pi-check-circle"></i> Acknowledge
+                  </button>
+                  <button class="btn-dec btn-dec-keep" [class.active]="issue.userDecision === 'keep'"
+                    (click)="setIndividualDecision(issue, 'keep')" title="Keep records as valid">
+                    <i class="pi pi-check"></i> Keep
+                  </button>
+                </div>
+              </td>
+
+              <!-- Expand/Collapse toggle -->
+              <td style="text-align: center;">
+                <button class="btn-expand" (click)="toggleRowExpand(issue.id)"
+                  [title]="isRowExpanded(issue.id) ? 'Collapse Details' : 'Expand Details'">
+                  <i class="pi pi-chevron-right" [class.rotated]="isRowExpanded(issue.id)"></i>
+                </button>
+              </td>
+            </tr>
+
+            <!-- Expanded Details Sub-row -->
+            <tr *ngIf="isRowExpanded(issue.id)" class="expanded-detail-row">
+              <td [attr.colspan]="activeTab === 'gap' ? 9 : 7">
+                <div class="detail-container">
+                  <!-- Measurement Issues Detail Table -->
+                  <div *ngIf="issue.binIssues && issue.binIssues.length > 0" class="detail-section">
+                    <h4 class="detail-title">
+                      <i class="pi pi-sliders-h"></i> Measurement Comparison (Previous, Current & Next) &mdash; Speed, Bins & Water Level
+                    </h4>
+                    <table class="nested-detail-table">
+                      <thead>
+                        <tr>
+                          <th>Measurement Parameter</th>
+                          <th>Previous (P)</th>
+                          <th>Current (C)</th>
+                          <th>Next (N)</th>
+                          <th>Difference</th>
+                          <th>% Deviation</th>
+                          <th>Diagnosis Reason</th>
+                          <th>Correct Value</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr *ngFor="let bin of issue.binIssues">
+                          <td><strong>{{ bin.binName }}</strong></td>
+                          <td>{{ bin.previousValue !== null ? bin.previousValue : 'N/A' }}</td>
+                          <td class="curr-val-highlight">{{ bin.currentValue }}</td>
+                          <td>{{ bin.nextValue !== null ? bin.nextValue : 'N/A' }}</td>
+                          <td [class.diff-spike]="bin.difference > 0" [class.diff-drop]="bin.difference < 0">
+                            {{ bin.difference > 0 ? '+' : '' }}{{ bin.difference }}
+                          </td>
+                          <td>{{ bin.percentageChange }}%</td>
+                          <td class="reason-text">{{ bin.reason }}</td>
+                          <td class="inline-correction-cell">
+                            <input type="number" [(ngModel)]="bin.correctedValue"
+                              (ngModelChange)="onBinCorrectionChange(bin, issue)" placeholder="New value..."
+                              class="inline-correction-input" />
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <!-- Timestamp Gap Detail -->
+                  <div *ngIf="issue.gapIssue" class="detail-section gap-detail-enhanced">
+                    <h4 class="detail-title">
+                      <i class="pi pi-clock"></i> Timestamp Interval Discontinuity Analysis
+                    </h4>
+
+                    <!-- Visual Timeline Card -->
+                    <div class="gap-timeline-card">
+                      <div class="timeline-endpoint prev">
+                        <span class="endpoint-tag">Previous Time</span>
+                        <span class="endpoint-time">{{ issue.gapIssue.previousTimestamp }}</span>
+                        <span class="endpoint-row">Row #{{ issue.gapIssue.previousRow }}</span>
+                      </div>
+
+                      <div class="timeline-gap-middle">
+                        <div class="timeline-duration-badge">
+                          <span class="badge-top-lbl">EXACT GAP DURATION</span>
+                          <span class="badge-main-duration">{{ formatExactDuration(issue.gapIssue.actualGapSeconds) }}</span>
+                          <span class="badge-sub-info">
+                            Digital: {{ formatTimeDigital(issue.gapIssue.actualGapSeconds) }} &bull; Total: {{ issue.gapIssue.actualGapSeconds | number }} seconds
+                          </span>
+                        </div>
+                        <div class="timeline-arrow-track">
+                          <div class="timeline-line"></div>
+                          <i class="pi pi-arrow-right timeline-arrow"></i>
+                        </div>
+                        <div class="timeline-missing-info">
+                          Estimated ~{{ issue.gapIssue.missingRecordsEstimate }} missing records
+                        </div>
+                      </div>
+
+                      <div class="timeline-endpoint pres">
+                        <span class="endpoint-tag">Present Time</span>
+                        <span class="endpoint-time">{{ issue.gapIssue.nextTimestamp }}</span>
+                        <span class="endpoint-row">Row #{{ issue.gapIssue.nextRow }}</span>
+                      </div>
+                    </div>
+
+                    <!-- Comparison Grid -->
+                    <div class="gap-detail-grid">
+                      <div class="gap-col">
+                        <span class="gap-label">Previous Time</span>
+                        <span class="gap-val">
+                          <strong>{{ issue.gapIssue.previousTimestamp }}</strong> (Row {{ issue.gapIssue.previousRow }})
+                        </span>
+                      </div>
+                      <div class="gap-col">
+                        <span class="gap-label">Present Time</span>
+                        <span class="gap-val">
+                          <strong>{{ issue.gapIssue.nextTimestamp }}</strong> (Row {{ issue.gapIssue.nextRow }})
+                        </span>
+                      </div>
+                      <div class="gap-col">
+                        <span class="gap-label">Exact Gap Duration</span>
+                        <span class="gap-val gap-highlight">
+                          {{ formatExactDuration(issue.gapIssue.actualGapSeconds) }} ({{ formatTimeDigital(issue.gapIssue.actualGapSeconds) }})
+                        </span>
+                      </div>
+                      <div class="gap-col">
+                        <span class="gap-label">Expected Sampling Interval</span>
+                        <span class="gap-val">
+                          {{ formatExactDuration(issue.gapIssue.expectedIntervalSeconds) }} ({{ issue.gapIssue.expectedIntervalSeconds }}s)
+                        </span>
+                      </div>
+                      <div class="gap-col">
+                        <span class="gap-label">Estimated Missing Records</span>
+                        <span class="gap-val gap-highlight">
+                          {{ issue.gapIssue.missingRecordsEstimate }} records
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Role Issue Detail -->
+                  <div *ngIf="issue.roleIssue" class="detail-section">
+                    <h4 class="detail-title">
+                      <i class="pi pi-user"></i> Role Entry Validation
+                    </h4>
+                    <div class="role-detail-box">
+                      <div class="role-info-item">
+                        <span class="role-lbl">Original Role:</span>
+                        <span class="role-orig">"{{ issue.roleIssue.originalRole !== null &&
+                          issue.roleIssue.originalRole !== undefined ? issue.roleIssue.originalRole : 'NULL/EMPTY'
+                          }}"</span>
+                      </div>
+                      <div class="role-info-item">
+                        <span class="role-lbl">Issue:</span>
+                        <span class="badge-type" [ngClass]="'type-' + issue.roleIssue.issueType">
+                          {{ issue.roleIssue.issueType === 'missing_role' ? 'Missing Role' : 'Invalid Role Placeholder'
+                          }}
+                        </span>
+                      </div>
+                      <div class="role-info-item role-correction-row">
+                        <span class="role-lbl">Correct Role to:</span>
+                        <input type="text" [(ngModel)]="issue.roleIssue.correctedRole"
+                          (ngModelChange)="onRoleCorrectionChange(issue)" placeholder="e.g. Admin, Operator..."
+                          class="role-correction-input" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </td>
+            </tr>
+          </ng-container>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Pagination Controls -->
+    <div class="quality-pagination" *ngIf="filteredIssues.length > 0">
+      <div class="pagination-info">
+        Showing {{ (currentPage - 1) * pageSize + 1 }} to
+        {{ Math.min(currentPage * pageSize, filteredIssues.length) }} of
+        {{ filteredIssues.length }} issues
+      </div>
+
+      <div class="pagination-nav">
+        <button class="page-nav-btn" [disabled]="currentPage === 1" (click)="goToPage(1)" title="First Page">
+          <i class="pi pi-angle-double-left"></i>
+        </button>
+        <button class="page-nav-btn" [disabled]="currentPage === 1" (click)="goToPage(currentPage - 1)"
+          title="Previous Page">
+          <i class="pi pi-angle-left"></i>
+        </button>
+
+        <span class="page-indicator">
+          Page {{ currentPage }} of {{ totalPages }}
+        </span>
+
+        <button class="page-nav-btn" [disabled]="currentPage === totalPages" (click)="goToPage(currentPage + 1)"
+          title="Next Page">
+          <i class="pi pi-angle-right"></i>
+        </button>
+        <button class="page-nav-btn" [disabled]="currentPage === totalPages" (click)="goToPage(totalPages)"
+          title="Last Page">
+          <i class="pi pi-angle-double-right"></i>
+        </button>
+      </div>
+
+      <div class="page-size-selector">
+        <span>Per page:</span>
+        <select [(ngModel)]="pageSize" (ngModelChange)="currentPage = 1">
+          <option [ngValue]="25">25</option>
+          <option [ngValue]="50">50</option>
+          <option [ngValue]="100">100</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Final Confirmation Footer -->
+    <div class="quality-footer" *ngIf="liveSummary">
+      <div class="footer-stats">
+        <div class="stat-pill">
+          <span class="stat-label">Total Records:</span>
+          <span class="stat-num">{{ liveSummary.totalRecordsAnalyzed | number }}</span>
+        </div>
+        <div class="stat-pill stat-flagged">
+          <span class="stat-label">Flagged Records:</span>
+          <span class="stat-num">{{ liveSummary.flaggedRecordsCount | number }}</span>
+        </div>
+        <div class="stat-pill stat-keep">
+          <span class="stat-label">Records to Keep:</span>
+          <span class="stat-num">{{ liveSummary.recordsToKeep | number }}</span>
+        </div>
+        <div class="stat-pill stat-remove">
+          <span class="stat-label">Records to Remove:</span>
+          <span class="stat-num">{{ liveSummary.recordsToRemove | number }}</span>
+        </div>
+        <div class="stat-pill stat-gaps">
+          <span class="stat-label">Timestamp Gaps:</span>
+          <span class="stat-num">{{ liveSummary.timestampGapsCount | number }}</span>
+        </div>
+        <div class="stat-pill stat-correct">
+          <span class="stat-label">Corrected:</span>
+          <span class="stat-num">{{ liveSummary.correctedRecords | number }}</span>
+        </div>
+      </div>
+
+      <div class="footer-actions">
+        <button class="btn-footer btn-review-again" (click)="handleReviewAgain()">
+          <i class="pi pi-refresh"></i> Review Again
+        </button>
+
+        <button class="btn-footer btn-cancel-import" (click)="handleCancel()">
+          <i class="pi pi-times"></i> Cancel Import
+        </button>
+
+        <button class="btn-footer btn-continue-import" (click)="handleContinueImport()">
+          <i class="pi pi-check"></i> Continue Import
+        </button>
+      </div>
+    </div>
+  </div>
+</div>

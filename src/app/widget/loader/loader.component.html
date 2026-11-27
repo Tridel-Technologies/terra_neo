@@ -1,0 +1,68 @@
+<div class="terra-loader-overlay" [class.terra-loader-hidden]="!show">
+  <div class="terra-loader-backdrop"></div>
+  <div class="terra-loader-card">
+
+    <!-- Top Brand Pill -->
+    <div class="terra-loader-brand">
+      <span class="terra-brand-pulse"></span>
+      <span class="terra-brand-name">TERRA NEO</span>
+    </div>
+
+    <!-- Central Sonar & Acoustic Radar HUD -->
+    <div class="terra-sonar-container">
+      <!-- Expanding Acoustic Sonar Ripple Waves -->
+      <div class="terra-sonar-ring ring-1"></div>
+      <div class="terra-sonar-ring ring-2"></div>
+      <div class="terra-sonar-ring ring-3"></div>
+
+      <!-- Radar Navigation Grid -->
+      <div class="terra-radar-grid">
+        <div class="terra-radar-axis axis-h"></div>
+        <div class="terra-radar-axis axis-v"></div>
+        <div class="terra-radar-circle circle-outer"></div>
+        <div class="terra-radar-circle circle-mid"></div>
+        <div class="terra-radar-circle circle-inner"></div>
+      </div>
+
+      <!-- Rotating Sonar Sweep Beam -->
+      <div class="terra-sonar-sweep"></div>
+
+      <!-- Segmented Depth Bins Compass Ring -->
+      <div class="terra-depth-ring"></div>
+
+      <!-- Center Acoustic Transducer Core -->
+      <div class="terra-sonar-core">
+        <div class="terra-core-glow"></div>
+        <div class="terra-core-center"></div>
+      </div>
+
+      <!-- Dynamic Acoustic Return Blips -->
+      <div class="terra-blip blip-1"></div>
+      <div class="terra-blip blip-2"></div>
+      <div class="terra-blip blip-3"></div>
+    </div>
+
+    <!-- Acoustic Waveform Doppler Equalizer -->
+    <div class="terra-wave-equalizer" title="Acoustic Doppler Backscatter">
+      <span class="terra-wave-bar wb-1"></span>
+      <span class="terra-wave-bar wb-2"></span>
+      <span class="terra-wave-bar wb-3"></span>
+      <span class="terra-wave-bar wb-4"></span>
+      <span class="terra-wave-bar wb-5"></span>
+      <span class="terra-wave-bar wb-6"></span>
+      <span class="terra-wave-bar wb-7"></span>
+    </div>
+
+    <!-- Contextual Status Text -->
+    <div class="terra-loader-text">
+      <div class="terra-loader-title">{{ message || 'Loading Oceanographic Data...' }}</div>
+      <div class="terra-loader-sub">{{ subMessage || 'Processing acoustic ensembles & profile bins...' }}</div>
+    </div>
+
+    <!-- Futuristic Laser Scanning Progress Bar -->
+    <div class="terra-progress-track">
+      <div class="terra-progress-laser"></div>
+    </div>
+
+  </div>
+</div>

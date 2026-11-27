@@ -12,6 +12,7 @@ import { GlobalConfig } from '../global/app.global';
 import { BaseComponent } from '../base/base.component';
 import { ChangeDetectorRef } from '@angular/core';
 import { AwacDataModel } from './dash_model.model';
+import { LoaderComponent } from '../widget/loader/loader.component';
 
 interface Files {
   folder_id: number;
@@ -45,6 +46,10 @@ interface dashdata {
   current_dir_after_6: string;
   lat: string;
   lon: string;
+  pitch?: string | number | null;
+  roll?: string | number | null;
+  temperature?: string | number | null;
+  heading?: string | number | null;
 }
 
 export interface HighWaterTime {
@@ -63,12 +68,15 @@ export interface HighWaterTime {
     FormsModule,
     ToggleSwitchModule,
     Direction1Component,
+    LoaderComponent,
   ],
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.css',
   providers: [GlobalConfig],
 })
 export class DashboardComponent implements OnInit {
+  isFilesLoading: boolean = false;
+  loading: boolean = false;
   @Input() timezone!: string;
   @Input() dir: boolean = false;
   expandedFolders: boolean[] = [];
@@ -105,6 +113,20 @@ export class DashboardComponent implements OnInit {
 
   // awac variables
   isAwac: boolean = false;
+  isVrs: boolean = false;
+  fileType: string = '';
+  selected_hour_name: string = 'Current';
+
+  get hasSensorParams(): boolean {
+    const d = this.selected_data;
+    if (!d) return false;
+    return (
+      (d.pitch != null && d.pitch !== '' && d.pitch !== 'N/A') ||
+      (d.roll != null && d.roll !== '' && d.roll !== 'N/A') ||
+      (d.temperature != null && d.temperature !== '' && d.temperature !== 'N/A') ||
+      (d.heading != null && d.heading !== '' && d.heading !== 'N/A')
+    );
+  }
 
   constructor(
     private http: HttpClient,
@@ -298,16 +320,28 @@ export class DashboardComponent implements OnInit {
       this.current_hours_data.push(bf);
       this.current_hours_data.push(af);
 
-      const data = {
-        id: matchingEntry.station_id,
+      const stationId =
+        matchingEntry.station_id ||
+        matchingEntry.file_name ||
+        matchingEntry.fileName ||
+        this.opened_file ||
+        this.selectedFiles[0]?.file_name ||
+        '';
+
+      const data: dashdata = {
+        id: stationId,
         tide: matchingEntry.pressure,
         dateTime: matchingEntry.date,
         battery: matchingEntry.battery,
         depth: matchingEntry.depth,
         current_speed: matchingEntry.speed,
         current_direction: matchingEntry.direction,
-        lat: matchingEntry.lat,
-        lon: matchingEntry.lon,
+        lat: matchingEntry.lat != null && matchingEntry.lat !== '' ? matchingEntry.lat : this.latutude,
+        lon: matchingEntry.lon != null && matchingEntry.lon !== '' ? matchingEntry.lon : this.longitude,
+        pitch: matchingEntry.pitch ?? null,
+        roll: matchingEntry.roll ?? null,
+        temperature: matchingEntry.temperature ?? null,
+        heading: matchingEntry.heading ?? null,
         current_speed_b_6: bf[0]?.[0]?.speed || '',
         current_dir_b_6: bf[0]?.[0]?.direction || '',
         current_speed_after_6: af[0]?.[0]?.speed || '',
@@ -318,6 +352,9 @@ export class DashboardComponent implements OnInit {
       this.before_data = bf.reverse();
       this.after_data = af;
       this.__assign();
+      if (this.isVrs) {
+        this.current_bins = this.extractBinsFromRow(matchingEntry);
+      }
       this.cdr.detectChanges();
     } else {
       console.error(
@@ -358,46 +395,282 @@ export class DashboardComponent implements OnInit {
   timee: number = 6;
   changeTime(index: number) {
     this.hours = index;
+    const prevHourName = this.selected_hour_name;
     this.__assign();
+    const stillVisible = this.filteredAvgData.find((d) => d.name === prevHourName);
+    if (stillVisible) {
+      this.selectAvgHour(stillVisible);
+    }
   }
 
   hours: number = 6;
 
+  onBeforeToggleChange() {
+    const isStillVisible = this.filteredAvgData.some(
+      (item) => item.name === this.selected_hour_name
+    );
+    if (!isStillVisible) {
+      const currentItem = this.avgData.find((d) => d.name === 'Current');
+      if (currentItem) {
+        this.selectAvgHour(currentItem);
+      }
+    }
+  }
+
+  getAvailableBins(): number[] {
+    const binNumbers = new Set<number>();
+    const sample = this.main_table?.[0] || {};
+    Object.keys(sample).forEach((k) => {
+      const match = k.match(
+        /^(?:bin_(d+)_(?:speed|direction)|(?:speed|direction)_bin_?(d+)|(?:speed|direction)#(d+))$/i
+      );
+      if (match) {
+        const num = parseInt(match[1] || match[2] || match[3], 10);
+        if (!isNaN(num)) binNumbers.add(num);
+      }
+    });
+
+    let sortedBins = Array.from(binNumbers).sort((a, b) => a - b);
+    if (sortedBins.length === 0 && this.isVrs) {
+      for (let i = 1; i <= 38; i++) {
+        if (
+          sample[`bin_${i}_speed`] !== undefined ||
+          sample[`speed_bin${i}`] !== undefined ||
+          sample[`bin_${i}_direction`] !== undefined ||
+          sample[`direction_bin${i}`] !== undefined
+        ) {
+          sortedBins.push(i);
+        }
+      }
+    }
+
+    if (sortedBins.length === 0 && this.isVrs) {
+      sortedBins = Array.from({ length: 38 }, (_, i) => i + 1);
+    }
+
+    return sortedBins;
+  }
+
+  extractBinsFromRow(row: any): any[] {
+    if (!row || typeof row !== 'object') {
+      return [];
+    }
+    const sortedBins = this.getAvailableBins();
+    if (sortedBins.length === 0) return [];
+
+    return sortedBins.map((b) => {
+      const speedRaw =
+        row[`bin_${b}_speed`] ??
+        row[`speed_bin${b}`] ??
+        row[`speed_bin_${b}`] ??
+        row[`speed#${b}`] ??
+        null;
+      const dirRaw =
+        row[`bin_${b}_direction`] ??
+        row[`direction_bin${b}`] ??
+        row[`direction_bin_${b}`] ??
+        row[`direction#${b}`] ??
+        null;
+
+      const speedVal =
+        speedRaw != null && speedRaw !== '' && !isNaN(parseFloat(speedRaw))
+          ? parseFloat(speedRaw).toFixed(2)
+          : speedRaw;
+      const dirVal =
+        dirRaw != null && dirRaw !== '' && !isNaN(parseFloat(dirRaw))
+          ? parseFloat(dirRaw).toFixed(2)
+          : dirRaw;
+
+      return {
+        binNumber: b,
+        speed: speedVal,
+        direction: dirVal,
+        [`speed_bin${b}`]: speedVal,
+        [`direction_bin${b}`]: dirVal,
+        [`bin_${b}_speed`]: speedVal,
+        [`bin_${b}_direction`]: dirVal,
+      };
+    });
+  }
+
+  calculateAverageBins(entries: any[], targetDate?: Date): any[] {
+    const sortedBins = this.getAvailableBins();
+    if (sortedBins.length === 0) return [];
+
+    if (!Array.isArray(entries) || entries.length === 0) {
+      if (targetDate && this.main_table && this.main_table.length > 0) {
+        const targetTime = targetDate.getTime();
+        let closestEntry = this.main_table[0];
+        let minDiff = Math.abs(new Date(closestEntry.date).getTime() - targetTime);
+        for (let i = 1; i < this.main_table.length; i++) {
+          const itemTime = new Date(this.main_table[i].date).getTime();
+          if (!isNaN(itemTime)) {
+            const diff = Math.abs(itemTime - targetTime);
+            if (diff < minDiff) {
+              minDiff = diff;
+              closestEntry = this.main_table[i];
+            }
+          }
+        }
+        return this.extractBinsFromRow(closestEntry);
+      }
+      return sortedBins.map((b) => ({
+        binNumber: b,
+        speed: null,
+        direction: null,
+        [`speed_bin${b}`]: null,
+        [`direction_bin${b}`]: null,
+        [`bin_${b}_speed`]: null,
+        [`bin_${b}_direction`]: null,
+      }));
+    }
+
+    return sortedBins.map((b) => {
+      let totalSpeed = 0, countSpeed = 0;
+      let totalDir = 0, countDir = 0;
+
+      for (const entry of entries) {
+        const s =
+          entry[`bin_${b}_speed`] ??
+          entry[`speed_bin${b}`] ??
+          entry[`speed_bin_${b}`] ??
+          entry[`speed#${b}`];
+        if (s != null && s !== '') {
+          const num = parseFloat(s);
+          if (!isNaN(num)) {
+            totalSpeed += num;
+            countSpeed++;
+          }
+        }
+
+        const d =
+          entry[`bin_${b}_direction`] ??
+          entry[`direction_bin${b}`] ??
+          entry[`direction_bin_${b}`] ??
+          entry[`direction#${b}`];
+        if (d != null && d !== '') {
+          const num = parseFloat(d);
+          if (!isNaN(num)) {
+            totalDir += num;
+            countDir++;
+          }
+        }
+      }
+
+      const avgSpeed = countSpeed > 0 ? (totalSpeed / countSpeed).toFixed(2) : null;
+      const avgDir = countDir > 0 ? (totalDir / countDir).toFixed(2) : null;
+
+      return {
+        binNumber: b,
+        speed: avgSpeed,
+        direction: avgDir,
+        [`speed_bin${b}`]: avgSpeed,
+        [`direction_bin${b}`]: avgDir,
+        [`bin_${b}_speed`]: avgSpeed,
+        [`bin_${b}_direction`]: avgDir,
+      };
+    });
+  }
+
+  selectAvgHour(item: any) {
+    if (!item) return;
+    this.selected_hour_name = item.name;
+    this.selected_data = {
+      ...this.selected_data,
+      dateTime: item.date,
+      tide: item.tide !== 'N/A' ? item.tide : this.selected_data.tide,
+      current_speed: item.speed !== 'N/A' ? item.speed : this.selected_data.current_speed,
+      current_direction: item.direction !== 'N/A' ? item.direction : this.selected_data.current_direction,
+      pitch: item.pitch !== 'N/A' ? item.pitch : this.selected_data.pitch,
+      roll: item.roll !== 'N/A' ? item.roll : this.selected_data.roll,
+      temperature: item.temperature !== 'N/A' ? item.temperature : this.selected_data.temperature,
+      heading: item.heading !== 'N/A' ? item.heading : this.selected_data.heading,
+    };
+    if (this.isVrs) {
+      if (item.bins && item.bins.length > 0) {
+        this.current_bins = [...item.bins];
+      } else if (item.date) {
+        this.current_bins = this.calculateAverageBins([], new Date(item.date));
+      }
+    }
+    this.dir = false;
+    this.directionTo = this.directionValue(
+      parseFloat(this.selected_data.current_direction) || 0
+    );
+    setTimeout(() => {
+      this.dir = true;
+    }, 100);
+    this.cdr.detectChanges();
+  }
+
   __assign() {
     this.avgData = [];
+    this.selected_hour_name = 'Current';
     const baseDate = new Date(this.currentData.date);
 
     for (let i = 6; i >= 1; i--) {
       const entries = this.before_data[6 - i] || [];
       const avg = this.ccalculateAverage(entries);
+      const targetDate = new Date(baseDate.getTime() - i * 60 * 60 * 1000);
+      const bins = this.isVrs ? this.calculateAverageBins(entries, targetDate) : [];
 
       this.avgData.push({
         name: `${i} hour${i > 1 ? 's' : ''} before`,
         tide: avg.pressure.toFixed(2),
         speed: avg.speed.toFixed(2),
         direction: avg.direction.toFixed(2),
-        date: new Date(baseDate.getTime() - i * 60 * 60 * 1000),
+        pitch: avg.pitch != null ? avg.pitch.toFixed(2) : 'N/A',
+        roll: avg.roll != null ? avg.roll.toFixed(2) : 'N/A',
+        temperature: avg.temperature != null ? avg.temperature.toFixed(2) : 'N/A',
+        heading: avg.heading != null ? avg.heading.toFixed(2) : 'N/A',
+        date: targetDate,
+        bins: bins,
       });
     }
 
+    const currentBins = this.isVrs ? this.extractBinsFromRow(this.currentData) : [];
     this.avgData.push({
       name: 'Current',
       tide: this.currentData.pressure?.toString() || 'N/A',
       speed: this.currentData.speed?.toString() || 'N/A',
       direction: this.currentData.direction?.toString() || 'N/A',
+      pitch: this.currentData.pitch != null && this.currentData.pitch !== '' ? parseFloat(this.currentData.pitch).toFixed(2) : 'N/A',
+      roll: this.currentData.roll != null && this.currentData.roll !== '' ? parseFloat(this.currentData.roll).toFixed(2) : 'N/A',
+      temperature: this.currentData.temperature != null && this.currentData.temperature !== '' ? parseFloat(this.currentData.temperature).toFixed(2) : 'N/A',
+      heading: this.currentData.heading != null && this.currentData.heading !== '' ? parseFloat(this.currentData.heading).toFixed(2) : 'N/A',
       date: this.currentData.date,
+      bins: currentBins,
     });
 
     for (let i = 1; i <= 6; i++) {
       const entries = this.after_data[i - 1] || [];
       const avg = this.ccalculateAverage(entries);
+      const targetDate = new Date(baseDate.getTime() + i * 60 * 60 * 1000);
+      const bins = this.isVrs ? this.calculateAverageBins(entries, targetDate) : [];
+
       this.avgData.push({
         name: `${i} hour${i > 1 ? 's' : ''} after`,
         tide: avg.pressure.toFixed(2),
         speed: avg.speed.toFixed(2),
         direction: avg.direction.toFixed(2),
-        date: new Date(baseDate.getTime() + i * 60 * 60 * 1000),
+        pitch: avg.pitch != null ? avg.pitch.toFixed(2) : 'N/A',
+        roll: avg.roll != null ? avg.roll.toFixed(2) : 'N/A',
+        temperature: avg.temperature != null ? avg.temperature.toFixed(2) : 'N/A',
+        heading: avg.heading != null ? avg.heading.toFixed(2) : 'N/A',
+        date: targetDate,
+        bins: bins,
       });
+    }
+
+    if (this.isVrs) {
+      const activeItem =
+        this.avgData.find((d) => d.name === this.selected_hour_name) ||
+        this.avgData.find((d) => d.name === 'Current');
+      if (activeItem && activeItem.bins && activeItem.bins.length > 0) {
+        this.current_bins = [...activeItem.bins];
+      } else if (this.currentData) {
+        this.current_bins = this.extractBinsFromRow(this.currentData);
+      }
     }
   }
 
@@ -425,6 +698,10 @@ export class DashboardComponent implements OnInit {
     pressure: number;
     speed: number;
     direction: number;
+    pitch: number | null;
+    roll: number | null;
+    temperature: number | null;
+    heading: number | null;
   } {
     if (!Array.isArray(entries)) {
       entries = [];
@@ -434,16 +711,42 @@ export class DashboardComponent implements OnInit {
       totalDirection = 0;
     let count = entries.length;
 
+    let totalPitch = 0, countPitch = 0;
+    let totalRoll = 0, countRoll = 0;
+    let totalTemp = 0, countTemp = 0;
+    let totalHeading = 0, countHeading = 0;
+
     for (let entry of entries) {
-      totalPressure += parseFloat(entry?.pressure) ?? 0;
-      totalSpeed += parseFloat(entry?.speed) ?? 0;
-      totalDirection += parseFloat(entry?.direction) ?? 0;
+      totalPressure += parseFloat(entry?.pressure) || 0;
+      totalSpeed += parseFloat(entry?.speed) || 0;
+      totalDirection += parseFloat(entry?.direction) || 0;
+
+      if (entry?.pitch != null && entry?.pitch !== '') {
+        const v = parseFloat(entry.pitch);
+        if (!isNaN(v)) { totalPitch += v; countPitch++; }
+      }
+      if (entry?.roll != null && entry?.roll !== '') {
+        const v = parseFloat(entry.roll);
+        if (!isNaN(v)) { totalRoll += v; countRoll++; }
+      }
+      if (entry?.temperature != null && entry?.temperature !== '') {
+        const v = parseFloat(entry.temperature);
+        if (!isNaN(v)) { totalTemp += v; countTemp++; }
+      }
+      if (entry?.heading != null && entry?.heading !== '') {
+        const v = parseFloat(entry.heading);
+        if (!isNaN(v)) { totalHeading += v; countHeading++; }
+      }
     }
 
     return {
       pressure: count ? totalPressure / count : 0,
       speed: count ? totalSpeed / count : 0,
       direction: count ? totalDirection / count : 0,
+      pitch: countPitch ? totalPitch / countPitch : null,
+      roll: countRoll ? totalRoll / countRoll : null,
+      temperature: countTemp ? totalTemp / countTemp : null,
+      heading: countHeading ? totalHeading / countHeading : null,
     };
   }
 
@@ -463,34 +766,37 @@ export class DashboardComponent implements OnInit {
   }
   current_bins: any[] = [];
   tap_date(date: string, time: string) {
-    const filter = this.main_table.filter(
-      (item) => item.date === date && item.time === time
+    let filter = this.main_table.filter(
+      (item) => item.date === date && (time ? item.time === time : true)
     );
+    if (!filter || filter.length === 0) {
+      filter = this.main_table.filter((item) => item.date === date);
+    }
+    if (!filter || filter.length === 0) {
+      filter = this.main_table;
+    }
+    const row = filter && filter.length > 0 ? filter[0] : ({} as any);
 
-    if (this.isAwac) {
-      this.current_bins = []; // clear existing bins
-
-      for (let i = 1; i <= 20; i++) {
-        const speedKey = `speed_bin${i}`;
-        const directionKey = `direction_bin${i}`;
-
-        this.current_bins.push({
-          [`speed_bin${i}`]: filter[0][speedKey],
-          [`direction_bin${i}`]: filter[0][directionKey],
-        });
-      }
+    if (this.isVrs) {
+      this.current_bins = this.extractBinsFromRow(row);
+    } else {
+      this.current_bins = [];
     }
 
-    const data = {
-      id: filter[0].station_id,
-      tide: filter[0].pressure,
-      dateTime: filter[0].date,
-      depth: filter[0].depth,
-      battery: filter[0].battery,
-      current_speed: filter[0].speed,
-      current_direction: filter[0].direction,
-      lat: filter[0].lat,
-      lon: filter[0].lon,
+    const data: dashdata = {
+      id: row.station_id || row.fileName || row.file_name || this.opened_file || this.selectedFiles[0]?.file_name || '',
+      tide: row.pressure != null ? row.pressure : '',
+      dateTime: row.date,
+      depth: (row.depth != null && row.depth !== '') ? row.depth : (row.pressure != null ? row.pressure : 0),
+      battery: row.battery != null ? row.battery : '',
+      current_speed: row.speed ?? row.bin_1_speed ?? row.speed_bin1 ?? '',
+      current_direction: row.direction ?? row.bin_1_direction ?? row.direction_bin1 ?? '',
+      lat: row.lat != null && row.lat !== '' ? row.lat : this.latutude,
+      lon: row.lon != null && row.lon !== '' ? row.lon : this.longitude,
+      pitch: row.pitch ?? null,
+      roll: row.roll ?? null,
+      temperature: row.temperature ?? null,
+      heading: row.heading ?? null,
       current_speed_b_6: '',
       current_dir_b_6: '',
       current_speed_after_6: '',
@@ -501,7 +807,7 @@ export class DashboardComponent implements OnInit {
     this.longitude = this.selected_data.lon;
     this.dir = false;
     this.directionTo = this.directionValue(
-      parseFloat(this.selected_data.current_direction)
+      parseFloat(this.selected_data.current_direction) || 0
     );
     setTimeout(() => {
       this.dir = true;
@@ -511,6 +817,7 @@ export class DashboardComponent implements OnInit {
   directionTo!: string;
 
   directionValue(degrees: number): string {
+    if (isNaN(degrees) || degrees === null || degrees === undefined) return '';
     degrees = degrees % 360;
     if (degrees < 0) degrees += 360;
     if (degrees >= 348.75 || degrees < 11.25) return 'N';
@@ -547,59 +854,72 @@ export class DashboardComponent implements OnInit {
       this.dateFormat = 'dd MMM yyyy HH:mm:ss';
     }
 
-    this.http.get(`${this.baseUrl}files`).subscribe((response: any) => {
-      this.files_list = response['data'];
+    this.isFilesLoading = true;
+    this.http.get(`${this.baseUrl}files`).subscribe({
+      next: (response: any) => {
+        this.files_list = response['data'] || [];
 
-      const folderWithFiles = this.files_list.find(
-        (folder) => folder.files && folder.files.length > 0
-      );
-
-      this.fileID = this.globe.fileId;
-
-      let folderIndex = -1;
-      let selectedFile = null;
-      let selectedFolder = null;
-
-      if (this.fileID) {
-        folderIndex = this.files_list.findIndex((folder) =>
-          folder.files.some((file) => file.file_id === this.fileID)
-        );
-        if (folderIndex !== -1) {
-          selectedFolder = this.files_list[folderIndex];
-          selectedFile = selectedFolder.files.find(
-            (file) => file.file_id === this.fileID
-          );
-        }
-      }
-
-      if (folderIndex === -1) {
-        folderIndex = this.files_list.findIndex(
+        const folderWithFiles = this.files_list.find(
           (folder) => folder.files && folder.files.length > 0
         );
-        if (folderIndex !== -1) {
-          selectedFolder = this.files_list[folderIndex];
-          selectedFile = selectedFolder.files[0];
+
+        this.fileID = this.globe.fileId;
+
+        let folderIndex = -1;
+        let selectedFile = null;
+        let selectedFolder = null;
+
+        if (this.fileID) {
+          folderIndex = this.files_list.findIndex((folder) =>
+            folder.files.some((file) => file.file_id === this.fileID)
+          );
+          if (folderIndex !== -1) {
+            selectedFolder = this.files_list[folderIndex];
+            selectedFile = selectedFolder.files.find(
+              (file) => file.file_id === this.fileID
+            );
+          }
         }
-      }
 
-      this.expandedFolders = this.files_list.map(
-        (_, index) => index === folderIndex
-      );
+        if (folderIndex === -1) {
+          folderIndex = this.files_list.findIndex(
+            (folder) => folder.files && folder.files.length > 0
+          );
+          if (folderIndex !== -1) {
+            selectedFolder = this.files_list[folderIndex];
+            selectedFile = selectedFolder.files[0];
+          }
+        }
 
-      if (selectedFolder && selectedFile) {
-        this.openedFolder = selectedFolder.folder_id;
-        this.selected_folder_name = selectedFolder.folder_name;
+        this.expandedFolders = this.files_list.map(
+          (_, index) => index === folderIndex
+        );
 
-        this.selectedFiles = [
-          {
-            file_name: selectedFile.file_name,
-            file_id: selectedFile.file_id,
-          },
-        ];
-        this.opened_file = selectedFile.file_name;
+        if (selectedFolder && selectedFile) {
+          this.openedFolder = selectedFolder.folder_id;
+          this.selected_folder_name = selectedFolder.folder_name;
 
-        this.open_file(selectedFile.file_name, selectedFile.file_id);
-      }
+          this.selectedFiles = [
+            {
+              file_name: selectedFile.file_name,
+              file_id: selectedFile.file_id,
+            },
+          ];
+          this.opened_file = selectedFile.file_name;
+
+          this.fileType = (selectedFile.type || '').toLowerCase();
+          this.isVrs = this.fileType === 'vrs';
+          this.isAwac = this.fileType === 'awac';
+
+          this.open_file(selectedFile.file_name, selectedFile.file_id);
+        } else {
+          this.isFilesLoading = false;
+        }
+      },
+      error: (err) => {
+        console.error('Error fetching files:', err);
+        this.isFilesLoading = false;
+      },
     });
   }
 
@@ -626,7 +946,9 @@ export class DashboardComponent implements OnInit {
       },
     ];
 
-    this.isAwac = type === 'awac' ? true : false;
+    this.fileType = (type || '').toLowerCase();
+    this.isVrs = this.fileType === 'vrs';
+    this.isAwac = this.fileType === 'awac';
     this.open_file(fileName, file_id);
   }
 
@@ -744,6 +1066,7 @@ export class DashboardComponent implements OnInit {
   directtion_unit!: string;
   awacData: AwacDataModel[] = [];
   open_file(file_name: string, file_id: number) {
+    this.loading = true;
     this.opened_file = file_name;
     const data = {
       folder_id: file_id,
@@ -753,88 +1076,75 @@ export class DashboardComponent implements OnInit {
 
     this.http
       .get(`${this.baseUrl}fetch_data_by_file/${file_id}`)
-      .subscribe((response: any) => {
-        if (response[0].type === 'awac') {
-          this.awacData = response;
-          this.latutude = `${this.awacData[0].lat}`;
-          this.longitude = `${this.awacData[0].lon}`;
+      .subscribe({
+        next: (response: any) => {
+          this.isFilesLoading = false;
+          this.loading = false;
+          if (!response || !response.length) return;
 
-          this.bet_unit = `${this.awacData[0].battery_unit}`;
-          this.wat_unit = this.awacData[0].water_level_unit as string;
-          this.coor_unit = this.awacData[0].coord_unit as string;
-          this.depth_unit = this.awacData[0].depth_unit as string;
-          this.speed_unit = this.awacData[0].current_speed_unit as string;
-          this.directtion_unit = this.awacData[0]
-            .current_direction_unit as string;
-
-          unitstts = {
-            battery: this.awacData[0].battery_unit_to || '',
-            currentDirection: this.awacData[0].current_direction_unit_to || '',
-            currentSpeed: this.awacData[0].current_speed_unit_to || '',
-            depth: this.awacData[0].depth_unit_to || '',
-            latandlong: this.awacData[0].coord_unit_to || '',
-            waterLevel: this.awacData[0].water_level_unit_to || '',
-            datetime: this.dateFormat,
-          };
-          this.unitssTo = unitstts;
-
-          if (this.isMulti) {
-            let data = this.main_table;
-            this.main_table = [];
-            setTimeout(() => {
-              this.main_table = data;
-              for (let index = 0; index < this.awacData.length; index++) {
-                this.main_table.push(this.awacData[index]);
-              }
-              this.tap_date(this.main_table[0].date, this.main_table[0].time);
-            }, 100);
-          } else {
-            this.main_table = [];
-            setTimeout(() => {
-              this.main_table = this.awacData;
-              this.tap_date(this.main_table[0].date, this.main_table[0].time);
-            }, 100);
-          }
+        const rowType = (response[0].type || this.fileType || '').toLowerCase();
+        if (rowType) {
+          this.fileType = rowType;
+          this.isVrs = rowType === 'vrs';
+          this.isAwac = rowType === 'awac';
         } else {
-          this.latutude = response[0].lat;
-          this.longitude = response[0].lon;
-
-          this.bet_unit = response[0].battery_unit;
-          this.wat_unit = response[0].water_level_unit;
-          this.coor_unit = response[0].coord_unit;
-          this.depth_unit = response[0].depth_unit;
-          this.speed_unit = response[0].current_speed_unit;
-          this.directtion_unit = response[0].current_direction_unit;
-          unitstts = {
-            battery: response[0].battery_unit_to || '',
-            currentDirection: response[0].current_direction_unit_to || '',
-            currentSpeed: response[0].current_speed_unit_to || '',
-            depth: response[0].depth_unit_to || '',
-            latandlong: response[0].coord_unit_to || '',
-            waterLevel: response[0].water_level_unit_to || '',
-            datetime: this.dateFormat,
-          };
-          this.unitssTo = unitstts;
-
-          if (this.isMulti) {
-            let data = this.main_table;
-            this.main_table = [];
-            setTimeout(() => {
-              this.main_table = data;
-              for (let index = 0; index < response.length; index++) {
-                this.main_table.push(response[index]);
-              }
-              this.tap_date(this.main_table[0].date, this.main_table[0].time);
-            }, 100);
-          } else {
-            this.main_table = [];
-            setTimeout(() => {
-              this.main_table = response;
-              this.tap_date(this.main_table[0].date, this.main_table[0].time);
-            }, 100);
+          const keys = Object.keys(response[0]);
+          const hasVrsBin = keys.some((k) => /^bin_\d+_speed$/i.test(k) || /^speed#\d+/i.test(k));
+          const hasAnalog = keys.some((k) => k.toLowerCase().includes('analog'));
+          if (hasAnalog || (hasVrsBin && keys.length > 30)) {
+            this.isVrs = true;
+            this.fileType = 'vrs';
+            this.isAwac = false;
           }
         }
-      });
+
+        this.awacData = response;
+        const first = response[0];
+        this.latutude = first.lat != null && first.lat !== '' ? String(first.lat) : '';
+        this.longitude = first.lon != null && first.lon !== '' ? String(first.lon) : '';
+
+        this.bet_unit = first.battery_unit || 'volts';
+        this.wat_unit = (first.water_level_unit as string) || 'm';
+        this.coor_unit = (first.coord_unit as string) || 'dd';
+        this.depth_unit = (first.depth_unit as string) || 'm';
+        this.speed_unit = (first.current_speed_unit as string) || 'm/s';
+        this.directtion_unit = (first.current_direction_unit as string) || '°';
+
+        unitstts = {
+          battery: first.battery_unit_to || '',
+          currentDirection: first.current_direction_unit_to || '',
+          currentSpeed: first.current_speed_unit_to || '',
+          depth: first.depth_unit_to || '',
+          latandlong: first.coord_unit_to || '',
+          waterLevel: first.water_level_unit_to || '',
+          datetime: this.dateFormat,
+        };
+        this.unitssTo = unitstts;
+
+        if (this.isMulti) {
+          let data = this.main_table;
+          this.main_table = [];
+          setTimeout(() => {
+            this.main_table = data;
+            for (let index = 0; index < response.length; index++) {
+              this.main_table.push(response[index]);
+            }
+            this.tap_date(this.main_table[0].date, this.main_table[0].time);
+          }, 100);
+        } else {
+          this.main_table = [];
+          setTimeout(() => {
+            this.main_table = response;
+            this.tap_date(this.main_table[0].date, this.main_table[0].time);
+          }, 100);
+        }
+      },
+      error: (err) => {
+        console.error('Error fetching file data:', err);
+        this.isFilesLoading = false;
+        this.loading = false;
+      },
+    });
   }
 
   getFileClass(fileName: string, file_id: number): string {

@@ -1,52 +1,74 @@
 <div class="analytics_main">
   <div class="files_container">
-    <h4 style="align-self: flex-start; margin-left: 20px">Explorer</h4>
-
-    <div class="folder" *ngFor="let folder of files_list; let i = index">
-      <div class="folder-header" (click)="toggleFolder(i, folder.folder_id)">
-        <ng-container *ngIf="expandedFolders[i]; else closedFolder">
-          <!-- Opened Folder SVG -->
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 30 30"
-            width="30px"
-            height="30px"
-            fill="var(--folder-color1)"
-          >
-            <path
-              d="M 5 4 C 3.895 4 3 4.895 3 6 L 3 9 L 3 11 L 22 11 L 27 11 L 27 8 C 27 6.895 26.105 6 25 6 L 12.199219 6 L 11.582031 4.9707031 C 11.221031 4.3687031 10.570187 4 9.8671875 4 L 5 4 z M 2.5019531 13 C 1.4929531 13 0.77040625 13.977406 1.0664062 14.941406 L 4.0351562 24.587891 C 4.2941563 25.426891 5.0692656 26 5.9472656 26 L 15 26 L 24.052734 26 C 24.930734 26 25.705844 25.426891 25.964844 24.587891 L 28.933594 14.941406 C 29.229594 13.977406 28.507047 13 27.498047 13 L 15 13 L 2.5019531 13 z"
-            />
-          </svg>
-        </ng-container>
-
-        <ng-template #closedFolder>
-          <!-- Closed Folder SVG -->
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 30 30"
-            width="30px"
-            height="30px"
-            fill="var(--folder-color1)"
-          >
-            <path
-              d="M 4 3 C 2.895 3 2 3.895 2 5 L 2 8 L 13 8 L 28 8 L 28 7 C 28 5.895 27.105 5 26 5 L 11.199219 5 L 10.582031 3.9707031 C 10.221031 3.3687031 9.5701875 3 8.8671875 3 L 4 3 z M 3 10 C 2.448 10 2 10.448 2 11 L 2 23 C 2 24.105 2.895 25 4 25 L 26 25 C 27.105 25 28 24.105 28 23 L 28 11 C 28 10.448 27.552 10 27 10 L 3 10 z"
-            />
-          </svg>
-        </ng-template>
-        <div class="folder-info">
-          <p>
-            {{ folder.folder_name }}<br /><span>{{
-              folder.timestamp | date : "short"
-            }}</span>
-          </p>
+    <div class="explorer-header">
+      <div class="explorer-title-box">
+        <div class="explorer-icon-glow">
+          <i class="pi pi-folder-open"></i>
         </div>
-        <span class="arrow">{{ expandedFolders[i] ? "▾" : "▸" }}</span>
+        <div class="explorer-text">
+          <span class="explorer-title">Explorer</span>
+          <span class="explorer-subtitle">Project Files</span>
+        </div>
+      </div>
+      <span class="folder-total-badge" title="Total Folders">{{ files_list.length || 0 }}</span>
+      <svg width="0" height="0" style="position: absolute; width: 0; height: 0; pointer-events: none;" aria-hidden="true">
+        <defs>
+          <linearGradient id="anaFolderGradOpen" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#4194ff" />
+            <stop offset="100%" stop-color="#2962ff" />
+          </linearGradient>
+          <linearGradient id="anaFolderGradFront" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#64b5f6" />
+            <stop offset="100%" stop-color="#4194ff" />
+          </linearGradient>
+          <linearGradient id="anaFolderGradClosed" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#4194ff" />
+            <stop offset="100%" stop-color="#1e88e5" />
+          </linearGradient>
+        </defs>
+      </svg>
+    </div>
+
+    <div
+      class="folder"
+      [class.folder-expanded]="expandedFolders[i]"
+      *ngFor="let folder of files_list; let i = index"
+    >
+      <div class="folder-header" (click)="toggleFolder(i, folder.folder_id)">
+        <div class="folder-icon-wrapper" [class.folder-open]="expandedFolders[i]">
+          <svg *ngIf="expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z" fill="url(#anaFolderGradOpen)" />
+            <path d="M2.5 10H21.5L19.5 19H4.5L2.5 10Z" fill="url(#anaFolderGradFront)" opacity="0.9" />
+          </svg>
+          <svg *ngIf="!expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z" fill="url(#anaFolderGradClosed)" />
+          </svg>
+        </div>
+
+        <div class="folder-info">
+          <div class="folder-name-row">
+            <span class="folder-name" [title]="folder.folder_name">{{ folder.folder_name }}</span>
+          </div>
+          <div class="folder-meta-row">
+            <span class="folder-file-count">
+              <i class="pi pi-file"></i> {{ folder.files.length || 0 }}
+            </span>
+            <span class="folder-date" *ngIf="folder.timestamp">
+              {{ folder.timestamp | date : "shortDate" }}
+            </span>
+          </div>
+        </div>
+
+        <div class="arrow-container">
+          <i class="pi pi-chevron-right folder-chevron" [class.rotated]="expandedFolders[i]"></i>
+        </div>
       </div>
 
       <div class="file-list" *ngIf="expandedFolders[i]">
         <div
-          [ngClass]="getFileClass(f.file_name, f.file_id)"
           *ngFor="let f of folder.files"
+          class="file-item-wrapper"
+          [ngClass]="getFileClass(f.file_name, f.file_id)"
           (click)="
             toggleFileSelection(
               f.file_name,
@@ -56,15 +78,22 @@
             )
           "
         >
-          <img [src]="getFileImage(f.file_name)" alt="file" />
-          <p>{{ f.file_name }}</p>
-          <i
+          <div class="file-icon-box">
+            <img [src]="getFileImage(f.file_name)" alt="file" class="file-type-icon" />
+          </div>
+          <div class="file-details">
+            <span class="file-name-text" [title]="f.file_name">{{ f.file_name }}</span>
+          </div>
+          <span
             *ngIf="f.is_processed"
-            class="pi pi-file-edit"
-            style="font-size: 1rem; color: var(--font-color)"
-            title="Processed File"
-          ></i>
-          <!-- <span class="view-btn" (click)="open_file(f)">View</span> -->
+            class="processed-badge"
+            title="Processed Dataset Ready"
+          >
+            <i class="pi pi-bolt"></i>
+          </span>
+        </div>
+        <div *ngIf="!folder.files || folder.files.length === 0" class="empty-folder-hint">
+          <i class="pi pi-inbox"></i> No files in folder
         </div>
       </div>
     </div>
@@ -72,195 +101,191 @@
 
   <div class="chartsContainer">
     <div class="view">
-      <p-cascadeselect
-        *ngIf="show"
-        [(ngModel)]="plot"
-        variant="filled"
-        [options]="viewModes"
-        optionLabel="cname"
-        optionGroupLabel="name"
-        [optionGroupChildren]="['states']"
-        [style]="{ minWidth: '14rem' }"
-        placeholder="Select a City"
-        (onChange)="loadChart()"
-      />
-      <label style="margin-left: 20px" class="viewLabel">Raw Data</label>
-      <p-toggleswitch
-        class="custom-toggle"
-        [(ngModel)]="isProcessedData"
-        (onChange)="onDataTypeChange()"
-      ></p-toggleswitch>
-      <label style="margin-right: 15px" class="viewLabel">Processed Data</label>
-      <!-- <p-select class="viewDrop" [options]="viewModess" [(ngModel)]="viewMode" placeholder="Select View Mode"
-                >
-            </p-select> -->
+      <p-cascadeselect *ngIf="show" [(ngModel)]="plot" variant="filled" [options]="viewModes" optionLabel="cname"
+        optionGroupLabel="name" [optionGroupChildren]="['states']" [style]="{ minWidth: '12rem' }"
+        placeholder="Select Plot" (onChange)="loadChart()" />
+
+      <!-- Dynamic Bin Multiselect Dropdown & Select All / Clear All -->
+      <div class="bin-select-wrapper" *ngIf="availableBinOptions.length > 0 && plot.cname !== 'Rose Plot'">
+        <label class="bin-label">Bins:</label>
+        <p-multiselect [options]="availableBinOptions" [(ngModel)]="selectedBins" optionLabel="label"
+          optionValue="value" placeholder="Select Bins" [maxSelectedLabels]="3" selectedItemsLabel="{0} bins"
+          (onChange)="onBinSelectionChange()" (onSelectAllChange)="onSelectAllBinsChange($event)" [showToggleAll]="true"
+          [style]="{ minWidth: '11rem', maxWidth: '16rem' }" />
+        <div class="bin-actions">
+          <button type="button" class="bin-action-btn" (click)="selectAllBins()" title="Select All Bins">All</button>
+          <button type="button" class="bin-action-btn" (click)="clearAllBins()" title="Clear All Bins">Clear</button>
+        </div>
+
+        <!-- Sleek Bin Colors Popover Trigger & Dropdown -->
+        <div class="bin-palette-container" *ngIf="selectedBins && selectedBins.length > 0">
+          <button type="button" class="bin-palette-toggle-btn" [class.active]="showBinColorPalette"
+            (click)="toggleBinColorPalette($event)" title="Customize Bin Colors">
+            <i class="pi pi-palette"></i>
+            <span>Colors</span>
+            <span class="bin-count-badge">{{ selectedBins.length }}</span>
+          </button>
+
+          <!-- Floating Palette Card -->
+          <div class="bin-palette-popover" *ngIf="showBinColorPalette" (click)="$event.stopPropagation()">
+            <div class="palette-header">
+              <div class="palette-title-group">
+                <span class="palette-title">🎨 Bin Colours</span>
+                <span class="palette-subtitle">{{ selectedBins.length }} bin(s) configured</span>
+              </div>
+              <div class="palette-actions">
+                <button type="button" class="palette-reset-btn" (click)="resetBinColors()"
+                  title="Reset all bins to default palette">
+                  <i class="pi pi-refresh"></i> Reset
+                </button>
+                <button type="button" class="palette-close-btn" (click)="closeBinColorPalette()" title="Close">
+                  <i class="pi pi-times"></i>
+                </button>
+              </div>
+            </div>
+
+            <div class="palette-grid">
+              <div *ngFor="let b of selectedBins" class="palette-item" [title]="'Color for Bin ' + b">
+                <span class="bin-color-dot" [style.backgroundColor]="getBinColor(b)"></span>
+                <span class="palette-bin-label">Bin {{ b }}</span>
+                <p-colorPicker [(ngModel)]="binColors[b]" (onChange)="onBinColorChange(b, $event)" [appendTo]="'body'" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Raw / Processed Data Toggle -->
+      <div class="toggle-wrapper">
+        <label class="viewLabel">Raw Data</label>
+        <p-toggleswitch class="custom-toggle" [(ngModel)]="isProcessedData"
+          (onChange)="onDataTypeChange()"></p-toggleswitch>
+        <label class="viewLabel">Processed Data</label>
+      </div>
+
+
     </div>
 
-    <div
-      class="chartContainer"
-      style="min-height: 500px"
-      *ngIf="plot.cname === 'Single Axis'"
-    >
-      <div class="colorPickerContainer">
-        <p-colorPicker
-          [(ngModel)]="currentSpeedColor"
-          (onChange)="onColorChange(currentSpeedColor, 'currentSpeedColor')"
-        >
+    <div class="chartContainer" style="min-height: 500px" *ngIf="plot.cname === 'Single Axis'">
+      <div class="colorPickerContainer" *ngIf="!isVrs" title="Change Current Speed Color">
+        <p-colorPicker [(ngModel)]="currentSpeedColor" (onChange)="onColorChange($event, 'currentSpeedColor')" [appendTo]="'body'">
         </p-colorPicker>
       </div>
-      <div
-        id="currentSpeed"
-        class="chart-diagram"
-        style="width: 100%; height: 100%; flex-grow: 1"
-      ></div>
+      <div id="currentSpeed" class="chart-diagram" style="width: 100%; height: 100%; flex-grow: 1"></div>
     </div>
 
-    <div
-      class="chartContainer"
-      style="min-height: 500px"
-      *ngIf="plot.cname === 'Single Axis'"
-    >
-      <div class="colorPickerContainer">
-        <p-colorPicker
-          [(ngModel)]="currentDirectionColor"
-          (onChange)="
-            onColorChange(currentDirectionColor, 'currentDirectionColor')
-          "
-        >
+    <div class="chartContainer" style="min-height: 500px" *ngIf="plot.cname === 'Single Axis'">
+      <div class="colorPickerContainer" *ngIf="!isVrs" title="Change Current Direction Color">
+        <p-colorPicker [(ngModel)]="currentDirectionColor" (onChange)="onColorChange($event, 'currentDirectionColor')" [appendTo]="'body'">
         </p-colorPicker>
       </div>
-      <div
-        id="currentDirection"
-        class="chart-diagram"
-        style="width: 100%; height: 100%"
-      ></div>
+      <div id="currentDirection" class="chart-diagram" style="width: 100%; height: 100%"></div>
     </div>
 
-    <div
-      class="chartContainer"
-      style="min-height: 500px"
-      *ngIf="plot.cname === 'Single Axis'"
-    >
-      <div class="colorPickerContainer">
-        <p-colorPicker
-          [(ngModel)]="tideChartColor"
-          (onChange)="onColorChange(tideChartColor, 'tideChartColor')"
-        >
+    <div class="chartContainer" style="min-height: 500px" *ngIf="plot.cname === 'Single Axis'">
+      <div class="colorPickerContainer" *ngIf="!isVrs" title="Change Water Level Color">
+        <p-colorPicker [(ngModel)]="tideChartColor" (onChange)="onColorChange($event, 'tideChartColor')" [appendTo]="'body'">
         </p-colorPicker>
       </div>
-      <div
-        id="tide"
-        class="chart-diagram"
-        style="width: 100%; height: 100%"
-      ></div>
+      <div id="tide" class="chart-diagram" style="width: 100%; height: 100%"></div>
     </div>
 
-    <div
-      class="chartContainer"
-      style="min-height: 500px"
-      *ngIf="plot.cname === 'Dual Axis'"
-    >
-      <div
-        id="currentSpeedDirection"
-        class="chart-diagram"
-        style="width: 100%; height: 100%"
-      ></div>
+    <div class="chartContainer" style="min-height: 500px" *ngIf="plot.cname === 'Dual Axis'">
+      <div id="currentSpeedDirection" class="chart-diagram" style="width: 100%; height: 100%"></div>
     </div>
 
-    <div
-      class="chartContainer"
-      style="min-height: 500px"
-      *ngIf="plot.cname === 'Tri Axis'"
-    >
-      <div
-        id="midSpeedDirection"
-        class="chart-diagram"
-        style="width: 100%; height: 100%"
-      ></div>
+    <div class="chartContainer" style="min-height: 500px" *ngIf="plot.cname === 'Tri Axis'">
+      <div id="midSpeedDirection" class="chart-diagram" style="width: 100%; height: 100%"></div>
     </div>
 
     <div class="chartContainer" *ngIf="plot.cname === 'Rose Plot'">
       <div class="selectionOption">
-        <!-- <div class="date-picker"> -->
-        <p-date-picker
-          [(ngModel)]="selectedPolarDateRange"
-          (onSelect)="midpolar()"
-          [showIcon]="true"
-          dateFormat="yy-mm-dd"
-          [maxDate]="maxDate"
-          [disabledDates]="disabledPolarDates"
-          [placeholder]="'Select Date Range'"
-          selectionMode="range"
-          [showButtonBar]="false"
-        >
+        <!-- Date Range Picker -->
+        <p-date-picker [(ngModel)]="selectedPolarDateRange" (onSelect)="midpolar()" [showIcon]="true"
+          dateFormat="yy-mm-dd" [maxDate]="maxDate" [disabledDates]="disabledPolarDates"
+          [placeholder]="'Select Date Range'" selectionMode="range" [showButtonBar]="false">
         </p-date-picker>
-        <!-- </div> -->
 
-        <p-select
-          [options]="[
+        <!-- Interval Dropdown -->
+        <p-select [options]="[
             { label: '30 Min', value: 30 },
             { label: '1 Hour', value: 60 },
             { label: '6 Hours', value: 360 },
             { label: '24 Hours', value: 1440 },
             { label: 'All', value: 'all' }
-          ]"
-          [(ngModel)]="PolarSelectedInterVal"
-          (onChange)="midpolar()"
-        ></p-select>
+          ]" [(ngModel)]="PolarSelectedInterVal" (onChange)="midpolar()"></p-select>
+
+        <!-- Rose Plot Bin Multiselect Dropdown & Select All / Clear All -->
+        <div class="bin-select-wrapper" *ngIf="availableRoseBinOptions.length > 0">
+          <label class="bin-label">Bins:</label>
+          <p-multiselect [options]="availableRoseBinOptions" [(ngModel)]="selectedRoseBins" optionLabel="label"
+            optionValue="value" placeholder="Select Bins" [maxSelectedLabels]="3" selectedItemsLabel="{0} bins"
+            (onChange)="onRoseBinSelectionChange()" (onSelectAllChange)="onRoseSelectAllChange($event)"
+            [showToggleAll]="true" [style]="{ minWidth: '11rem', maxWidth: '16rem' }" />
+          <div class="bin-actions">
+            <button type="button" class="bin-action-btn" (click)="selectAllRoseBins()"
+              title="Select All Bins">All</button>
+            <button type="button" class="bin-action-btn" (click)="clearAllRoseBins()"
+              title="Clear All Bins">Clear</button>
+          </div>
+        </div>
       </div>
 
-      <div *ngIf="PolarSelectedInterVal !== 'all'">
-        <div
-          id="midpolar"
-          class="chart-diagram"
-          style="width: 100%; height: 70vh"
-        ></div>
+      <!-- No Bins with Valid Data in File/Range -->
+      <div *ngIf="availableRoseBinOptions.length === 0" class="no-bins-warning">
+        <i class="pi pi-info-circle" style="font-size: 1.2rem"></i>
+        <span>No bins with valid speed and direction data found for Rose Plot.</span>
       </div>
 
-      <div style="margin-top: 10px" *ngIf="PolarSelectedInterVal === 'all'">
-        <div class="four_chart">
-          <div class="top_two">
-            <div class="left_c" style="flex: 1">
-              <div
-                id="midpolar_30"
-                class="chart-diagram"
-                style="width: 100%; height: 100%; padding: 6px"
-              ></div>
-              <!-- <div style="text-align: center;">
-                                <p>30 Min</p>
-                            </div> -->
+      <!-- No Bins Selected State -->
+      <div *ngIf="availableRoseBinOptions.length > 0 && selectedRoseBins.length === 0" class="no-bins-warning">
+        <i class="pi pi-info-circle" style="font-size: 1.2rem"></i>
+        <span>No bins selected. Please select at least one bin from the dropdown above.</span>
+      </div>
+
+      <!-- Selected Bins Have No Data in Chosen Range -->
+      <div
+        *ngIf="availableRoseBinOptions.length > 0 && selectedRoseBins.length > 0 && validRoseBinsForRange.length === 0"
+        class="no-bins-warning">
+        <i class="pi pi-info-circle" style="font-size: 1.2rem"></i>
+        <span>Selected bin(s) have no valid data for the chosen date range.</span>
+      </div>
+
+      <!-- Single Interval Selected: 4 per row across all selected bins with non-null data -->
+      <div *ngIf="PolarSelectedInterVal !== 'all' && validRoseBinsForRange.length > 0" class="rose-grid-container">
+        <div class="rose-grid">
+          <div *ngFor="let b of validRoseBinsForRange" class="rose-card">
+            <div class="rose-card-header">
+              <div class="rose-header-left">
+                <span class="bin-color-dot" [style.backgroundColor]="getBinColor(b)"></span>
+                <span class="rose-card-title">Bin {{ b }}</span>
+              </div>
+              <span class="rose-card-subtitle">{{ formatInterval(PolarSelectedInterVal) }}</span>
             </div>
-            <div class="right_c" style="flex: 1">
-              <div
-                id="midpolar_60"
-                class="chart-diagram"
-                style="width: 100%; height: 100%; padding: 6px"
-              ></div>
-              <!-- <div style="text-align: center;">
-                                <p>60 Min</p>
-                            </div> -->
+            <div [id]="'midpolar_bin_' + b" class="chart-diagram rose-chart"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 'All' Interval Selected: 4 intervals per row for each bin with non-null data -->
+      <div *ngIf="PolarSelectedInterVal === 'all' && validRoseBinsForRange.length > 0" class="rose-grid-container">
+        <div *ngFor="let b of validRoseBinsForRange" class="rose-bin-section">
+          <div class="rose-section-header">
+            <div class="rose-header-left">
+              <span class="bin-color-dot" [style.backgroundColor]="getBinColor(b)"></span>
+              <span class="rose-section-title">Bin {{ b }} - All Intervals</span>
             </div>
           </div>
-          <div class="bottom_two">
-            <div class="left_c" style="flex: 1">
-              <div
-                id="midpolar_360"
-                class="chart-diagram"
-                style="width: 100%; height: 100%; padding: 6px"
-              ></div>
-              <!-- <div style="text-align: center;">
-                                <p>360 Min</p>
-                            </div> -->
-            </div>
-            <div class="right_c" style="flex: 1">
-              <div
-                id="midpolar_1440"
-                class="chart-diagram"
-                style="width: 100%; height: 100%; padding: 6px"
-              ></div>
-              <!-- <div style="text-align: center;">
-                                <p>1440 Min</p>
-                            </div> -->
+          <div class="rose-grid">
+            <div *ngFor="let intv of [30, 60, 360, 1440]" class="rose-card">
+              <div class="rose-card-header">
+                <div class="rose-header-left">
+                  <span class="bin-color-dot" [style.backgroundColor]="getBinColor(b)"></span>
+                  <span class="rose-card-title">Bin {{ b }}</span>
+                </div>
+                <span class="rose-card-subtitle">{{ formatInterval(intv) }}</span>
+              </div>
+              <div [id]="'midpolar_' + b + '_' + intv" class="chart-diagram rose-chart"></div>
             </div>
           </div>
         </div>
@@ -268,163 +293,125 @@
     </div>
   </div>
 
-  <p-dialog
-    [(visible)]="visible"
-    [style]="{ width: '30vw', height: '100%', maxHeight: '100%' }"
-    [draggable]="false"
-    [resizable]="false"
-    position="right"
-    [modal]="true"
-    [closeOnEscape]="true"
-    [closable]="true"
-    (onShow)="onDialogShow()"
-  >
+  <p-dialog [(visible)]="visible" [style]="{ width: '30vw', height: '100%', maxHeight: '100%' }" [draggable]="false"
+    [resizable]="false" position="right" [modal]="true" [closeOnEscape]="true" [closable]="true"
+    (onShow)="onDialogShow()">
     <ng-template pTemplate="header">
-      <div class="header">
-        <span style="font-size: 1.5rem; font-weight: bold">Processed Data</span>
+      <div class="header" style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+        <span style="font-size: 1.3rem; font-weight: bold">Processed Data</span>
+        <div *ngIf="availableBins && availableBins.length > 1"
+          style="display: flex; align-items: center; gap: 8px; margin-right: 20px;">
+          <span style="font-size: 0.9rem; font-weight: 600; color: var(--text-color);">Active Bin:</span>
+          <select [ngModel]="activeProcessBin" (ngModelChange)="onProcessBinChange($event)"
+            style="padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--surface-card); color: var(--text-color); font-weight: bold;">
+            <option *ngFor="let b of availableBins" [value]="b">Bin {{ b }}</option>
+          </select>
+        </div>
+        <div *ngIf="!availableBins || availableBins.length <= 1" style="margin-right: 20px;">
+          <span style="font-size: 0.95rem; font-weight: 600; color: var(--text-color);">(Bin {{ activeProcessBin
+            }})</span>
+        </div>
       </div>
     </ng-template>
     <div #tableWrapper>
-      <p-table
-        #table
-        [value]="main_table"
-        stripedRows
-        [scrollable]="true"
-        styleClass="p-datatable-sm"
-        [scrollHeight]="'calc(100vh - 150px)'"
-        [showGridlines]="true"
-        [virtualScroll]="true"
-        [virtualScrollItemSize]="46"
-        [loading]="loading"
-      >
+      <p-table #table [value]="main_table" stripedRows [scrollable]="true" styleClass="p-datatable-sm"
+        [scrollHeight]="'calc(100vh - 150px)'" [showGridlines]="true" [virtualScroll]="true"
+        [virtualScrollItemSize]="46" [loading]="loading">
         <ng-template pTemplate="header">
           <tr>
-            <th
-              style="
+            <th style="
                 position: sticky;
                 top: 0;
                 z-index: 1;
                 background: var(--circuit-color-pulse);
                 color: var(--tooltip-text);
-              "
-            >
+              ">
               Timestamp
             </th>
-            <th
-              style="
+            <th style="
                 position: sticky;
                 top: 0;
                 z-index: 1;
                 background: var(--circuit-color-pulse);
                 color: var(--tooltip-text);
-              "
-            >
-              Current Speed ({{ units.currentSpeed }})
+              ">
+              Current Speed (Bin {{ activeProcessBin }}) ({{ units.currentSpeed }})
             </th>
-            <th
-              style="
+            <th style="
                 position: sticky;
                 top: 0;
                 z-index: 1;
                 background: var(--circuit-color-pulse);
                 color: var(--tooltip-text);
-              "
-            >
-              Current Direction ({{ units.currentDirection }})
+              ">
+              Current Direction (Bin {{ activeProcessBin }}) ({{ units.currentDirection }})
             </th>
-            <th
-              style="
+            <th style="
                 position: sticky;
                 top: 0;
                 z-index: 1;
                 background: var(--circuit-color-pulse);
                 color: var(--tooltip-text);
-              "
-            >
+              ">
               Water Level ({{ units.waterLevel }})
             </th>
-            <th
-              style="
+            <th style="
                 position: sticky;
                 top: 0;
                 z-index: 1;
                 background: var(--circuit-color-pulse);
                 color: var(--tooltip-text);
-              "
-            >
+              ">
               Add
             </th>
           </tr>
         </ng-template>
         <ng-template pTemplate="body" let-item>
-          <tr
-            [class.high-water-highlight]="item.high_water_level === 1"
-            [class.selected-row]="
+          <tr [class.high-water-highlight]="item.high_water_level === 1" [class.selected-row]="
               item.id === selectedPointId && item.high_water_level !== 1
-            "
-            [attr.data-id]="item.id"
-          >
+            " [attr.data-id]="item.id">
             <td>
-              {{ item.date | date : dateFormat : timezone : "en-US" }}
+              <span *ngIf="!item.isNewRow">{{ item.date | date : dateFormat : timezone : "en-US" }}</span>
+              <input *ngIf="item.isNewRow" type="text" pInputText [value]="getDisplayDate(item)"
+                (input)="updateDateField(item, $event)" (blur)="updateDateField(item, $event)"
+                (keyup.enter)="updateDateField(item, $event)" [placeholder]="dateFormat || 'dd MMM yyyy HH:mm:ss'"
+                style="width: 100%; min-width: 165px;" />
             </td>
 
             <td>
-              <input
-                type="text"
-                pInputText
-                [value]="formatValue(item.speed)"
-                (blur)="updateField(item, 'speed', $event)"
-                (keyup.enter)="updateField(item, 'speed', $event)"
-              />
+              <input type="text" pInputText [value]="getDisplayBinValue(item, activeProcessBin, 'speed')"
+                (input)="updateBinField(item, activeProcessBin, 'speed', $event)"
+                (blur)="updateBinField(item, activeProcessBin, 'speed', $event)"
+                (keyup.enter)="updateBinField(item, activeProcessBin, 'speed', $event)" />
             </td>
             <td>
-              <input
-                type="text"
-                pInputText
-                [value]="formatValue(item.direction)"
-                (blur)="updateField(item, 'direction', $event)"
-                (keyup.enter)="updateField(item, 'direction', $event)"
-              />
+              <input type="text" pInputText [value]="getDisplayBinValue(item, activeProcessBin, 'direction')"
+                (input)="updateBinField(item, activeProcessBin, 'direction', $event)"
+                (blur)="updateBinField(item, activeProcessBin, 'direction', $event)"
+                (keyup.enter)="updateBinField(item, activeProcessBin, 'direction', $event)" />
             </td>
             <td>
-              <input
-                type="text"
-                pInputText
-                [value]="formatValue(item.pressure)"
-                (blur)="updateField(item, 'pressure', $event)"
-                (keyup.enter)="updateField(item, 'pressure', $event)"
-              />
+              <input type="text" pInputText [value]="getDisplayWaterLevel(item)"
+                (input)="updateWaterLevelField(item, $event)" (blur)="updateWaterLevelField(item, $event)"
+                (keyup.enter)="updateWaterLevelField(item, $event)" />
             </td>
             <td>
-              <i
-                *ngIf="!item.isNewRow"
-                class="pi pi-plus-circle"
-                style="font-size: 2rem; color: green; cursor: pointer"
-                title="Add row below"
-                (click)="addRowBelow(item)"
-              ></i>
-              <i
-                *ngIf="item.isNewRow"
-                class="pi pi-minus-circle"
-                style="font-size: 2rem; color: red; cursor: pointer"
-                title="Remove row"
-                (click)="removeRow(item)"
-              ></i>
+              <i *ngIf="!item.isNewRow" class="pi pi-plus-circle" style="font-size: 2rem; color: green; cursor: pointer"
+                title="Add row below" (click)="addRowBelow(item)"></i>
+              <i *ngIf="item.isNewRow" class="pi pi-minus-circle" style="font-size: 2rem; color: red; cursor: pointer"
+                title="Remove row" (click)="removeRow(item)"></i>
             </td>
           </tr>
         </ng-template>
       </p-table>
     </div>
     <div class="footer" style="text-align: center; margin-top: 15px">
-      <p-button
-        label="Update"
-        icon="pi pi-check"
-        [loading]="loading"
-        (onClick)="onUpdateClick()"
-      />
+      <p-button label="Update" icon="pi pi-check" [loading]="loading" (onClick)="onUpdateClick()" />
     </div>
   </p-dialog>
 </div>
-<div *ngIf="isFilesLoading" class="loader-overlay">
-  <img src="../../assets/809.gif" /><img />
-</div>
+<app-loader
+  *ngIf="isFilesLoading || loading"
+  [message]="isFilesLoading ? 'Loading Survey Files...' : 'Loading Oceanographic Data...'"
+  [subMessage]="isFilesLoading ? 'Retrieving survey files from server...' : 'Processing acoustic ensembles & profile bins...'"
+></app-loader>

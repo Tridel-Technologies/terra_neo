@@ -1,7 +1,7 @@
 const express = require('express')
 
 const { importAll, getFiles, getDataByFolderIdAndFileName,getProcessedDataByFileId, updateValues, addNewRow, updateData, createFolderAndFile, getFoldersWithFiles, getUser, loginUser, signup, checkusername, forget_password,
-  change_password, changeFolder, createFolder, checkLicenseValidityHandler, updateToUnits, getAllFoldersWithFiles } = require('./controller')
+  change_password, changeFolder, createFolder, checkLicenseValidityHandler, updateToUnits, getAllFoldersWithFiles, getFileBinsHandler, processFileHandler } = require('./controller')
 
 const router = express.Router();
 
@@ -27,5 +27,9 @@ router.post('/check',checkusername);
 router.post('/verifyUser',forget_password);
 router.post('/resetPassword',change_password);
 router.get('/check', checkLicenseValidityHandler);
+
+
+router.get('/file_bins/:file_id', getFileBinsHandler);
+router.post('/process_file', processFileHandler);
 
 module.exports = router;

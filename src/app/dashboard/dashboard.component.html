@@ -1,52 +1,74 @@
 <div class="dash_main">
   <div class="files_container">
-    <h4 style="align-self: flex-start; margin-left: 20px">Explorer</h4>
-
-    <div class="folder" *ngFor="let folder of files_list; let i = index">
-      <div class="folder-header" (click)="toggleFolder(i, folder.folder_id)">
-        <ng-container *ngIf="expandedFolders[i]; else closedFolder">
-          <!-- Opened Folder SVG -->
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 30 30"
-            width="30px"
-            height="30px"
-            fill="var(--folder-color1)"
-          >
-            <path
-              d="M 5 4 C 3.895 4 3 4.895 3 6 L 3 9 L 3 11 L 22 11 L 27 11 L 27 8 C 27 6.895 26.105 6 25 6 L 12.199219 6 L 11.582031 4.9707031 C 11.221031 4.3687031 10.570187 4 9.8671875 4 L 5 4 z M 2.5019531 13 C 1.4929531 13 0.77040625 13.977406 1.0664062 14.941406 L 4.0351562 24.587891 C 4.2941563 25.426891 5.0692656 26 5.9472656 26 L 15 26 L 24.052734 26 C 24.930734 26 25.705844 25.426891 25.964844 24.587891 L 28.933594 14.941406 C 29.229594 13.977406 28.507047 13 27.498047 13 L 15 13 L 2.5019531 13 z"
-            />
-          </svg>
-        </ng-container>
-
-        <ng-template #closedFolder>
-          <!-- Closed Folder SVG -->
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 30 30"
-            width="30px"
-            height="30px"
-            fill="var(--folder-color1)"
-          >
-            <path
-              d="M 4 3 C 2.895 3 2 3.895 2 5 L 2 8 L 13 8 L 28 8 L 28 7 C 28 5.895 27.105 5 26 5 L 11.199219 5 L 10.582031 3.9707031 C 10.221031 3.3687031 9.5701875 3 8.8671875 3 L 4 3 z M 3 10 C 2.448 10 2 10.448 2 11 L 2 23 C 2 24.105 2.895 25 4 25 L 26 25 C 27.105 25 28 24.105 28 23 L 28 11 C 28 10.448 27.552 10 27 10 L 3 10 z"
-            />
-          </svg>
-        </ng-template>
-        <div class="folder-info">
-          <p>
-            {{ folder.folder_name }}<br /><span>{{
-              folder.timestamp | date : "short"
-            }}</span>
-          </p>
+    <div class="explorer-header">
+      <div class="explorer-title-box">
+        <div class="explorer-icon-glow">
+          <i class="pi pi-folder-open"></i>
         </div>
-        <span class="arrow">{{ expandedFolders[i] ? "▾" : "▸" }}</span>
+        <div class="explorer-text">
+          <span class="explorer-title">Explorer</span>
+          <span class="explorer-subtitle">Project Files</span>
+        </div>
+      </div>
+      <span class="folder-total-badge" title="Total Folders">{{ files_list.length || 0 }}</span>
+      <svg width="0" height="0" style="position: absolute; width: 0; height: 0; pointer-events: none;" aria-hidden="true">
+        <defs>
+          <linearGradient id="dashFolderGradOpen" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#4194ff" />
+            <stop offset="100%" stop-color="#2962ff" />
+          </linearGradient>
+          <linearGradient id="dashFolderGradFront" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#64b5f6" />
+            <stop offset="100%" stop-color="#4194ff" />
+          </linearGradient>
+          <linearGradient id="dashFolderGradClosed" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#4194ff" />
+            <stop offset="100%" stop-color="#1e88e5" />
+          </linearGradient>
+        </defs>
+      </svg>
+    </div>
+
+    <div
+      class="folder"
+      [class.folder-expanded]="expandedFolders[i]"
+      *ngFor="let folder of files_list; let i = index"
+    >
+      <div class="folder-header" (click)="toggleFolder(i, folder.folder_id)">
+        <div class="folder-icon-wrapper" [class.folder-open]="expandedFolders[i]">
+          <svg *ngIf="expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z" fill="url(#dashFolderGradOpen)" />
+            <path d="M2.5 10H21.5L19.5 19H4.5L2.5 10Z" fill="url(#dashFolderGradFront)" opacity="0.9" />
+          </svg>
+          <svg *ngIf="!expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z" fill="url(#dashFolderGradClosed)" />
+          </svg>
+        </div>
+
+        <div class="folder-info">
+          <div class="folder-name-row">
+            <span class="folder-name" [title]="folder.folder_name">{{ folder.folder_name }}</span>
+          </div>
+          <div class="folder-meta-row">
+            <span class="folder-file-count">
+              <i class="pi pi-file"></i> {{ folder.files.length || 0 }}
+            </span>
+            <span class="folder-date" *ngIf="folder.timestamp">
+              {{ folder.timestamp | date : "shortDate" }}
+            </span>
+          </div>
+        </div>
+
+        <div class="arrow-container">
+          <i class="pi pi-chevron-right folder-chevron" [class.rotated]="expandedFolders[i]"></i>
+        </div>
       </div>
 
       <div class="file-list" *ngIf="expandedFolders[i]">
         <div
-          [ngClass]="getFileClass(f.file_name, f.file_id)"
           *ngFor="let f of folder.files"
+          class="file-item-wrapper"
+          [ngClass]="getFileClass(f.file_name, f.file_id)"
           (click)="
             toggleFileSelection(
               f.file_name,
@@ -57,15 +79,22 @@
             )
           "
         >
-          <img [src]="getFileImage(f.file_name)" alt="file" />
-          <p>{{ f.file_name }}</p>
-          <i
+          <div class="file-icon-box">
+            <img [src]="getFileImage(f.file_name)" alt="file" class="file-type-icon" />
+          </div>
+          <div class="file-details">
+            <span class="file-name-text" [title]="f.file_name">{{ f.file_name }}</span>
+          </div>
+          <span
             *ngIf="f.is_processed"
-            class="pi pi-file-edit"
-            style="font-size: 1rem; color: var(--font-color)"
-            title="Processed File"
-          ></i>
-          <!-- <span class="view-btn" (click)="open_file(f)">View</span> -->
+            class="processed-badge"
+            title="Processed Dataset Ready"
+          >
+            <i class="pi pi-bolt"></i>
+          </span>
+        </div>
+        <div *ngIf="!folder.files || folder.files.length === 0" class="empty-folder-hint">
+          <i class="pi pi-inbox"></i> No files in folder
         </div>
       </div>
     </div>
@@ -74,58 +103,36 @@
     <div class="toggle" [style]="{ width: !isLive ? '700px' : '180px' }">
       <p>Live</p>
       <!-- <p-toggleswitch [(ngModel)]="isLive" (onChange)="toggle_tap()" /> -->
-      <div
-        class="tog"
-        [ngStyle]="{
+      <div class="tog" [ngStyle]="{
           'justify-content': isLive ? 'start' : 'end',
           'background-color': !isLive
             ? 'var(--toggle-color)'
             : 'rgba(216, 216, 216, 0.853)'
-        }"
-        (click)="toggle_tap()"
-      >
+        }" (click)="toggle_tap()">
         <div class="toggle_button"></div>
       </div>
       <p>+/- 6 hours</p>
 
-      <div
-        class="high-water-dropdown"
-        *ngIf="!isLive && highWaterTimes.length > 0"
-      >
-        <select
-          id="highWaterSelect"
-          name="highWaterTime"
-          style="width: auto; padding-left: 15px; padding-right: 15px"
-          [(ngModel)]="selectedHighWaterTime"
-          (ngModelChange)="onHighWaterTimeChange()"
-          class="high-water-select"
-        >
-          <option
-            *ngFor="let hwt of highWaterTimes; let i = index"
-            [ngValue]="hwt"
-          >
+      <div class="high-water-dropdown" *ngIf="!isLive && highWaterTimes.length > 0">
+        <select id="highWaterSelect" name="highWaterTime" style="width: auto; padding-left: 15px; padding-right: 15px"
+          [(ngModel)]="selectedHighWaterTime" (ngModelChange)="onHighWaterTimeChange()" class="high-water-select">
+          <option *ngFor="let hwt of highWaterTimes; let i = index" [ngValue]="hwt">
             {{ hwt.rank }}
             {{
-              hwt.rank === 1
-                ? "st"
-                : hwt.rank === 2
-                ? "nd"
-                : hwt.rank === 3
-                ? "rd"
-                : "th"
+            hwt.rank === 1
+            ? "st"
+            : hwt.rank === 2
+            ? "nd"
+            : hwt.rank === 3
+            ? "rd"
+            : "th"
             }}
-            {{ i < 3 ? "High Water" : "Low Water" }}
-          </option>
+            {{ i < 3 ? "High Water" : "Low Water" }} </option>
         </select>
       </div>
 
-      <select
-        name="hours"
-        *ngIf="!isLive"
-        style="width: auto; padding-left: 15px; padding-right: 15px"
-        [(ngModel)]="hours"
-        (change)="changeTime(hours)"
-      >
+      <select name="hours" *ngIf="!isLive" style="width: auto; padding-left: 15px; padding-right: 15px"
+        [(ngModel)]="hours" (change)="changeTime(hours)">
         <option [value]="6">6 hours</option>
         <option [value]="5">5 hours</option>
         <option [value]="4">4 hours</option>
@@ -135,95 +142,89 @@
       </select>
       <div class="af-bf" *ngIf="!isLive">
         <p>After</p>
-        <p-toggleswitch [(ngModel)]="isbefore" class="custom-toggle" />
+        <p-toggleswitch [(ngModel)]="isbefore" (onChange)="onBeforeToggleChange()" class="custom-toggle" />
         <p>Before</p>
       </div>
     </div>
     <div class="left" *ngIf="isLive">
       <h4>{{ selected_folder_name }} -> {{ selectedFiles[0].file_name }}</h4>
       <div class="content">
-        <p
-          *ngFor="let dates of main_table"
-          (click)="tap_date(dates.date, dates.time)"
-          [ngStyle]="{
+        <p *ngFor="let dates of main_table" (click)="tap_date(dates.date, dates.time)" [ngStyle]="{
             'background-color':
               selected_data.dateTime === dates.date
                 ? 'rgba(165, 198, 240, 0.851)'
                 : 'transparent'
-          }"
-        >
-          {{ dates.date | date : unitssTo!.datetime : timezone }}
-          {{ dates.time | date : "hh:mm:ss" : timezone }}
+          }">
+          {{ dates.date | date : (unitssTo!.datetime || dateFormat) : timezone }}
         </p>
       </div>
     </div>
     <div class="right" [ngStyle]="{ width: !isLive ? '98.5%' : '76%' }">
-      <div class="ids" [ngStyle]="{ width: isAwac ? '29%' : '33%' }">
+      <div class="ids" [ngStyle]="{ width: isVrs ? '29%' : '33%' }">
         <div class="station-id">
           <h5 class="title">Station ID</h5>
-          <p class="sub-title">{{ selected_data.id }}</p>
+          <p class="sub-title">{{ selected_data.id || selectedFiles[0]?.file_name || opened_file }}</p>
         </div>
         <div class="date-time">
           <h5 class="title">Date & Time</h5>
           <p class="sub-title">
             {{
-              isLive
-                ? (selected_data.dateTime
-                  | date : unitssTo!.datetime : timezone)
-                : (currentData.date | date : unitssTo!.datetime : timezone)
+            isLive
+            ? (selected_data.dateTime
+            | date : (unitssTo!.datetime || dateFormat) : timezone)
+            : ((selected_data.dateTime || currentData.date)
+            | date : (unitssTo!.datetime || dateFormat) : timezone)
             }}
           </p>
         </div>
         <div class="lat">
           <h5 class="title">Coordinates</h5>
           <p class="sub-title">
-            <ng-container
-              *ngIf="unitssTo!.latandlong !== coor_unit; else defaultCoords"
-            >
+            <ng-container *ngIf="unitssTo!.latandlong !== coor_unit; else defaultCoords">
               <ng-container *ngIf="coor_unit == 'dms'; else nonDms">
                 Lat:
                 {{
-                  convertcoored(
-                    formatDms(latutude),
-                    "dms",
-                    unitssTo!.latandlong,
-                    true,
-                    false
-                  )
+                convertcoored(
+                formatDms(latutude),
+                "dms",
+                unitssTo!.latandlong,
+                true,
+                false
+                )
                 }}
                 <br />
                 Long:
                 {{
-                  convertcoored(
-                    formatDms(longitude),
-                    "dms",
-                    unitssTo!.latandlong,
-                    false,
-                    true
-                  )
+                convertcoored(
+                formatDms(longitude),
+                "dms",
+                unitssTo!.latandlong,
+                false,
+                true
+                )
                 }}
               </ng-container>
               <ng-template #nonDms>
                 Lat:
                 {{
-                  convertcoored(
-                    latutude,
-                    coor_unit,
-                    unitssTo!.latandlong,
-                    true,
-                    false
-                  )
+                convertcoored(
+                latutude,
+                coor_unit,
+                unitssTo!.latandlong,
+                true,
+                false
+                )
                 }}
                 <br />
                 Long:
                 {{
-                  convertcoored(
-                    longitude,
-                    coor_unit,
-                    unitssTo!.latandlong,
-                    false,
-                    true
-                  )
+                convertcoored(
+                longitude,
+                coor_unit,
+                unitssTo!.latandlong,
+                false,
+                true
+                )
                 }}
               </ng-template>
             </ng-container>
@@ -231,81 +232,119 @@
               <ng-container *ngIf="coor_unit === 'dms'; else rawCoords">
                 Lat:
                 {{
-                  convertcoored(formatDms(latutude), "dms", "dms", true, false)
+                convertcoored(formatDms(latutude), "dms", "dms", true, false)
                 }}
                 <br />
                 Long:
                 {{
-                  convertcoored(formatDms(longitude), "dms", "dms", false, true)
+                convertcoored(formatDms(longitude), "dms", "dms", false, true)
                 }}
               </ng-container>
               <ng-template #rawCoords>
                 Lat:
                 {{
-                  convertcoored(parseFloat(latutude), "dd", "dd", true, false)
+                convertcoored(parseFloat(latutude), "dd", "dd", true, false)
                 }}
                 <br />
                 Long:
                 {{
-                  convertcoored(parseFloat(longitude), "dd", "dd", false, true)
+                convertcoored(parseFloat(longitude), "dd", "dd", false, true)
                 }}
               </ng-template>
             </ng-template>
           </p>
         </div>
-        <div
-          class="lon"
-          [ngStyle]="{
+        <div class="lon" [ngStyle]="{
             'background-color': isLive ? 'var(--background-secondary)' : ''
-          }"
-        >
+          }">
           <div class="separate-bat-depth" *ngIf="!isLive">
             <div class="bat">
               <h5>Battery Voltage</h5>
-              <app-battery
-                [isLive]="isLive"
-                [voltage]="truncate(selected_data.battery)"
-              ></app-battery>
+              <app-battery [isLive]="isLive" [voltage]="truncate(selected_data.battery)"></app-battery>
               <p style="align-self: center">
                 {{
-                  convertcoored(
-                    parseFloat(selected_data.battery),
-                    bet_unit,
-                    unitssTo!!.battery
-                  )
+                convertcoored(
+                parseFloat(selected_data.battery),
+                bet_unit,
+                unitssTo!!.battery
+                )
                 }}
                 {{ unitssTo!.battery }}
               </p>
             </div>
-            <div class="depth">
+            <div class="depth" *ngIf="!hasSensorParams">
               <h5>Depth</h5>
               <img src="../../assets/depth.png" alt="" />
               <p>
                 {{
-                  convertcoored(
-                    parseFloat(selected_data.depth),
-                    depth_unit,
-                    unitssTo!!.depth
-                  )
+                convertcoored(
+                parseFloat(selected_data.depth),
+                depth_unit,
+                unitssTo!!.depth
+                )
                 }}
                 {{ unitssTo!.depth }}
               </p>
             </div>
+            <div class="sensor-grid-ab" *ngIf="hasSensorParams">
+              <div class="sensor-card-ab">
+                <span class="sensor-label">Pitch</span>
+                <span class="sensor-val">{{ selected_data.pitch != null && selected_data.pitch !== '' ?
+                  selected_data.pitch + '°' : 'N/A' }}</span>
+              </div>
+              <div class="sensor-card-ab">
+                <span class="sensor-label">Roll</span>
+                <span class="sensor-val">{{ selected_data.roll != null && selected_data.roll !== '' ? selected_data.roll
+                  + '°' : 'N/A' }}</span>
+              </div>
+              <div class="sensor-card-ab">
+                <span class="sensor-label">Temp</span>
+                <span class="sensor-val">{{ selected_data.temperature != null && selected_data.temperature !== '' ?
+                  selected_data.temperature + '°C' : 'N/A' }}</span>
+              </div>
+              <div class="sensor-card-ab">
+                <span class="sensor-label">Heading</span>
+                <span class="sensor-val">{{ selected_data.heading != null && selected_data.heading !== '' ?
+                  selected_data.heading + '°' : 'N/A' }}</span>
+              </div>
+            </div>
           </div>
-          <h5 class="title" *ngIf="isLive">Bin Depth</h5>
-          <p class="sub-title" *ngIf="isLive">
+          <div class="sensor-grid-live" *ngIf="isLive && hasSensorParams">
+            <div class="sensor-card">
+              <span class="sensor-label">Pitch</span>
+              <span class="sensor-val">{{ selected_data.pitch != null && selected_data.pitch !== '' ?
+                selected_data.pitch + '°' : 'N/A' }}</span>
+            </div>
+            <div class="sensor-card">
+              <span class="sensor-label">Roll</span>
+              <span class="sensor-val">{{ selected_data.roll != null && selected_data.roll !== '' ? selected_data.roll +
+                '°' : 'N/A' }}</span>
+            </div>
+            <div class="sensor-card">
+              <span class="sensor-label">Temp</span>
+              <span class="sensor-val">{{ selected_data.temperature != null && selected_data.temperature !== '' ?
+                selected_data.temperature + '°C' : 'N/A' }}</span>
+            </div>
+            <div class="sensor-card">
+              <span class="sensor-label">Heading</span>
+              <span class="sensor-val">{{ selected_data.heading != null && selected_data.heading !== '' ?
+                selected_data.heading + '°' : 'N/A' }}</span>
+            </div>
+          </div>
+          <h5 class="title" *ngIf="isLive && !hasSensorParams">Bin Depth</h5>
+          <p class="sub-title" *ngIf="isLive && !hasSensorParams">
             {{
-              convertcoored(
-                parseFloat(selected_data.depth),
-                depth_unit,
-                unitssTo!.depth
-              )
+            convertcoored(
+            parseFloat(selected_data.depth),
+            depth_unit,
+            unitssTo!.depth
+            )
             }}
             {{ unitssTo!.depth }}
           </p>
         </div>
       </div>
-      <div class="centers" [ngStyle]="{ width: isAwac ? '29%' : '33%' }">
+      <div class="centers" [ngStyle]="{ width: isVrs ? '29%' : '33%' }">
         <!--  @for (item of Array_item; track $index) {
                 <div class="tide_array">
                     <div class="icon_tide"><img src="../../assets/tide.png" alt=""></div>
@@ -316,39 +355,17 @@
         <div class="tide" *ngIf="isLive">
           <h5 class="title-tide">Water Level</h5>
           <!-- <img src="../../assets/tide.png" alt=""> -->
-          <svg
-            width="120"
-            height="120"
-            viewBox="0 0 120 120"
-            xmlns="http://www.w3.org/2000/svg"
-          >
+          <svg width="120" height="120" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
             <!-- Background Circle -->
-            <circle
-              cx="60"
-              cy="60"
-              r="55"
-              fill="#003366"
-              stroke="#002244"
-              stroke-width="3"
-            />
+            <circle cx="60" cy="60" r="55" fill="#003366" stroke="#002244" stroke-width="3" />
             <!--  -->
             <!-- Moon -->
             <!-- <circle cx="90" cy="30" r="12" fill="#cccccc" stroke="#999999" stroke-width="2" /> -->
 
             <!-- Ocean Waves -->
-            <path
-              d="M20,80 Q30,70 40,80 T60,80 T80,80 T100,80"
-              stroke="#00ccff"
-              stroke-width="4"
-              fill="none"
-            />
+            <path d="M20,80 Q30,70 40,80 T60,80 T80,80 T100,80" stroke="#00ccff" stroke-width="4" fill="none" />
 
-            <path
-              d="M20,90 Q30,80 40,90 T60,90 T80,90 T100,90"
-              stroke="#00bfff"
-              stroke-width="4"
-              fill="none"
-            />
+            <path d="M20,90 Q30,80 40,90 T60,90 T80,90 T100,90" stroke="#00bfff" stroke-width="4" fill="none" />
 
             <!-- Arrows for Tidal Motion -->
             <polygon points="60,65 55,75 65,75" fill="white" />
@@ -356,99 +373,65 @@
           </svg>
           <p style="align-self: center">
             {{
-              convertcoored(
-                parseFloat(selected_data?.tide || "0"),
-                wat_unit,
-                unitssTo!.waterLevel
-              ).toString()
+            convertcoored(
+            parseFloat(selected_data.tide || "0"),
+            wat_unit,
+            unitssTo!.waterLevel
+            ).toString()
             }}
             {{ unitssTo!.waterLevel }}
           </p>
         </div>
         @if (!isLive) {
-        <div
-          class="tide-not-live"
-          *ngFor="let tide of filteredAvgData"
-          [ngStyle]="{
+        <div class="tide-not-live" *ngFor="let tide of filteredAvgData" (click)="selectAvgHour(tide)" [ngStyle]="{
             height: dynamicHeight + '%',
             'background-color':
-              tide.name === 'Current' ? 'rgba(182, 229, 243, 0.374)' : ''
-          }"
-        >
+              selected_hour_name === tide.name ? 'rgba(182, 229, 243, 0.374)' : '',
+            cursor: 'pointer'
+          }">
           <span>{{ tide.date | date : this.dateFormat : timezone }}</span>
-          <!-- <img src="../../assets/tide.png" alt=""> -->
-          <svg
-            width="120"
-            height="120"
-            viewBox="0 0 120 120"
-            xmlns="http://www.w3.org/2000/svg"
-          >
+          <svg width="120" height="120" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
             <!-- Background Circle -->
-            <circle
-              cx="60"
-              cy="60"
-              r="55"
-              fill="#003366"
-              stroke="#002244"
-              stroke-width="3"
-            />
-
-            <!-- Moon -->
-            <!-- <circle cx="90" cy="30" r="12" fill="#cccccc" stroke="#999999" stroke-width="2" /> -->
+            <circle cx="60" cy="60" r="55" fill="#003366" stroke="#002244" stroke-width="3" />
 
             <!-- Ocean Waves -->
-            <path
-              d="M20,80 Q30,70 40,80 T60,80 T80,80 T100,80"
-              stroke="#00ccff"
-              stroke-width="4"
-              fill="none"
-            />
+            <path d="M20,80 Q30,70 40,80 T60,80 T80,80 T100,80" stroke="#00ccff" stroke-width="4" fill="none" />
 
-            <path
-              d="M20,90 Q30,80 40,90 T60,90 T80,90 T100,90"
-              stroke="#00bfff"
-              stroke-width="4"
-              fill="none"
-            />
+            <path d="M20,90 Q30,80 40,90 T60,90 T80,90 T100,90" stroke="#00bfff" stroke-width="4" fill="none" />
 
             <!-- Arrows for Tidal Motion -->
-            <polygon
-              *ngIf="isbefore && tide.name !== 'Current'"
-              points="60,65 55,75 65,75"
-              fill="white"
-            />
-            <!-- Down Arrow -->
-            <polygon
-              *ngIf="!isbefore && tide.name !== 'Current'"
-              points="60,95 55,85 65,85"
-              fill="white"
-            />
-            <!-- Up Arrow -->
+            <polygon *ngIf="isbefore && tide.name !== 'Current'" points="60,65 55,75 65,75" fill="white" />
+            <polygon *ngIf="!isbefore && tide.name !== 'Current'" points="60,95 55,85 65,85" fill="white" />
           </svg>
           <h5 class="title-tide" style="margin-left: 20px">
             {{
-              tide.name === "Current"
-                ? ""
-                : isLive
-                ? ""
-                : isbefore
-                ? "Raising"
-                : "Falling"
+            tide.name === "Current"
+            ? ""
+            : isLive
+            ? ""
+            : isbefore
+            ? "Raising"
+            : "Falling"
             }}
             {{ tide.name === "Current" ? "High Water time" : "Water Level" }}
             <br />
             <p style="margin: 0; font-weight: 400">
               {{
-                convertcoored(
-                  parseFloat(tide.tide || "0"),
-                  wat_unit,
-                  unitssTo!.waterLevel
-                ).toString()
+              convertcoored(
+              parseFloat(tide.tide || "0"),
+              wat_unit,
+              unitssTo!.waterLevel
+              ).toString()
               }}
               {{ unitssTo!.waterLevel }}
             </p>
           </h5>
-          <p style="align-self: center"></p>
+          <div *ngIf="hasSensorParams" class="sensor-params-hourly">
+            <span class="sensor-hourly-badge" title="Pitch">P: {{ tide.pitch }}°</span>
+            <span class="sensor-hourly-badge" title="Roll">R: {{ tide.roll }}°</span>
+            <span class="sensor-hourly-badge" title="Temperature">T: {{ tide.temperature }}°C</span>
+            <span class="sensor-hourly-badge" title="Heading">H: {{ tide.heading }}°</span>
+          </div>
         </div>
         }
 
@@ -480,118 +463,97 @@
         <div class="battery" *ngIf="isLive">
           <h5 class="title-tide" style="margin-top: 8%">Battery</h5>
           <div class="bat-live">
-            <app-battery
-              [isLive]="isLive"
-              [voltage]="
+            <app-battery [isLive]="isLive" [voltage]="
                 convertcoored(
                   truncate(selected_data.battery),
                   bet_unit,
                   'volts'
                 )
-              "
-            ></app-battery>
+              "></app-battery>
           </div>
           <p style="align-self: center">
             {{
-              convertcoored(
-                parseFloat(selected_data.battery),
-                bet_unit,
-                unitssTo!.battery
-              ).toString()
+            convertcoored(
+            parseFloat(selected_data.battery),
+            bet_unit,
+            unitssTo!.battery
+            ).toString()
             }}
             {{ unitssTo!.battery }}
           </p>
         </div>
       </div>
-      <div class="bin_currents" *ngIf="isAwac">
-        @for (item of current_bins; track $index) {
+      <div class="bin_currents" *ngIf="isVrs">
+        @for (item of current_bins; track item.binNumber || $index) {
         <div class="bins">
           <div class="current_speed_bin">
-            <p>Current Speed Bin{{ $index + 1 }}</p>
+            <p>Current Speed Bin{{ item.binNumber || ($index + 1) }}</p>
             <div class="inside_bin">
-              <svg
-                width="120"
-                height="120"
-                viewBox="0 0 120 120"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <circle
-                  cx="60"
-                  cy="60"
-                  r="55"
-                  fill="#001F3F"
-                  stroke="#003366"
-                  stroke-width="3"
-                />
+              <svg width="80" height="80" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+                <circle cx="60" cy="60" r="55" fill="#001F3F" stroke="#003366" stroke-width="3" />
 
-                <path
-                  d="M20,75 Q35,65 50,75 T80,75 T110,75"
-                  stroke="#00BFFF"
-                  stroke-width="4"
-                  fill="none"
-                />
+                <path d="M20,75 Q35,65 50,75 T80,75 T110,75" stroke="#00BFFF" stroke-width="4" fill="none" />
 
-                <path
-                  d="M30,45 C40,30 60,30 70,45"
-                  stroke="#00CED1"
-                  stroke-width="3"
-                  fill="none"
-                  marker-end="url(#arrowhead)"
-                />
-                <path
-                  d="M70,45 C80,60 100,60 90,40"
-                  stroke="#00CED1"
-                  stroke-width="3"
-                  fill="none"
-                  marker-end="url(#arrowhead)"
-                />
+                <path d="M30,45 C40,30 60,30 70,45" stroke="#00CED1" stroke-width="3" fill="none"
+                  marker-end="url(#arrowhead)" />
+                <path d="M70,45 C80,60 100,60 90,40" stroke="#00CED1" stroke-width="3" fill="none"
+                  marker-end="url(#arrowhead)" />
 
                 <defs>
-                  <marker
-                    id="arrowhead"
-                    markerWidth="6"
-                    markerHeight="6"
-                    refX="5"
-                    refY="3"
-                    orient="auto"
-                  >
+                  <marker id="arrowhead" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
                     <polygon points="0 0, 6 3, 0 6" fill="#00CED1" />
                   </marker>
                 </defs>
               </svg>
 
-              <p>{{ item["speed_bin" + ($index + 1)] }} m</p>
+              <p>
+                {{
+                item.speed !== null && item.speed !== undefined && item.speed !== ''
+                ? convertcoored(
+                parseFloat(item.speed),
+                speed_unit,
+                unitssTo ? unitssTo.currentSpeed : speed_unit
+                )
+                : '-'
+                }}
+                {{ unitssTo!.currentSpeed || speed_unit || 'm/s' }}
+              </p>
             </div>
           </div>
           <div class="current_direction_bin">
-            <p>Current direction Bin{{ $index + 1 }}</p>
+            <p>Current Direction Bin{{ item.binNumber || ($index + 1) }}</p>
             <div class="inside_bin">
               <div class="compass">
-                <img
-                  [style.transform]="
-                      'rotate(' +
-                      convertcoored(
-                        parseFloat(`direction_bin`+($index+1)),
-                        directtion_unit,
-                        '°'
-                      ) +
-                      'deg)'
-                    "
-                  src="../../assets/Task_7518573_35103318.png"
-                  alt=""
-                  [ngStyle]="{
-                    width: hours < 3 ? '65px' : '40px',
-                    height: hours < 3 ? '65px' : '40px'
-                  }"
-                />
+                <img [style.transform]="
+                    'rotate(' +
+                    (item.direction !== null && item.direction !== undefined && item.direction !== ''
+                      ? convertcoored(
+                          parseFloat(item.direction),
+                          directtion_unit,
+                          '°'
+                        )
+                      : 0) +
+                    'deg)'
+                  " src="../../assets/Task_7518573_35103318.png" alt="Compass" style="width: 50px; height: 50px;" />
               </div>
-              <p>{{ item["direction_bin" + ($index + 1)] }} m</p>
+              <p>
+                {{
+                item.direction !== null && item.direction !== undefined && item.direction !== ''
+                ? convertcoored(
+                parseFloat(item.direction),
+                directtion_unit,
+                unitssTo ? unitssTo.currentDirection : directtion_unit
+                )
+                : '-'
+                }}
+                {{ unitssTo!.currentDirection || directtion_unit || '°' }}
+              </p>
             </div>
           </div>
         </div>
         }
       </div>
-      <div class="currents" *ngIf="!isAwac">
+      <div class="currents" *ngIf="!isVrs">
         <!--  <div class="currentspeed">f
                     @for (item of Array_item; track $index) {
                     <div class="tide_array">
@@ -617,52 +579,18 @@
         <div class="current_speed" *ngIf="isLive">
           <h5 class="title-tide">Current Speed</h5>
           <!-- <img src="../../assets/speed.png" alt=""> -->
-          <svg
-            width="120"
-            height="120"
-            viewBox="0 0 120 120"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <circle
-              cx="60"
-              cy="60"
-              r="55"
-              fill="#001F3F"
-              stroke="#003366"
-              stroke-width="3"
-            />
+          <svg width="120" height="120" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="60" cy="60" r="55" fill="#001F3F" stroke="#003366" stroke-width="3" />
 
-            <path
-              d="M20,75 Q35,65 50,75 T80,75 T110,75"
-              stroke="#00BFFF"
-              stroke-width="4"
-              fill="none"
-            />
+            <path d="M20,75 Q35,65 50,75 T80,75 T110,75" stroke="#00BFFF" stroke-width="4" fill="none" />
 
-            <path
-              d="M30,45 C40,30 60,30 70,45"
-              stroke="#00CED1"
-              stroke-width="3"
-              fill="none"
-              marker-end="url(#arrowhead)"
-            />
-            <path
-              d="M70,45 C80,60 100,60 90,40"
-              stroke="#00CED1"
-              stroke-width="3"
-              fill="none"
-              marker-end="url(#arrowhead)"
-            />
+            <path d="M30,45 C40,30 60,30 70,45" stroke="#00CED1" stroke-width="3" fill="none"
+              marker-end="url(#arrowhead)" />
+            <path d="M70,45 C80,60 100,60 90,40" stroke="#00CED1" stroke-width="3" fill="none"
+              marker-end="url(#arrowhead)" />
 
             <defs>
-              <marker
-                id="arrowhead"
-                markerWidth="6"
-                markerHeight="6"
-                refX="5"
-                refY="3"
-                orient="auto"
-              >
+              <marker id="arrowhead" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
                 <polygon points="0 0, 6 3, 0 6" fill="#00CED1" />
               </marker>
             </defs>
@@ -670,11 +598,11 @@
 
           <p style="align-self: center">
             {{
-              convertcoored(
-                parseFloat(selected_data.current_speed),
-                speed_unit,
-                unitssTo!.currentSpeed
-              ).toString()
+            convertcoored(
+            parseFloat(selected_data.current_speed),
+            speed_unit,
+            unitssTo!.currentSpeed
+            ).toString()
             }}
             {{ unitssTo!.currentSpeed }}
           </p>
@@ -682,28 +610,20 @@
         <div class="current_direction" *ngIf="isLive">
           <h5 class="title-tide" style="margin-top: 8%">Current Direction</h5>
           <!-- <img src="../../assets/dire.png" alt=""> -->
-          <app-direction1
-            *ngIf="dir"
-            [direction]="
+          <app-direction1 *ngIf="dir" [direction]="
               convertcoored(
                 parseFloat(selected_data.current_direction),
                 directtion_unit,
                 '°'
               ).toString()
-            "
-            id="Dir1"
-            style="align-self: center"
-          ></app-direction1>
-          <p
-            style="align-self: center; text-align: center; margin-top: -1%"
-            *ngIf="selected_data.current_direction"
-          >
+            " id="Dir1" style="align-self: center"></app-direction1>
+          <p style="align-self: center; text-align: center; margin-top: -1%" *ngIf="selected_data.current_direction">
             {{
-              convertcoored(
-                parseFloat(selected_data.current_direction),
-                directtion_unit,
-                unitssTo!.currentDirection
-              ).toString()
+            convertcoored(
+            parseFloat(selected_data.current_direction),
+            directtion_unit,
+            unitssTo!.currentDirection
+            ).toString()
             }}
             {{ unitssTo!!.currentDirection }}
             <br />
@@ -711,71 +631,34 @@
           </p>
         </div>
         @if (!isLive) {
-        <div
-          class="current1"
-          *ngFor="let current of filteredAvgData"
-          [ngStyle]="{
+        <div class="current1" *ngFor="let current of filteredAvgData" (click)="selectAvgHour(current)" [ngStyle]="{
             height: dynamicHeight + '%',
             'background-color':
-              current.name === 'Current' ? 'rgba(182, 229, 243, 0.374)' : ''
-          }"
-        >
+              selected_hour_name === current.name || current.name === 'Current' ? 'rgba(182, 229, 243, 0.374)' : '',
+            cursor: 'pointer'
+          }">
           <!-- <h5 class="title-tide" style="margin-left: 10px;"> {{current.name==='Current'?'': current.name}}
                     </h5> -->
 
           <div class="c-box">
             <div class="cbox-left">
               <!-- <img class="cbox-img" src="../../assets/speed.png" alt=""> -->
-              <svg
-                width="120"
-                height="120"
-                viewBox="0 0 120 120"
-                xmlns="http://www.w3.org/2000/svg"
-              >
+              <svg width="120" height="120" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
                 <!-- Background Circle -->
-                <circle
-                  cx="60"
-                  cy="60"
-                  r="55"
-                  fill="#001F3F"
-                  stroke="#003366"
-                  stroke-width="3"
-                />
+                <circle cx="60" cy="60" r="55" fill="#001F3F" stroke="#003366" stroke-width="3" />
 
                 <!-- Wave Path -->
-                <path
-                  d="M20,75 Q35,65 50,75 T80,75 T110,75"
-                  stroke="#00BFFF"
-                  stroke-width="4"
-                  fill="none"
-                />
+                <path d="M20,75 Q35,65 50,75 T80,75 T110,75" stroke="#00BFFF" stroke-width="4" fill="none" />
 
                 <!-- Swirling Current Arrows -->
-                <path
-                  d="M30,45 C40,30 60,30 70,45"
-                  stroke="#00CED1"
-                  stroke-width="3"
-                  fill="none"
-                  marker-end="url(#arrowhead)"
-                />
-                <path
-                  d="M70,45 C80,60 100,60 90,40"
-                  stroke="#00CED1"
-                  stroke-width="3"
-                  fill="none"
-                  marker-end="url(#arrowhead)"
-                />
+                <path d="M30,45 C40,30 60,30 70,45" stroke="#00CED1" stroke-width="3" fill="none"
+                  marker-end="url(#arrowhead)" />
+                <path d="M70,45 C80,60 100,60 90,40" stroke="#00CED1" stroke-width="3" fill="none"
+                  marker-end="url(#arrowhead)" />
 
                 <!-- Arrowhead Definition -->
                 <defs>
-                  <marker
-                    id="arrowhead"
-                    markerWidth="6"
-                    markerHeight="6"
-                    refX="5"
-                    refY="3"
-                    orient="auto"
-                  >
+                  <marker id="arrowhead" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
                     <polygon points="0 0, 6 3, 0 6" fill="#00CED1" />
                   </marker>
                 </defs>
@@ -784,11 +667,11 @@
                 Current Speed <br />
                 <p>
                   {{
-                    convertcoored(
-                      current.speed,
-                      speed_unit,
-                      unitssTo!.currentSpeed
-                    ).toString()
+                  convertcoored(
+                  current.speed,
+                  speed_unit,
+                  unitssTo!.currentSpeed
+                  ).toString()
                   }}
                   {{ unitssTo!.currentSpeed }}
                 </p>
@@ -798,8 +681,7 @@
             <div class="cbox-right">
               <!-- <img class="cbox-img" src="../../assets/dire.png" alt=""> -->
               <div class="compass">
-                <img
-                  [style.transform]="
+                <img [style.transform]="
                     'rotate(' +
                     convertcoored(
                       parseFloat(current.direction),
@@ -807,34 +689,30 @@
                       '°'
                     ) +
                     'deg)'
-                  "
-                  src="../../assets/Task_7518573_35103318.png"
-                  alt=""
-                  [ngStyle]="{
+                  " src="../../assets/Task_7518573_35103318.png" alt="" [ngStyle]="{
                     width: hours < 3 ? '65px' : '40px',
                     height: hours < 3 ? '65px' : '40px'
-                  }"
-                />
+                  }" />
               </div>
               <h5>
                 Direction <br />
                 <p>
                   {{
-                    convertcoored(
-                      parseFloat(current.direction),
-                      directtion_unit,
-                      unitssTo!.currentDirection
-                    )
+                  convertcoored(
+                  parseFloat(current.direction),
+                  directtion_unit,
+                  unitssTo!.currentDirection
+                  )
                   }}
                   {{ unitssTo!.currentDirection }}
                   {{
-                    directionValue(
-                      convertcoored(
-                        parseFloat(current.direction),
-                        directtion_unit,
-                        "°"
-                      )
-                    )
+                  directionValue(
+                  convertcoored(
+                  parseFloat(current.direction),
+                  directtion_unit,
+                  "°"
+                  )
+                  )
                   }}
                 </p>
               </h5>
@@ -983,3 +861,9 @@
     </div>
   </div>
 </div>
+
+<app-loader
+  *ngIf="isFilesLoading || loading"
+  [message]="isFilesLoading ? 'Loading Survey Files...' : 'Loading Oceanographic Data...'"
+  [subMessage]="isFilesLoading ? 'Retrieving files from storage...' : 'Processing telemetry ensembles & current vectors...'"
+></app-loader>

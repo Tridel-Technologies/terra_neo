@@ -1,0 +1,571 @@
+/* ==========================================================================
+   TERRA NEO - Oceanic Sonar & Acoustic Doppler Creative Loader
+   ========================================================================== */
+
+:host {
+  display: block;
+}
+
+.terra-loader-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: all;
+  animation: terraOverlayFadeIn 0.25s ease-out forwards;
+}
+
+.terra-loader-hidden {
+  display: none !important;
+}
+
+.terra-loader-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(240, 245, 252, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+:host-context([data-theme="dark"]) .terra-loader-backdrop {
+  background: rgba(7, 13, 22, 0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* Card Container */
+.terra-loader-card {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 34px 44px 28px;
+  min-width: 330px;
+  max-width: 440px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(0, 123, 255, 0.2);
+  box-shadow: 0 24px 60px rgba(0, 50, 120, 0.16), 0 0 25px rgba(0, 123, 255, 0.1);
+  animation: terraCardPopIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  user-select: none;
+}
+
+:host-context([data-theme="dark"]) .terra-loader-card {
+  background: rgba(14, 23, 38, 0.92);
+  border: 1px solid rgba(0, 229, 255, 0.32);
+  box-shadow: 0 30px 75px rgba(0, 0, 0, 0.75), 0 0 35px rgba(0, 229, 255, 0.22);
+}
+
+/* Top Brand Badge */
+.terra-loader-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 22px;
+  padding: 5px 14px;
+  border-radius: 20px;
+  background: rgba(0, 123, 255, 0.08);
+  border: 1px solid rgba(0, 123, 255, 0.18);
+}
+
+:host-context([data-theme="dark"]) .terra-loader-brand {
+  background: rgba(0, 229, 255, 0.08);
+  border: 1px solid rgba(0, 229, 255, 0.22);
+}
+
+.terra-brand-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #007bff;
+  box-shadow: 0 0 8px #007bff;
+  animation: terraPulseDot 1.4s ease-in-out infinite alternate;
+}
+
+:host-context([data-theme="dark"]) .terra-brand-pulse {
+  background: #00e5ff;
+  box-shadow: 0 0 10px #00e5ff;
+}
+
+.terra-brand-name {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #007bff;
+  font-family: "Jost", sans-serif;
+}
+
+:host-context([data-theme="dark"]) .terra-brand-name {
+  color: #00e5ff;
+}
+
+/* ==========================================================================
+   Sonar HUD Container
+   ========================================================================== */
+.terra-sonar-container {
+  position: relative;
+  width: 140px;
+  height: 140px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+
+/* Concentric Sonar Pulse Rings */
+.terra-sonar-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(0, 123, 255, 0.55);
+  opacity: 0;
+  animation: terraSonarRipple 2.4s cubic-bezier(0.1, 0.6, 0.4, 1) infinite;
+  pointer-events: none;
+}
+
+:host-context([data-theme="dark"]) .terra-sonar-ring {
+  border-color: rgba(0, 229, 255, 0.7);
+}
+
+.terra-sonar-ring.ring-1 {
+  animation-delay: 0s;
+}
+
+.terra-sonar-ring.ring-2 {
+  animation-delay: 0.8s;
+}
+
+.terra-sonar-ring.ring-3 {
+  animation-delay: 1.6s;
+}
+
+/* Radar Grid & Circles */
+.terra-radar-grid {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.terra-radar-axis {
+  position: absolute;
+  background: rgba(0, 123, 255, 0.2);
+}
+
+:host-context([data-theme="dark"]) .terra-radar-axis {
+  background: rgba(0, 229, 255, 0.22);
+}
+
+.axis-h {
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.axis-v {
+  left: 50%;
+  top: 0;
+  height: 100%;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.terra-radar-circle {
+  position: absolute;
+  border-radius: 50%;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(0, 123, 255, 0.22);
+}
+
+:host-context([data-theme="dark"]) .terra-radar-circle {
+  border-color: rgba(0, 229, 255, 0.25);
+}
+
+.circle-outer {
+  width: 136px;
+  height: 136px;
+  border-width: 1.5px;
+}
+
+.circle-mid {
+  width: 90px;
+  height: 90px;
+  border-style: dashed;
+}
+
+.circle-inner {
+  width: 48px;
+  height: 48px;
+}
+
+/* Rotating Radar Sweep Beam */
+.terra-sonar-sweep {
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg,
+      rgba(0, 123, 255, 0) 0deg,
+      rgba(0, 123, 255, 0.04) 270deg,
+      rgba(0, 123, 255, 0.35) 345deg,
+      rgba(0, 180, 255, 0.75) 360deg);
+  animation: terraRadarSpin 2.2s linear infinite;
+  pointer-events: none;
+}
+
+:host-context([data-theme="dark"]) .terra-sonar-sweep {
+  background: conic-gradient(from 0deg,
+      rgba(0, 229, 255, 0) 0deg,
+      rgba(0, 229, 255, 0.05) 270deg,
+      rgba(0, 229, 255, 0.45) 345deg,
+      rgba(0, 255, 255, 0.85) 360deg);
+}
+
+/* Segmented Depth Bins Compass Ring */
+.terra-depth-ring {
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  border: 2px dashed rgba(0, 123, 255, 0.35);
+  animation: terraRingCounterSpin 14s linear infinite;
+  pointer-events: none;
+}
+
+:host-context([data-theme="dark"]) .terra-depth-ring {
+  border-color: rgba(0, 229, 255, 0.4);
+}
+
+/* Center Acoustic Transducer Core */
+.terra-sonar-core {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 5;
+}
+
+.terra-core-glow {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(0, 123, 255, 0.6) 0%, transparent 70%);
+  animation: terraCoreBreathe 1.8s ease-in-out infinite alternate;
+}
+
+:host-context([data-theme="dark"]) .terra-core-glow {
+  background: radial-gradient(circle, rgba(0, 229, 255, 0.75) 0%, transparent 70%);
+}
+
+.terra-core-center {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #007bff;
+  box-shadow: 0 0 12px #007bff, inset 0 0 3px #ffffff;
+  border: 2px solid #ffffff;
+}
+
+:host-context([data-theme="dark"]) .terra-core-center {
+  background: #00e5ff;
+  box-shadow: 0 0 14px #00e5ff, inset 0 0 3px #ffffff;
+  border-color: #ffffff;
+}
+
+/* Acoustic Return Blips */
+.terra-blip {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #007bff;
+  box-shadow: 0 0 8px #007bff;
+  opacity: 0;
+  animation: terraBlipBlink 2.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+:host-context([data-theme="dark"]) .terra-blip {
+  background: #00ffff;
+  box-shadow: 0 0 10px #00ffff;
+}
+
+.blip-1 {
+  top: 32px;
+  right: 36px;
+  animation-delay: 0.5s;
+}
+
+.blip-2 {
+  bottom: 38px;
+  left: 32px;
+  animation-delay: 1.4s;
+}
+
+.blip-3 {
+  bottom: 30px;
+  right: 42px;
+  animation-delay: 1.9s;
+}
+
+/* ==========================================================================
+   Acoustic Waveform Equalizer (Doppler backscatter visualization)
+   ========================================================================== */
+.terra-wave-equalizer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 24px;
+  margin-bottom: 16px;
+}
+
+.terra-wave-bar {
+  display: inline-block;
+  width: 3.5px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #007bff 0%, #00b4d8 100%);
+  animation: terraWaveMotion 1s ease-in-out infinite alternate;
+}
+
+:host-context([data-theme="dark"]) .terra-wave-bar {
+  background: linear-gradient(180deg, #00ffff 0%, #0077b6 100%);
+}
+
+.wb-1 {
+  height: 7px;
+  animation-delay: 0.05s;
+}
+
+.wb-2 {
+  height: 13px;
+  animation-delay: 0.2s;
+}
+
+.wb-3 {
+  height: 19px;
+  animation-delay: 0.35s;
+}
+
+.wb-4 {
+  height: 23px;
+  animation-delay: 0.5s;
+}
+
+.wb-5 {
+  height: 17px;
+  animation-delay: 0.65s;
+}
+
+.wb-6 {
+  height: 11px;
+  animation-delay: 0.8s;
+}
+
+.wb-7 {
+  height: 6px;
+  animation-delay: 0.95s;
+}
+
+/* ==========================================================================
+   Text & Status Typography
+   ========================================================================== */
+.terra-loader-text {
+  text-align: center;
+  margin-bottom: 18px;
+}
+
+.terra-loader-title {
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  color: #1e293b;
+  margin-bottom: 5px;
+  font-family: "Jost", sans-serif;
+}
+
+:host-context([data-theme="dark"]) .terra-loader-title {
+  color: #f8fafc;
+}
+
+.terra-loader-sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: #64748b;
+  letter-spacing: 0.2px;
+  font-family: "Jost", sans-serif;
+}
+
+:host-context([data-theme="dark"]) .terra-loader-sub {
+  color: #94a3b8;
+}
+
+/* ==========================================================================
+   Laser Scanning Progress Bar
+   ========================================================================== */
+.terra-progress-track {
+  position: relative;
+  width: 190px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(0, 123, 255, 0.12);
+  overflow: hidden;
+}
+
+:host-context([data-theme="dark"]) .terra-progress-track {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.terra-progress-laser {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  width: 42%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, transparent, #007bff 45%, #00d2ff 55%, transparent);
+  box-shadow: 0 0 10px #007bff;
+  animation: terraLaserScan 1.6s ease-in-out infinite;
+}
+
+:host-context([data-theme="dark"]) .terra-progress-laser {
+  background: linear-gradient(90deg, transparent, #00e5ff 45%, #ffffff 55%, transparent);
+  box-shadow: 0 0 12px #00e5ff;
+}
+
+/* ==========================================================================
+   Keyframe Animations
+   ========================================================================== */
+@keyframes terraOverlayFadeIn {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes terraCardPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes terraPulseDot {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.6;
+  }
+
+  100% {
+    transform: scale(1.25);
+    opacity: 1;
+  }
+}
+
+@keyframes terraSonarRipple {
+  0% {
+    transform: scale(0.32);
+    opacity: 0.95;
+  }
+
+  60% {
+    opacity: 0.5;
+  }
+
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes terraRadarSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes terraRingCounterSpin {
+  0% {
+    transform: rotate(360deg);
+  }
+
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes terraCoreBreathe {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.5;
+  }
+
+  100% {
+    transform: scale(1.3);
+    opacity: 1;
+  }
+}
+
+@keyframes terraBlipBlink {
+
+  0%,
+  15% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+
+  30% {
+    opacity: 1;
+    transform: scale(1.3);
+  }
+
+  50%,
+  100% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+
+@keyframes terraWaveMotion {
+  0% {
+    transform: scaleY(0.3);
+    opacity: 0.6;
+  }
+
+  100% {
+    transform: scaleY(1.15);
+    opacity: 1;
+  }
+}
+
+@keyframes terraLaserScan {
+  0% {
+    left: -42%;
+  }
+
+  100% {
+    left: 142%;
+  }
+}

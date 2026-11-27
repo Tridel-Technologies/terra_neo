@@ -291,23 +291,88 @@
   margin-right: 25px;
 }
 
-.files_cont {
-  align-self: self-start;
+.settings-explorer-header {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+}
+
+.settings-section-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--folder-color1, #4194ff);
+  background: rgba(65, 148, 255, 0.08);
+  padding: 6px 14px;
+  border-radius: 20px;
+  margin: 6px 0 10px 6px;
+  border: 1px solid rgba(65, 148, 255, 0.2);
+}
+
+[data-theme="dark"] .settings-section-badge {
+  color: #00ffff;
+  background: rgba(0, 255, 255, 0.1);
+  border-color: rgba(0, 255, 255, 0.25);
+}
+
+.settings-breadcrumb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--background-secondary);
+  border: 1px solid rgba(65, 148, 255, 0.25);
+  border-radius: 20px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--font-color);
+  cursor: pointer;
+  margin: 6px 0 12px 6px;
+  transition: all 0.2s ease;
+}
+
+.settings-breadcrumb-btn:hover {
+  background: rgba(65, 148, 255, 0.12);
+  border-color: var(--button-bg);
+  transform: translateX(-2px);
+}
+
+.settings-breadcrumb-btn .crumb-parent {
+  color: var(--font-secondary-color);
+  font-weight: 400;
+}
+
+.settings-breadcrumb-btn .crumb-sep {
+  opacity: 0.5;
+}
+
+.settings-breadcrumb-btn .crumb-active {
+  color: var(--folder-color1, #4194ff);
+}
+
+[data-theme="dark"] .settings-breadcrumb-btn .crumb-active {
+  color: #00ffff;
+}
+
+.files_cont,
+.files_list {
+  align-self: flex-start;
   height: auto;
   width: 100%;
-  /* background-color: #333; */
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 10px;
-  padding: 10px;
-  overflow-y: auto;
+  grid-template-columns: repeat(auto-fill, minmax(115px, 1fr));
+  gap: 12px;
+  padding: 8px 6px 16px 6px;
+  box-sizing: border-box;
   color: var(--font-color);
-  align-items: start;
 }
 
 .Folder {
-  background-color: var(--background-secondary);
-  height: 100px;
+  background-color: var(--background-color);
+  min-height: 110px;
   width: 100%;
   margin: 0;
   display: flex;
@@ -315,38 +380,83 @@
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  color: rgb(0, 0, 0);
-  border-radius: 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
   color: var(--font-color);
   cursor: pointer;
+  padding: 10px 8px;
+  position: relative;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  overflow: hidden;
+}
+
+[data-theme="dark"] .Folder {
+  background-color: #1e222a;
+  border-color: rgba(255, 255, 255, 0.07);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
 }
 
 .Folder:hover {
-  background-color: rgba(205, 203, 203, 0.598);
+  transform: translateY(-3px);
+  border-color: rgba(65, 148, 255, 0.4);
+  box-shadow: 0 6px 18px rgba(65, 148, 255, 0.15);
+  background-color: var(--background-color);
+}
+
+[data-theme="dark"] .Folder:hover {
+  border-color: rgba(0, 255, 255, 0.45);
+  box-shadow: 0 6px 20px rgba(0, 255, 255, 0.18);
+  background-color: #242933;
+}
+
+.settings-folder-icon {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+
+.settings-folder-icon svg {
+  width: 36px;
+  height: 36px;
+  filter: drop-shadow(0 2px 6px rgba(65, 148, 255, 0.3));
 }
 
 .Folder img {
-  height: 50%;
-  width: 50%;
+  height: 36px;
+  width: 36px;
+  object-fit: contain;
+  margin-bottom: 6px;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.12));
 }
 
-.Folder p {
+.folder-title-text {
   margin: 0;
-  font-size: 14px;
+  font-size: 12px;
+  font-weight: 600;
   text-align: center;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 4px;
+  box-sizing: border-box;
 }
 
-.files_list {
-  align-self: self-start;
-  height: auto;
-  width: 100%;
-  /* background-color: #333; */
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 10px;
-  padding: 10px;
-  overflow-y: auto;
-  align-items: start;
+.settings-file-badge {
+  font-size: 10px;
+  color: var(--font-secondary-color);
+  margin-top: 3px;
+  background: rgba(0, 0, 0, 0.04);
+  padding: 1px 6px;
+  border-radius: 8px;
+}
+
+[data-theme="dark"] .settings-file-badge {
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .context-menu {

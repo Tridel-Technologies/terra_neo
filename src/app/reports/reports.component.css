@@ -8,106 +8,26 @@
 }
 
 .files_container {
-  width: 20%;
+  width: 22%;
+  min-width: 260px;
+  max-width: 340px;
   height: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   justify-content: flex-start;
   background-color: var(--background-secondary);
-  /* background-color: #119C8D; */
-  /* margin: 20px; */
-  overflow: hidden;
+  overflow-x: hidden;
   overflow-y: auto;
 }
 
+.files_container > * {
+  flex-shrink: 0;
+}
+
 .folder {
-  width: 90%;
-  margin: 10px 0;
-  background-color: var(--background-color);
-  border-radius: 8px;
-}
-
-.folder-header {
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-  padding: 8px;
-}
-
-.folder-header img {
-  width: 24px;
-  height: 24px;
-  margin-right: 10px;
-}
-
-.folder-info p {
-  margin: 0;
-  font-size: 14px;
-  color: var(--font-color);
-}
-
-.folder-info span {
-  font-size: 12px;
-  color: var(--font-secondary-color);
-}
-
-.arrow {
-  margin-left: auto;
-  font-size: 18px;
-  color: var(--font-color);
-}
-
-.file-list {
-  padding-left: 36px;
-  padding-bottom: 5px;
-  cursor: pointer;
-}
-
-.file-item {
-  display: flex;
-  align-items: center;
-  margin-top: 6px;
-  height: 30px;
-  padding: 5px;
-  border-radius: 8px;
-  /* background-color: rgba(165, 198, 240, 0.851); */
-}
-
-.file-item_active {
-  display: flex;
-  align-items: center;
-  margin-top: 6px;
-  height: 30px;
-  padding: 5px;
-  border-radius: 8px;
-  background-color: rgba(165, 198, 240, 0.851);
-}
-
-.file-item img {
-  width: 20px;
-  height: 20px;
-  margin-right: 8px;
-}
-
-.file-item p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--font-color);
-  flex-grow: 1;
-}
-
-.file-item_active img {
-  width: 20px;
-  height: 20px;
-  margin-right: 8px;
-}
-
-.file-item_active p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--font-color);
-  flex-grow: 1;
+  flex-shrink: 0;
+  min-height: 48px;
 }
 
 .view-btn {
@@ -138,8 +58,7 @@
   margin: 10px;
   /* background-color: #fdfefe; */
   box-shadow: 0 4px 12px rgba(189, 221, 252, 0.5);
-  overflow: hidden;
-  overflow-y: auto;
+  overflow: auto;
 }
 
 ::ng-deep .p-datatable-header {
@@ -157,21 +76,23 @@
 ::ng-deep .p-datatable-thead th {
   background-color: var(--toggle-color) !important;
   /* color: var(--font-color) !important; */
-  font-size: 17px;
+  font-size: 14px;
   font-weight: 600;
   text-align: center;
-  padding: 14px;
+  padding: 10px 14px;
   border-bottom: 1px solid #d0e4f7;
+  white-space: nowrap;
 }
 
 ::ng-deep .p-datatable-tbody td {
   /* background-color: #9f1414 !important; */
   /* background-color: var(--tablebgcolor) !important; */
   color: var(--font-color) !important;
-  font-size: 16px;
-  padding: 14px;
+  font-size: 14px;
+  padding: 8px 14px;
   text-align: center;
   transition: background 0.3s;
+  white-space: nowrap;
 }
 
 ::ng-deep .p-datatable-tbody > tr:nth-child(odd) > td {
@@ -218,6 +139,7 @@
 .centered-cell {
   text-align: center;
   vertical-align: middle;
+  white-space: nowrap;
 }
 
 .caption {
@@ -285,13 +207,7 @@
 
 ::ng-deep .highlight {
   background-color: #f8c541;
-  color: red;
-  font-weight: bold;
-}
-
-::ng-deep .highlight-row {
-  background-color: #f8c541 !important;
-  color: red;
+  color: #000000;
   font-weight: bold;
 }
 
@@ -408,22 +324,44 @@
     color: var(--font-color) !important;
 } */
 
-::ng-deep .highlight-row td {
-  background-color: #ffeb3b !important;
-  color: #212529 !important;
+::ng-deep .p-datatable-tbody > tr.highlight-row > td,
+::ng-deep .highlight-row td,
+::ng-deep tr.highlight-row td {
+  background-color: #fdeb3d !important;
+  color: #000000 !important;
+  font-weight: 700 !important;
 }
 
-::ng-deep .peak-row td {
+::ng-deep .p-datatable-tbody > tr.peak-row > td,
+::ng-deep .peak-row td,
+::ng-deep tr.peak-row td {
   background-color: #c5e1ff !important;
   color: #212529 !important;
+  font-weight: 700 !important;
 }
 
-::ng-deep .before-row td {
-  background-color: #e0f7fa !important;
+::ng-deep .p-datatable-tbody > tr.before-row > td,
+::ng-deep .before-row td,
+::ng-deep tr.before-row td {
+  background-color: #e0f6f9 !important;
   color: #212529 !important;
 }
 
-::ng-deep .after-row td {
-  background-color: #fff3e0 !important;
+::ng-deep .p-datatable-tbody > tr.after-row > td,
+::ng-deep .after-row td,
+::ng-deep tr.after-row td {
+  background-color: #fdf3e2 !important;
   color: #212529 !important;
+}
+
+::ng-deep .p-datatable-tbody > tr.highlight-row:hover > td {
+  background-color: #fae428 !important;
+}
+
+::ng-deep .p-datatable-tbody > tr.before-row:hover > td {
+  background-color: #d1eff4 !important;
+}
+
+::ng-deep .p-datatable-tbody > tr.after-row:hover > td {
+  background-color: #faebd6 !important;
 }

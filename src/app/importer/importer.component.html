@@ -10,72 +10,93 @@
   <button class="import_button" (click)="on_openImport()">Import</button>
 
   <div class="files_container">
-    <h4
-      style="
-        align-self: flex-start;
-        margin-left: 20px;
-        color: var(--font-color);
-      "
-    >
-      Explorer
-    </h4>
-
-    <div class="folder" *ngFor="let folder of files_list; let i = index">
-      <div class="folder-header" (click)="toggleFolder(i, folder.folder_id)">
-        <ng-container *ngIf="expandedFolders[i]; else closedFolder">
-          <!-- Opened Folder SVG -->
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 30 30"
-            width="30px"
-            height="30px"
-            fill="var(--folder-color1)"
-          >
-            <path
-              d="M 5 4 C 3.895 4 3 4.895 3 6 L 3 9 L 3 11 L 22 11 L 27 11 L 27 8 C 27 6.895 26.105 6 25 6 L 12.199219 6 L 11.582031 4.9707031 C 11.221031 4.3687031 10.570187 4 9.8671875 4 L 5 4 z M 2.5019531 13 C 1.4929531 13 0.77040625 13.977406 1.0664062 14.941406 L 4.0351562 24.587891 C 4.2941563 25.426891 5.0692656 26 5.9472656 26 L 15 26 L 24.052734 26 C 24.930734 26 25.705844 25.426891 25.964844 24.587891 L 28.933594 14.941406 C 29.229594 13.977406 28.507047 13 27.498047 13 L 15 13 L 2.5019531 13 z"
-            />
-          </svg>
-        </ng-container>
-
-        <ng-template #closedFolder>
-          <!-- Closed Folder SVG -->
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 30 30"
-            width="30px"
-            height="30px"
-            fill="var(--folder-color1)"
-          >
-            <path
-              d="M 4 3 C 2.895 3 2 3.895 2 5 L 2 8 L 13 8 L 28 8 L 28 7 C 28 5.895 27.105 5 26 5 L 11.199219 5 L 10.582031 3.9707031 C 10.221031 3.3687031 9.5701875 3 8.8671875 3 L 4 3 z M 3 10 C 2.448 10 2 10.448 2 11 L 2 23 C 2 24.105 2.895 25 4 25 L 26 25 C 27.105 25 28 24.105 28 23 L 28 11 C 28 10.448 27.552 10 27 10 L 3 10 z"
-            />
-          </svg>
-        </ng-template>
-
-        <!-- <div [innerHTML]="expandedFolders[i] ? openedFolderSvg : closedFolderSvg"></div> -->
-        <div class="folder-info">
-          <p>
-            {{ folder.folder_name }}<br /><span>{{
-              folder.timestamp | date : "short"
-            }}</span>
-          </p>
+    <div class="explorer-header">
+      <div class="explorer-title-box">
+        <div class="explorer-icon-glow">
+          <i class="pi pi-folder-open"></i>
         </div>
-        <span class="arrow">{{ expandedFolders[i] ? "▾" : "▸" }}</span>
+        <div class="explorer-text">
+          <span class="explorer-title">Explorer</span>
+          <span class="explorer-subtitle">Project Files</span>
+        </div>
       </div>
+      <span class="folder-total-badge" title="Total Folders">{{ files_list.length || 0 }}</span>
+      <svg width="0" height="0" style="position: absolute; width: 0; height: 0; pointer-events: none;" aria-hidden="true">
+        <defs>
+          <linearGradient id="folderGradOpen" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#4194ff" />
+            <stop offset="100%" stop-color="#2962ff" />
+          </linearGradient>
+          <linearGradient id="folderGradFront" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#64b5f6" />
+            <stop offset="100%" stop-color="#4194ff" />
+          </linearGradient>
+          <linearGradient id="folderGradClosed" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#4194ff" />
+            <stop offset="100%" stop-color="#1e88e5" />
+          </linearGradient>
+        </defs>
+      </svg>
+    </div>
+
+    <div
+      class="folder"
+      [class.folder-expanded]="expandedFolders[i]"
+      *ngFor="let folder of files_list; let i = index"
+    >
+      <div class="folder-header" (click)="toggleFolder(i, folder.folder_id)">
+        <div class="folder-icon-wrapper" [class.folder-open]="expandedFolders[i]">
+          <svg *ngIf="expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z" fill="url(#folderGradOpen)" />
+            <path d="M2.5 10H21.5L19.5 19H4.5L2.5 10Z" fill="url(#folderGradFront)" opacity="0.9" />
+          </svg>
+          <svg *ngIf="!expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z" fill="url(#folderGradClosed)" />
+          </svg>
+        </div>
+
+        <div class="folder-info">
+          <div class="folder-name-row">
+            <span class="folder-name" [title]="folder.folder_name">{{ folder.folder_name }}</span>
+          </div>
+          <div class="folder-meta-row">
+            <span class="folder-file-count">
+              <i class="pi pi-file"></i> {{ folder.files.length || 0 }}
+            </span>
+            <span class="folder-date" *ngIf="folder.timestamp">
+              {{ folder.timestamp | date : "shortDate" }}
+            </span>
+          </div>
+        </div>
+
+        <div class="arrow-container">
+          <i class="pi pi-chevron-right folder-chevron" [class.rotated]="expandedFolders[i]"></i>
+        </div>
+      </div>
+
       <div class="file-list" *ngIf="expandedFolders[i]">
         <div
           *ngFor="let f of folder.files"
+          class="file-item-wrapper"
           [ngClass]="getFileClass(f.file_name, f.file_id)"
           (click)="toggleFileSelection(f.file_name, $event, f.file_id)"
         >
-          <img [src]="getFileImage(f.file_name)" alt="file" />
-          <p>{{ f.file_name }}</p>
-          <i
+          <div class="file-icon-box">
+            <img [src]="getFileImage(f.file_name)" alt="file" class="file-type-icon" />
+          </div>
+          <div class="file-details">
+            <span class="file-name-text" [title]="f.file_name">{{ f.file_name }}</span>
+          </div>
+          <span
             *ngIf="f.is_processed"
-            class="pi pi-file-edit"
-            style="font-size: 1rem; color: var(--font-color)"
-            title="Processed File"
-          ></i>
+            class="processed-badge"
+            title="Processed Dataset Ready"
+          >
+            <i class="pi pi-bolt"></i>
+          </span>
+        </div>
+        <div *ngIf="!folder.files || folder.files.length === 0" class="empty-folder-hint">
+          <i class="pi pi-inbox"></i> No files in folder
         </div>
       </div>
     </div>
@@ -325,43 +346,109 @@
           </div>
         </div>
 
-        <div class="table-view" style="margin-top: 2%;">
-          <table class="styled-table">
-            <thead>
-              <tr>
-                <th *ngFor="let column of active_headers">
-                  {{ column.name }}
-                  <span *ngIf="column.unit"> ({{ column.unit }})</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                *ngFor="
-                  let row of main_table;
-                  let i = index
-                "
-                (click)="onRowClick(row, i)"
-                [class.selected]="
-                  selectedRowIndex === i
-                "
-                [attr.id]="'row-' + i"
-              >
-                <td
+        <div class="table-area-wrapper">
+          <div class="table-view">
+            <table class="styled-table">
+              <thead>
+                <tr>
+                  <th *ngFor="let column of active_headers">
+                    {{ column.name }}
+                    <span *ngIf="column.unit"> ({{ column.unit }})</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
                   *ngFor="
-                    let column of active_headers
+                    let row of mainVisibleRows;
+                    let pageIdx = index;
+                    trackBy: trackByRowId
                   "
+                  (click)="onRowClick(row, getGlobalRowIndex(pageIdx))"
+                  [class.selected]="
+                    selectedRowIndex === getGlobalRowIndex(pageIdx)
+                  "
+                  [attr.id]="'row-' + getGlobalRowIndex(pageIdx)"
                 >
-                  {{
-                    formatMainCell(
-                      row,
-                      column.name
-                    )
-                  }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                  <td
+                    *ngFor="
+                      let column of active_headers
+                    "
+                  >
+                    {{
+                      formatMainCell(
+                        row,
+                        column
+                      )
+                    }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="main-table-pagination" *ngIf="main_table.length > 0">
+            <div class="pagination-info">
+              Showing {{ isAllRowsShown ? 1 : ((mainCurrentPage - 1) * (mainPageSize === 'all' ? main_table.length : mainPageSize)) + 1 }} to {{ isAllRowsShown ? main_table.length : Math.min(mainCurrentPage * (mainPageSize === 'all' ? main_table.length : mainPageSize), main_table.length) }} of {{ main_table.length }} rows
+            </div>
+            <div class="pagination-actions" *ngIf="!isAllRowsShown">
+              <button
+                class="pagination-btn"
+                [disabled]="mainCurrentPage === 1"
+                (click)="setMainPage(1)"
+                title="First Page"
+              >
+                &laquo;
+              </button>
+              <button
+                class="pagination-btn"
+                [disabled]="mainCurrentPage === 1"
+                (click)="previousMainPage()"
+                title="Previous Page"
+              >
+                &lsaquo;
+              </button>
+              <span class="pagination-current">
+                Page {{ mainCurrentPage }} of {{ mainTotalPages }}
+              </span>
+              <button
+                class="pagination-btn"
+                [disabled]="mainCurrentPage === mainTotalPages"
+                (click)="nextMainPage()"
+                title="Next Page"
+              >
+                &rsaquo;
+              </button>
+              <button
+                class="pagination-btn"
+                [disabled]="mainCurrentPage === mainTotalPages"
+                (click)="setMainPage(mainTotalPages)"
+                title="Last Page"
+              >
+                &raquo;
+              </button>
+            </div>
+            <div class="pagination-right-tools">
+              <button
+                *ngIf="selectedRowIndex !== null && selectedRowIndex >= 0"
+                class="pagination-jump-btn"
+                (click)="goToSelectedRowPage()"
+                title="Scroll to High Water Level"
+              >
+                Scroll to High Water
+              </button>
+              <div class="pagination-size-select">
+                <label>Rows:</label>
+                <select [ngModel]="mainPageSize" (ngModelChange)="setMainPageSize($event)">
+                  <option [value]="'all'">All</option>
+                  <option [value]="100">100</option>
+                  <option [value]="250">250</option>
+                  <option [value]="500">500</option>
+                  <option [value]="1000">1000</option>
+                </select>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -375,16 +462,28 @@
       >
         No Files Selected
       </p>
-      <div class="multiDeleteBox" *ngIf="historyData.length > 0">
-        <input
-          type="checkbox"
-          autocomplete="off"
-          data-1p-ignore="true"
-          data-lpignore="true"
-          (change)="isMultiDelete = !isMultiDelete"
-          title="Delete"
-        />
-        <p style="">Multi Delete</p>
+      <div class="upload-top-bar" *ngIf="historyData.length > 0">
+        <div class="multiDeleteBox">
+          <input
+            type="checkbox"
+            autocomplete="off"
+            data-1p-ignore="true"
+            data-lpignore="true"
+            (change)="isMultiDelete = !isMultiDelete"
+            title="Delete"
+          />
+          <p style="">Multi Delete</p>
+        </div>
+        <button
+          *ngIf="qualityIssues && qualityIssues.length > 0"
+          class="btn-trigger-quality"
+          (click)="isDataQualityVisible = true"
+          title="Inspect Data Quality Issues"
+          type="button"
+        >
+          <i class="pi pi-shield"></i>
+          <span>Quality Review ({{ qualityIssues.length }})</span>
+        </button>
       </div>
       <div class="bod" *ngIf="historyData.length > 0">
         <table class="styled-table">
@@ -419,7 +518,7 @@
               >
                 <ng-container
                   *ngIf="
-                    column.name === 'Date';
+                    column.name === 'Date' || (column && column['key'] === 'datetime') || (column && column['key'] === 'date');
                     else normalUploadValue
                   "
                 >
@@ -664,7 +763,18 @@
   </div>
 </div>
 
-<div *ngIf="isFilesLoading" class="loader-overlay">
-  <img src="../../assets/809.gif" /><img />
-  <p>Uploading, please wait...</p>
-</div>
+<app-loader
+  *ngIf="isFilesLoading"
+  [message]="loadingMessage"
+  [subMessage]="loadingSubMessage"
+></app-loader>
+
+<!-- Advanced Data Quality Report & Review Modal -->
+<app-data-quality-report
+  [visible]="isDataQualityVisible"
+  [issues]="qualityIssues"
+  [summary]="qualitySummary"
+  [originalFileWiseData]="rawPristineFileWiseData"
+  (onContinue)="onQualityReviewContinue($event)"
+  (onCancel)="onQualityReviewCancel()"
+></app-data-quality-report>

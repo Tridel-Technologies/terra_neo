@@ -8,6 +8,10 @@ import { ToastrService } from 'ngx-toastr';
 import { LandingComponent } from './landing/landing.component';
 import { BaseComponent } from '../base/base.component';
 import { UnitService, UnitSettings } from '../settings/unit.service';
+import { LoaderComponent } from '../widget/loader/loader.component';
+import { DataQualityReportComponent } from './data-quality/data-quality-report.component';
+import { DataQualityService } from './data-quality/data-quality.service';
+import { QualityIssue, QualitySummary } from './data-quality/data-quality.model';
 
 interface Folders {
   folder_id: number;
@@ -23,7 +27,14 @@ interface fileData {
 
 @Component({
   selector: 'app-importer',
-  imports: [CommonModule, HttpClientModule, FormsModule, LandingComponent],
+  imports: [
+    CommonModule,
+    HttpClientModule,
+    FormsModule,
+    LandingComponent,
+    LoaderComponent,
+    DataQualityReportComponent,
+  ],
   templateUrl: './importer.component.html',
   styleUrl: './importer.component.css',
   providers: [DatePipe, GlobalConfig],
@@ -41,14 +52,127 @@ export class ImporterComponent implements OnChanges {
   files_list: Folders[] = [];
   allowFolderUpload: boolean = false;
   uploaded_files: string[] = [];
+
+  // Data Quality System State
+  isDataQualityVisible: boolean = false;
+  qualityIssues: QualityIssue[] = [];
+  qualitySummary: QualitySummary | null = null;
+  rawPristineFileWiseData: { [fileName: string]: any[] } = {};
   expandedFolders: boolean[] = [];
   opened_file!: string;
   openedFolder!: number;
   selectedFiles: any[] = []; // Array to track selected files
   isMulti: boolean = false;
   main_table: any[] = [];
+  mainCurrentPage: number = 1;
+  mainPageSize: number | 'all' = 'all';
+  private fileDataCache = new Map<number, any>();
+
+  get isAllRowsShown(): boolean {
+    return (
+      this.mainPageSize === 'all' ||
+      (typeof this.mainPageSize === 'number' &&
+        this.mainPageSize >= (this.main_table?.length || 0))
+    );
+  }
+
+  get mainTotalPages(): number {
+    if (
+      !this.main_table ||
+      this.main_table.length === 0 ||
+      this.isAllRowsShown
+    ) {
+      return 1;
+    }
+    const size =
+      typeof this.mainPageSize === 'number' ? this.mainPageSize : 100;
+    return Math.max(1, Math.ceil(this.main_table.length / size));
+  }
+
+  get mainVisibleRows(): any[] {
+    if (!this.main_table || this.main_table.length === 0) return [];
+    if (this.isAllRowsShown) {
+      return this.main_table;
+    }
+    const size =
+      typeof this.mainPageSize === 'number' ? this.mainPageSize : 100;
+    const start = (this.mainCurrentPage - 1) * size;
+    return this.main_table.slice(start, start + size);
+  }
+
+  getGlobalRowIndex(pageIdx: number): number {
+    if (this.isAllRowsShown) {
+      return pageIdx;
+    }
+    const size =
+      typeof this.mainPageSize === 'number' ? this.mainPageSize : 100;
+    return (this.mainCurrentPage - 1) * size + pageIdx;
+  }
+
+  previousMainPage() {
+    if (this.mainCurrentPage > 1) {
+      this.mainCurrentPage--;
+    }
+  }
+
+  nextMainPage() {
+    if (this.mainCurrentPage < this.mainTotalPages) {
+      this.mainCurrentPage++;
+    }
+  }
+
+  setMainPage(page: number) {
+    if (page >= 1 && page <= this.mainTotalPages) {
+      this.mainCurrentPage = page;
+    }
+  }
+
+  setMainPageSize(size: any) {
+    if (size === 'all' || size === -1 || size === '-1') {
+      this.mainPageSize = 'all';
+      this.mainCurrentPage = 1;
+      setTimeout(() => this.scrollToHighWaterRow(), 150);
+      return;
+    }
+    const s = parseInt(size, 10);
+    if (!isNaN(s) && s > 0) {
+      this.mainPageSize = s;
+      if (this.selectedRowIndex !== null && this.selectedRowIndex >= 0) {
+        this.mainCurrentPage = Math.floor(this.selectedRowIndex / s) + 1;
+      } else {
+        this.mainCurrentPage = 1;
+      }
+      setTimeout(() => this.scrollToHighWaterRow(), 150);
+    }
+  }
+
+  scrollToHighWaterRow() {
+    if (this.selectedRowIndex !== null && this.selectedRowIndex >= 0) {
+      if (!this.isAllRowsShown) {
+        const size =
+          typeof this.mainPageSize === 'number' ? this.mainPageSize : 100;
+        this.mainCurrentPage = Math.floor(this.selectedRowIndex / size) + 1;
+      }
+      setTimeout(() => {
+        const rowEl = document.getElementById(`row-${this.selectedRowIndex}`);
+        if (rowEl) {
+          rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 150);
+    }
+  }
+
+  goToSelectedRowPage() {
+    this.scrollToHighWaterRow();
+  }
+
+  trackByRowId(index: number, item: any): any {
+    return item?.id ?? item?.date ?? index;
+  }
   fileWiseUploadData: { [fileName: string]: any[] } = {};
   isFilesLoading: boolean = false;
+  loadingMessage: string = 'Loading Oceanographic Data...';
+  loadingSubMessage: string = 'Processing acoustic ensembles & profile bins...';
   latitude: number | string | null = null;
   lon: number | string | null = null;
   high_water_level!: string;
@@ -177,6 +301,208 @@ export class ImporterComponent implements OnChanges {
     { name: 'Direction Bin20', unit: '' },
   ];
 
+  isAnalogOrBin(colName: string): boolean {
+    if (!colName) return false;
+    const col = String(colName).toLowerCase().trim();
+    return (
+      col.includes('analog') ||
+      col.includes('analogue') ||
+      col === 'bin' ||
+      /^bin(_|\d|$)/i.test(col)
+    );
+  }
+
+  cleanPlaceholderMinusNine(val: any, colName: string): any {
+    if (
+      this.isAnalogOrBin(colName) &&
+      (val === -9 || val === '-9' || (typeof val === 'string' && val.trim() === '-9'))
+    ) {
+      return null;
+    }
+    return val;
+  }
+
+  detectCoordinateColumns(headers: string[]): {
+    latCol: string | null;
+    lonCol: string | null;
+    latIndex: number;
+    lonIndex: number;
+  } {
+    let latCol: string | null = null;
+    let lonCol: string | null = null;
+    let latIndex = -1;
+    let lonIndex = -1;
+
+    const latPatterns = [/^(lat|latitude|lat_deg|lat_dd|latdms)$/i, /^latitude/i, /^lat$/i];
+    const lonPatterns = [/^(lon|long|longitude|lng|lon_deg|lon_dd|londms)$/i, /^longitude/i, /^lon$/i, /^long$/i];
+
+    headers.forEach((h, idx) => {
+      const clean = String(h || '').trim();
+      const norm = clean.toLowerCase().replace(/[\s\-_()]+/g, '');
+      if (
+        latIndex === -1 &&
+        (/^(lat|latitude|latdeg|latdd|latdms)$/i.test(norm) ||
+          /^lat(\b|_|\(|$)/i.test(clean) ||
+          latPatterns.some((p) => p.test(clean)))
+      ) {
+        latCol = clean;
+        latIndex = idx;
+      } else if (
+        lonIndex === -1 &&
+        (/^(lon|long|longitude|lng|londeg|londd|londms)$/i.test(norm) ||
+          /^(lon|long)(\b|_|\(|$)/i.test(clean) ||
+          lonPatterns.some((p) => p.test(clean)))
+      ) {
+        lonCol = clean;
+        lonIndex = idx;
+      }
+    });
+
+    return { latCol, lonCol, latIndex, lonIndex };
+  }
+
+  formatHeaderLabel(key: string): string {
+    if (key === 'lat' || key === 'lon') return key;
+    return key
+      .replace(/[_s]+/g, ' ')
+      .trim()
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+
+  buildDynamicUploadHeaders(
+    rows: any[],
+  ): { name: string; key?: string; unit: string }[] {
+    if (!rows || !rows.length) {
+      return this.main_table_headers_spc;
+    }
+
+    const allKeys = new Set<string>();
+    rows.forEach((row) => {
+      if (row && typeof row === 'object') {
+        Object.keys(row).forEach((k) => {
+          if (
+            k !== 'fileName' &&
+            k !== 'file_id' &&
+            k !== 'id' &&
+            k !== 'type' &&
+            k !== 'time' &&
+            k !== 'Time' &&
+            k !== 'high_water_level' &&
+            !k.startsWith('_') &&
+            !k.endsWith('_unit') &&
+            !k.endsWith('_unit_to')
+          ) {
+            const v = row[k];
+            if (v !== null && v !== undefined && String(v).trim() !== '') {
+              allKeys.add(k);
+            }
+          }
+        });
+      }
+    });
+
+    const standardOrder = [
+      { key: 'station_id', name: 'Station' },
+      { key: 'datetime', name: 'Date' },
+      { key: 'date', name: 'Date' },
+      { key: 'speed', name: 'Speed' },
+      { key: 'direction', name: 'Direction' },
+      { key: 'depth', name: 'Depth' },
+      { key: 'pressure', name: 'Water Level' },
+      { key: 'battery', name: 'Battery' },
+      { key: 'pitch', name: 'Pitch' },
+      { key: 'roll', name: 'Roll' },
+      { key: 'heading', name: 'Heading' },
+      { key: 'temperature', name: 'Temperature' },
+      { key: 'lat', name: 'lat' },
+      { key: 'lon', name: 'lon' },
+    ];
+
+    const headers: { name: string; key: string; unit: string }[] = [];
+    const addedKeys = new Set<string>();
+
+    standardOrder.forEach((item) => {
+      if (item.name === 'Date') {
+        if (!addedKeys.has('Date')) {
+          if (allKeys.has('datetime')) {
+            headers.push({ name: 'Date', key: 'datetime', unit: '' });
+            addedKeys.add('Date');
+            addedKeys.add('datetime');
+            addedKeys.add('date');
+          } else if (allKeys.has('date')) {
+            headers.push({ name: 'Date', key: 'date', unit: '' });
+            addedKeys.add('Date');
+            addedKeys.add('date');
+          }
+        }
+        return;
+      }
+      if (allKeys.has(item.key) && !addedKeys.has(item.key)) {
+        headers.push({ name: item.name, key: item.key, unit: '' });
+        addedKeys.add(item.key);
+      }
+    });
+
+    const binKeys = Array.from(allKeys).filter((k) =>
+      /^bin_(\d+)_(speed|direction)$/i.test(k),
+    );
+    binKeys.sort((a, b) => {
+      const matchA = a.match(/^bin_(\d+)_(speed|direction)$/i);
+      const matchB = b.match(/^bin_(\d+)_(speed|direction)$/i);
+      if (matchA && matchB) {
+        const numA = parseInt(matchA[1], 10);
+        const numB = parseInt(matchB[1], 10);
+        if (numA !== numB) return numA - numB;
+        return matchA[2].toLowerCase() === 'speed' ? -1 : 1;
+      }
+      return a.localeCompare(b);
+    });
+
+    binKeys.forEach((k) => {
+      if (!addedKeys.has(k)) {
+        const match = k.match(/^bin_(\d+)_(speed|direction)$/i);
+        const binNum = match ? match[1] : '';
+        const binType =
+          match && match[2].toLowerCase() === 'speed' ? 'Speed' : 'Direction';
+        headers.push({
+          name: `${binType} Bin${binNum}`,
+          key: k,
+          unit: '',
+        });
+        addedKeys.add(k);
+      }
+    });
+
+    const analogKeys = Array.from(allKeys).filter(
+      (k) =>
+        !addedKeys.has(k) &&
+        (k.toLowerCase().includes('analog') ||
+          k.toLowerCase().includes('analogue')),
+    );
+    analogKeys.sort();
+    analogKeys.forEach((k) => {
+      headers.push({
+        name: this.formatHeaderLabel(k),
+        key: k,
+        unit: '',
+      });
+      addedKeys.add(k);
+    });
+
+    const remainingKeys = Array.from(allKeys).filter((k) => !addedKeys.has(k));
+    remainingKeys.sort();
+    remainingKeys.forEach((k) => {
+      headers.push({
+        name: this.formatHeaderLabel(k),
+        key: k,
+        unit: '',
+      });
+      addedKeys.add(k);
+    });
+
+    return headers;
+  }
+
   buildAwacHeaders(binCount: number) {
     const headers: any[] = [
       { name: 'Date', unit: '' },
@@ -207,10 +533,10 @@ export class ImporterComponent implements OnChanges {
       this.timezone = changes['timezone'].currentValue;
     }
   }
-  active_headers = this.main_table_headers_spc;
+  active_headers: { name: string; unit: string; key?: string }[] = this.main_table_headers_spc;
 
   // Upload table headers (used in import popup)
-  upload_active_headers = this.main_table_headers_spc;
+  upload_active_headers: { name: string; unit: string; key?: string }[] = this.main_table_headers_spc;
 
   getTooltip(paramKey: string, unit: string): string {
     const isNmea =
@@ -399,12 +725,23 @@ export class ImporterComponent implements OnChanges {
   }
   showoption: boolean = false;
   update(data: any) {
+    this.isFilesLoading = true;
+    this.loadingMessage = 'Updating File Parameters...';
+    this.loadingSubMessage = 'Saving coordinates and high water time calculations...';
     this.http
       .post(`${this.baseUrl}update_values`, data)
-      .subscribe((response: any) => {
-        this.toast.success('Update successful', 'Success');
-        this.showoption = true;
-        this.showoption = true;
+      .subscribe({
+        next: (response: any) => {
+          this.fileDataCache.clear();
+          this.isFilesLoading = false;
+          this.toast.success('Update successful', 'Success');
+          this.showoption = true;
+        },
+        error: (err: any) => {
+          console.error('Error updating values:', err);
+          this.isFilesLoading = false;
+          this.toast.error('Update failed', 'Error');
+        },
       });
   }
   FileID!: number;
@@ -428,6 +765,7 @@ export class ImporterComponent implements OnChanges {
     private datePipe: DatePipe,
     private globe: BaseComponent,
     private unitService: UnitService,
+    private qualityService: DataQualityService,
   ) {
     this.baseUrl = new GlobalConfig().baseUrl;
     this.convertValues = new GlobalConfig().convertValue;
@@ -446,6 +784,9 @@ export class ImporterComponent implements OnChanges {
   ];
 
   open_file(file_name: string, file_id: number) {
+    this.isFilesLoading = true;
+    this.loadingMessage = 'Loading File Data...';
+    this.loadingSubMessage = 'Retrieving records and telemetry parameters...';
     this.opened_file = file_name;
     const data = {
       folder_id: file_id,
@@ -457,265 +798,350 @@ export class ImporterComponent implements OnChanges {
       ext === 'nmea'
         ? this.main_table_headers_awac
         : this.main_table_headers_spc;
-    this.http
-      .get(`${this.baseUrl}fetch_data_by_file/${file_id}`)
-      .subscribe((response: any) => {
-        // Prefer explicit type from API when present
-        try {
-          const first =
-            Array.isArray(response) && response.length ? response[0] : {};
-          if (first && typeof first.type === 'string') {
-            const t = String(first.type).toLowerCase();
-            if (t === 'awac') {
-              this.active_headers = this.main_table_headers_awac;
-            } else if (t === 'spc') {
-              this.active_headers = this.main_table_headers_spc;
+    const processOpenedData = (response: any) => {
+      if (!Array.isArray(response) || response.length === 0) {
+        this.isFilesLoading = false;
+        return;
+      }
+      this.active_headers = this.buildDynamicUploadHeaders(response);
+
+      // Pre-format dates for smooth change detection with timezone support
+      for (let idx = 0; idx < response.length; idx++) {
+        const r = response[idx];
+        const rawDt = r.date || r.datetime;
+        if (rawDt && !r._formattedDate) {
+          const d = this.parseAnyDate(rawDt);
+          r._formattedDate = d
+            ? this.datePipe.transform(d, this.dateFormat, this.timezone) ?? rawDt
+            : rawDt;
+        }
+      }
+
+      if (this.isMulti) {
+        let data = this.main_table;
+        this.main_table = [];
+        setTimeout(() => {
+          this.main_table = data;
+          let maxPressureRow = this.main_table.reduce((max, item) => {
+            return parseFloat(item.pressure) > parseFloat(max.pressure)
+              ? item
+              : max;
+          });
+
+          // Set units to header
+          this.active_headers.forEach((header) => {
+            switch (header.name.toLowerCase()) {
+              case 'speed':
+                header.unit = this.main_table[0].current_speed_unit || '';
+                break;
+              case 'direction':
+                header.unit = this.main_table[0].current_direction_unit || '';
+                break;
+              case 'depth':
+                header.unit = this.main_table[0].depth_unit || '';
+                break;
+              case 'battery':
+                header.unit = this.main_table[0].battery_unit || '';
+                break;
+              case 'water level':
+                header.unit = this.main_table[0].water_level_unit || '';
+                break;
+              default:
+                break;
             }
-          }
-        } catch {}
-        // Auto-detect AWAC style based on response keys as a fallback to extension-based detection
-        try {
-          const first =
-            Array.isArray(response) && response.length ? response[0] : {};
-          const hasAwacKeys =
-            first &&
-            ('datetime' in first ||
-              'bin_1_speed' in first ||
-              'bin_1_direction' in first ||
-              'speed_bin1' in first ||
-              'direction_bin1' in first);
-          if (hasAwacKeys) {
-            this.active_headers = this.main_table_headers_awac;
-          }
-        } catch {}
-        if (this.isMulti) {
-          let data = this.main_table;
-          this.main_table = [];
-          setTimeout(() => {
-            this.main_table = data;
-            let maxPressureRow = this.main_table.reduce((max, item) => {
-              return parseFloat(item.pressure) > parseFloat(max.pressure)
-                ? item
-                : max;
-            });
+          });
 
-            // Set units to header
-            this.active_headers.forEach((header) => {
-              switch (header.name.toLowerCase()) {
-                case 'speed':
-                  header.unit = this.main_table[0].current_speed_unit || '';
-                  break;
-                case 'direction':
-                  header.unit = this.main_table[0].current_direction_unit || '';
-                  break;
-                case 'depth':
-                  header.unit = this.main_table[0].depth_unit || '';
-                  break;
-                case 'battery':
-                  header.unit = this.main_table[0].battery_unit || '';
-                  break;
-                case 'water level':
-                  header.unit = this.main_table[0].water_level_unit || '';
-                  break;
-                default:
-                  break;
-              }
-            });
+          const { coord_unit, coord_unit_to, lat, lon } = this.main_table[0];
+          // Set default latlongType
+          this.latlongType = coord_unit_to?.length ? coord_unit_to : 'dd';
 
-            const { coord_unit, coord_unit_to, lat, lon } = this.main_table[0];
-            // Set default latlongType
-            this.latlongType = coord_unit_to?.length ? coord_unit_to : 'dd';
+          // Handle coordinate conversion if units differ
+          if (coord_unit != null && coord_unit_to != null) {
+            if (coord_unit !== coord_unit_to) {
+              const convert = (value: any) =>
+                this.ddtoDms(parseFloat(value), coord_unit, coord_unit_to);
 
-            // Handle coordinate conversion if units differ
-            if (coord_unit != null && coord_unit_to != null) {
-              if (coord_unit !== coord_unit_to) {
-                const convert = (value: any) =>
-                  this.ddtoDms(parseFloat(value), coord_unit, coord_unit_to);
+              if (coord_unit_to === 'dd') {
+                const latDms = lat.split(',').map(Number);
+                const lonDms = lon.split(',').map(Number);
 
-                if (coord_unit_to === 'dd') {
-                  const latDms = lat.split(',').map(Number);
-                  const lonDms = lon.split(',').map(Number);
-
-                  const latDms1 = `${latDms[0]}°${latDms[1]}'${latDms[2]}''`;
-                  const lonDms1 = `${lonDms[0]}°${lonDms[1]}'${lonDms[2]}''`;
-                  this.latitude = this.ddtoDms(
-                    latDms1,
-                    coord_unit,
-                    coord_unit_to,
-                  );
-                  this.lon = this.ddtoDms(lonDms1, coord_unit, coord_unit_to);
-                } else {
-                  const latDms = convert(lat);
-                  const lonDms = convert(lon);
-
-                  Object.assign(this, {
-                    latDeg: latDms.deg,
-                    latMin: latDms.min,
-                    latSec: latDms.sec,
-                    lonDeg: lonDms.deg,
-                    lonMin: lonDms.min,
-                    lonSec: lonDms.sec,
-                  });
-                }
+                const latDms1 = `${latDms[0]}°${latDms[1]}'${latDms[2]}''`;
+                const lonDms1 = `${lonDms[0]}°${lonDms[1]}'${lonDms[2]}''`;
+                this.latitude = this.ddtoDms(
+                  latDms1,
+                  coord_unit,
+                  coord_unit_to,
+                );
+                this.lon = this.ddtoDms(lonDms1, coord_unit, coord_unit_to);
               } else {
-                if (coord_unit_to === 'dd') {
-                  this.latitude = lat;
-                  this.lon = lon;
-                } else {
-                  const latDms = lat.split(',').map(Number);
-                  const lonDms = lon.split(',').map(Number);
+                const latDms = convert(lat);
+                const lonDms = convert(lon);
 
-                  Object.assign(this, {
-                    latDeg: latDms[0],
-                    latMin: latDms[1],
-                    latSec: latDms[2],
-                    lonDeg: lonDms[0],
-                    lonMin: lonDms[1],
-                    lonSec: lonDms[2],
-                  });
-                }
-              }
-            }
-          }, 100);
-        } else {
-          this.main_table = [];
-          setTimeout(() => {
-            this.main_table = response;
-            let maxPressureIndex = 0;
-            let maxPressureValue = parseFloat(this.main_table[0].pressure);
-
-            for (let i = 1; i < this.main_table.length; i++) {
-              let currentPressure = parseFloat(this.main_table[i].pressure);
-              if (currentPressure > maxPressureValue) {
-                maxPressureValue = currentPressure;
-                maxPressureIndex = i;
-              }
-            }
-
-            let maxPressureRow = this.main_table[maxPressureIndex];
-            this.selectedRowIndex = maxPressureIndex;
-
-            // Scroll to that row
-            setTimeout(() => {
-              const rowElement = document.getElementById(
-                `row-${this.selectedRowIndex}`,
-              );
-              if (rowElement) {
-                rowElement.scrollIntoView({
-                  behavior: 'smooth',
-                  block: 'center',
+                Object.assign(this, {
+                  latDeg: latDms.deg,
+                  latMin: latDms.min,
+                  latSec: latDms.sec,
+                  lonDeg: lonDms.deg,
+                  lonMin: lonDms.min,
+                  lonSec: lonDms.sec,
                 });
               }
-            }, 100);
-            const high = this.main_table.filter(
-              (item) => item.high_water_level === 1,
-            );
-            this.high_water_level = high[0]?.date || high[0]?.datetime || '';
-            if (this.high_water_level) {
-              this.selectedRowIndex = this.main_table.findIndex(
-                (item) => item.date === this.high_water_level,
-              );
-            }
-
-            // Set units to header
-            this.active_headers.forEach((header) => {
-              switch (header.name.toLowerCase()) {
-                case 'speed':
-                  header.unit = this.main_table[0].current_speed_unit || '';
-                  break;
-                case 'direction':
-                  header.unit = this.main_table[0].current_direction_unit || '';
-                  break;
-                case 'depth':
-                  header.unit = this.main_table[0].depth_unit || '';
-                  break;
-                case 'battery':
-                  header.unit = this.main_table[0].battery_unit || '';
-                  break;
-                case 'water level':
-                  header.unit = this.main_table[0].water_level_unit || '';
-                  break;
-                default:
-                  break;
-              }
-            });
-
-            const { coord_unit, coord_unit_to, lat, lon } = this.main_table[0];
-            // Set default latlongType
-            this.latlongType = coord_unit_to?.length ? coord_unit_to : 'dd';
-
-            // Handle coordinate conversion if units differ
-            if (coord_unit != null && coord_unit_to != null) {
-              if (coord_unit !== coord_unit_to) {
-                const convert = (value: any) =>
-                  this.ddtoDms(parseFloat(value), coord_unit, coord_unit_to);
-
-                if (coord_unit_to === 'dd') {
-                  const latDms = lat.split(',').map(Number);
-                  const lonDms = lon.split(',').map(Number);
-
-                  const latDms1 = `${latDms[0]}°${latDms[1]}'${latDms[2]}''`;
-                  const lonDms1 = `${lonDms[0]}°${lonDms[1]}'${lonDms[2]}''`;
-
-                  this.latitude = this.ddtoDms(
-                    latDms1,
-                    coord_unit,
-                    coord_unit_to,
-                  );
-                  this.lon = this.ddtoDms(lonDms1, coord_unit, coord_unit_to);
-                } else {
-                  const latDms = convert(lat);
-                  const lonDms = convert(lon);
-
-                  Object.assign(this, {
-                    latDeg: latDms.deg,
-                    latMin: latDms.min,
-                    latSec: latDms.sec,
-                    lonDeg: lonDms.deg,
-                    lonMin: lonDms.min,
-                    lonSec: lonDms.sec,
-                  });
-                }
+            } else {
+              if (coord_unit_to === 'dd') {
+                this.latitude = lat;
+                this.lon = lon;
               } else {
-                if (coord_unit_to === 'dd') {
-                  this.latitude = lat;
-                  this.lon = lon;
-                } else {
-                  const latDms = lat.split(',').map(Number);
-                  const lonDms = lon.split(',').map(Number);
+                const latDms = lat.split(',').map(Number);
+                const lonDms = lon.split(',').map(Number);
 
-                  Object.assign(this, {
-                    latDeg: latDms[0],
-                    latMin: latDms[1],
-                    latSec: latDms[2],
-                    lonDeg: lonDms[0],
-                    lonMin: lonDms[1],
-                    lonSec: lonDms[2],
-                  });
-                }
+                Object.assign(this, {
+                  latDeg: latDms[0],
+                  latMin: latDms[1],
+                  latSec: latDms[2],
+                  lonDeg: lonDms[0],
+                  lonMin: lonDms[1],
+                  lonSec: lonDms[2],
+                });
               }
             }
-          }, 100);
-        }
+          }
+          this.isFilesLoading = false;
+        }, 50);
+      } else {
+        this.main_table = [];
+        setTimeout(() => {
+          this.main_table = response;
+          // By default, show all rows if dataset <= 2500 rows (like Book1.xlsx) so it scrolls seamlessly to high water time
+          if (this.main_table.length <= 2500) {
+            this.mainPageSize = 'all';
+            this.mainCurrentPage = 1;
+          } else {
+            this.mainPageSize = 1000;
+          }
+
+          let maxPressureIndex = 0;
+          let maxPressureValue = parseFloat(this.main_table[0].pressure);
+
+          for (let i = 1; i < this.main_table.length; i++) {
+            let currentPressure = parseFloat(this.main_table[i].pressure);
+            if (currentPressure > maxPressureValue) {
+              maxPressureValue = currentPressure;
+              maxPressureIndex = i;
+            }
+          }
+
+          let maxPressureRow = this.main_table[maxPressureIndex];
+          this.selectedRowIndex = maxPressureIndex;
+
+          const high = this.main_table.filter(
+            (item) => item.high_water_level === 1,
+          );
+          this.high_water_level = high[0]?.date || high[0]?.datetime || '';
+          if (this.high_water_level) {
+            const highIdx = this.main_table.findIndex(
+              (item) => item.date === this.high_water_level,
+            );
+            if (highIdx !== -1) {
+              this.selectedRowIndex = highIdx;
+            }
+          } else {
+            this.high_water_level =
+              maxPressureRow?.date || maxPressureRow?.datetime || '';
+          }
+
+          if (!this.isAllRowsShown) {
+            const size =
+              typeof this.mainPageSize === 'number'
+                ? this.mainPageSize
+                : 1000;
+            this.mainCurrentPage =
+              Math.floor(this.selectedRowIndex / size) + 1;
+          } else {
+            this.mainCurrentPage = 1;
+          }
+
+          // Auto-scroll so high water row is centered in viewport, exactly like the old process
+          setTimeout(() => {
+            const rowElement = document.getElementById(
+              `row-${this.selectedRowIndex}`,
+            );
+            if (rowElement) {
+              rowElement.scrollIntoView({
+                behavior: 'smooth',
+                block: 'center',
+              });
+            }
+          }, 150);
+
+          // Set units to header
+          this.active_headers.forEach((header) => {
+            switch (header.name.toLowerCase()) {
+              case 'speed':
+                header.unit = this.main_table[0].current_speed_unit || '';
+                break;
+              case 'direction':
+                header.unit = this.main_table[0].current_direction_unit || '';
+                break;
+              case 'depth':
+                header.unit = this.main_table[0].depth_unit || '';
+                break;
+              case 'battery':
+                header.unit = this.main_table[0].battery_unit || '';
+                break;
+              case 'water level':
+                header.unit = this.main_table[0].water_level_unit || '';
+                break;
+              default:
+                break;
+            }
+          });
+
+          const { coord_unit, coord_unit_to, lat, lon } = this.main_table[0];
+          // Set default latlongType
+          this.latlongType = coord_unit_to?.length ? coord_unit_to : 'dd';
+
+          // Handle coordinate conversion if units differ
+          if (coord_unit != null && coord_unit_to != null) {
+            if (coord_unit !== coord_unit_to) {
+              const convert = (value: any) =>
+                this.ddtoDms(parseFloat(value), coord_unit, coord_unit_to);
+
+              if (coord_unit_to === 'dd') {
+                const latDms = lat.split(',').map(Number);
+                const lonDms = lon.split(',').map(Number);
+
+                const latDms1 = `${latDms[0]}°${latDms[1]}'${latDms[2]}''`;
+                const lonDms1 = `${lonDms[0]}°${lonDms[1]}'${lonDms[2]}''`;
+
+                this.latitude = this.ddtoDms(
+                  latDms1,
+                  coord_unit,
+                  coord_unit_to,
+                );
+                this.lon = this.ddtoDms(lonDms1, coord_unit, coord_unit_to);
+              } else {
+                const latDms = convert(lat);
+                const lonDms = convert(lon);
+
+                Object.assign(this, {
+                  latDeg: latDms.deg,
+                  latMin: latDms.min,
+                  latSec: latDms.sec,
+                  lonDeg: lonDms.deg,
+                  lonMin: lonDms.min,
+                  lonSec: lonDms.sec,
+                });
+              }
+            } else {
+              if (coord_unit_to === 'dd') {
+                this.latitude = lat;
+                this.lon = lon;
+              } else {
+                const latDms = lat.split(',').map(Number);
+                const lonDms = lon.split(',').map(Number);
+
+                Object.assign(this, {
+                  latDeg: latDms[0],
+                  latMin: latDms[1],
+                  latSec: latDms[2],
+                  lonDeg: lonDms[0],
+                  lonMin: lonDms[1],
+                  lonSec: lonDms[2],
+                });
+              }
+            }
+          }
+          this.isFilesLoading = false;
+        }, 50);
+      }
+    };
+
+    if (this.fileDataCache.has(file_id)) {
+      processOpenedData(this.fileDataCache.get(file_id));
+      return;
+    }
+
+    this.http
+      .get(`${this.baseUrl}fetch_data_by_file/${file_id}`)
+      .subscribe({
+        next: (response: any) => {
+          if (Array.isArray(response) && response.length > 0) {
+            this.fileDataCache.set(file_id, response);
+          }
+          processOpenedData(response);
+        },
+        error: (err: any) => {
+          console.error('Error fetching file data:', err);
+          this.toast.error('Failed to load file data', 'Error');
+          this.isFilesLoading = false;
+        },
       });
   }
 
   // Map a row value to a column header name for the main table (supports SPC and AWAC)
-  formatMainCell(row: any, headerName: string): any {
-    if (!row || !headerName) return '';
+  formatMainCell(row: any, header: any): any {
+    if (!row || !header) return '';
+    const headerName = typeof header === 'string' ? header : (header.name || header.key || '');
+    const key = typeof header === 'object' ? header.key : undefined;
+
+    // Direct check by key
+    if (key && key in row && row[key] !== null && row[key] !== undefined) {
+      if (key === 'date' || key === 'datetime') {
+        if (row._formattedDate) return row._formattedDate;
+        const d = this.parseAnyDate(row[key]);
+        const formatted = d ? (this.datePipe.transform(d, this.dateFormat, this.timezone) ?? '') : row[key];
+        row._formattedDate = formatted;
+        return formatted;
+      }
+      return row[key];
+    }
+
+    // Direct check by headerName
+    if (headerName in row && row[headerName] !== null && row[headerName] !== undefined) {
+      if (headerName === 'date' || headerName === 'datetime') {
+        if (row._formattedDate) return row._formattedDate;
+        const d = this.parseAnyDate(row[headerName]);
+        const formatted = d ? (this.datePipe.transform(d, this.dateFormat, this.timezone) ?? '') : row[headerName];
+        row._formattedDate = formatted;
+        return formatted;
+      }
+      return row[headerName];
+    }
 
     const name = headerName.toLowerCase();
+    // Case-insensitive match on keys of row
+    for (const k of Object.keys(row)) {
+      if (k.toLowerCase() === name) {
+        const val = row[k];
+        if (val === null || val === undefined) return '';
+        if (name === 'date' || name === 'datetime') {
+          if (row._formattedDate) return row._formattedDate;
+          const d = this.parseAnyDate(val);
+          const formatted = d ? (this.datePipe.transform(d, this.dateFormat, this.timezone) ?? '') : val;
+          row._formattedDate = formatted;
+          return formatted;
+        }
+        return val;
+      }
+    }
+
     switch (name) {
       case 'station':
         return row.station_id ?? '';
+      case 'lat':
+        return row.lat ?? '';
+      case 'lon':
+        return row.lon ?? '';
       case 'date': {
+        if (row._formattedDate) return row._formattedDate;
         const dt = row.date || row.datetime;
         if (!dt) return '';
         const d = this.parseAnyDate(dt);
         if (!d) return '';
-        return this.datePipe.transform(d, this.dateFormat) ?? '';
+        const formatted = this.datePipe.transform(d, this.dateFormat, this.timezone) ?? '';
+        row._formattedDate = formatted;
+        return formatted;
       }
-
       case 'pitch':
         return row.pitch ?? '';
       case 'roll':
@@ -731,21 +1157,22 @@ export class ImporterComponent implements OnChanges {
       case 'battery':
         return row.battery ?? '';
       case 'pressure':
+      case 'water level':
         return row.pressure ?? '';
+      case 'temperature':
+        return row.temperature ?? '';
       default: {
-        // AWAC dynamic bins: support both key styles
-        // Header forms: "Speed BinX" or "Direction BinX"
         const m = headerName.match(/(Speed|Direction)\s+Bin(\d+)/i);
         if (m) {
-          const kind = m[1].toLowerCase(); // speed or direction
+          const kind = m[1].toLowerCase();
           const idx = m[2];
-          // Possible backend key styles
           const candidates =
             kind === 'speed'
               ? [`bin_${idx}_speed`, `speed_bin${idx}`]
               : [`bin_${idx}_direction`, `direction_bin${idx}`];
           for (const k of candidates) {
-            if (k in row) return row[k];
+            if (k in row && row[k] !== null && row[k] !== undefined)
+              return row[k];
           }
           return '';
         }
@@ -758,7 +1185,9 @@ export class ImporterComponent implements OnChanges {
     if (value === null || value === undefined) return null;
 
     if (value instanceof Date) {
-      return isNaN(value.getTime()) ? null : value;
+      if (isNaN(value.getTime())) return null;
+      const y = value.getUTCFullYear();
+      return y >= 1970 && y <= 2100 ? value : null;
     }
 
     if (typeof value === 'number') {
@@ -767,19 +1196,64 @@ export class ImporterComponent implements OnChanges {
         const y = parseInt(str.substring(0, 4), 10);
         const m = parseInt(str.substring(4, 6), 10) - 1;
         const d = parseInt(str.substring(6, 8), 10);
+        if (y >= 1970 && y <= 2100 && m >= 0 && m <= 11 && d >= 1 && d <= 31) {
+          const dt = new Date(Date.UTC(y, m, d));
+          return isNaN(dt.getTime()) ? null : dt;
+        }
+      }
+      if (value > 1e11) {
+        const dt = new Date(value);
+        if (!isNaN(dt.getTime())) {
+          const y = dt.getUTCFullYear();
+          return y >= 1970 && y <= 2100 ? dt : null;
+        }
+      }
+      return null;
+    }
+
+    const str = String(value).replace(/^['"]+|['"]+$/g, '').trim();
+    if (!str) return null;
+
+    // Never parse pure integers (e.g. 10001, serial numbers, IDs) as dates
+    if (/^\d{1,7}$/.test(str)) {
+      return null;
+    }
+
+    // 8-digit pure integer YYYYMMDD
+    if (/^\d{8}$/.test(str)) {
+      const y = parseInt(str.substring(0, 4), 10);
+      const m = parseInt(str.substring(4, 6), 10) - 1;
+      const d = parseInt(str.substring(6, 8), 10);
+      if (y >= 1970 && y <= 2100 && m >= 0 && m <= 11 && d >= 1 && d <= 31) {
         const dt = new Date(Date.UTC(y, m, d));
         return isNaN(dt.getTime()) ? null : dt;
       }
-      const dt = new Date(value > 1e11 ? value : value * 1000);
-      return isNaN(dt.getTime()) ? null : dt;
+      return null;
     }
 
-    const str = String(value).trim();
-    if (!str) return null;
+    // dd MMM yyyy (e.g. 03 Jan 2024 18:30:00 or 31 Mar 2024 10:26:00)
+    const ddMmmPattern =
+      /^(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/;
+    const mMatch = str.match(ddMmmPattern);
+    if (mMatch) {
+      const day = parseInt(mMatch[1], 10);
+      const monthNames: { [key: string]: number } = {
+        jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+        jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+      };
+      const monthStr = mMatch[2].substring(0, 3).toLowerCase();
+      const month = monthNames[monthStr];
+      const year = parseInt(mMatch[3], 10);
+      const hours = mMatch[4] ? parseInt(mMatch[4], 10) : 0;
+      const minutes = mMatch[5] ? parseInt(mMatch[5], 10) : 0;
+      const seconds = mMatch[6] ? parseInt(mMatch[6], 10) : 0;
 
-    let d = new Date(str);
-    if (!isNaN(d.getTime())) {
-      return d;
+      if (month !== undefined && year >= 1970 && year <= 2100) {
+        const parsed = new Date(
+          Date.UTC(year, month, day, hours, minutes, seconds),
+        );
+        if (!isNaN(parsed.getTime())) return parsed;
+      }
     }
 
     const ddMMyyyyPattern =
@@ -793,11 +1267,13 @@ export class ImporterComponent implements OnChanges {
       const minutes = match[5] ? parseInt(match[5], 10) : 0;
       const seconds = match[6] ? parseInt(match[6], 10) : 0;
 
-      const parsed = new Date(
-        Date.UTC(year, month, day, hours, minutes, seconds),
-      );
-      if (!isNaN(parsed.getTime())) {
-        return parsed;
+      if (year >= 1970 && year <= 2100 && month >= 0 && month <= 11 && day >= 1 && day <= 31) {
+        const parsed = new Date(
+          Date.UTC(year, month, day, hours, minutes, seconds),
+        );
+        if (!isNaN(parsed.getTime())) {
+          return parsed;
+        }
       }
     }
 
@@ -812,11 +1288,21 @@ export class ImporterComponent implements OnChanges {
       const minutes = matchYyyy[5] ? parseInt(matchYyyy[5], 10) : 0;
       const seconds = matchYyyy[6] ? parseInt(matchYyyy[6], 10) : 0;
 
-      const parsed = new Date(
-        Date.UTC(year, month, day, hours, minutes, seconds),
-      );
-      if (!isNaN(parsed.getTime())) {
-        return parsed;
+      if (year >= 1970 && year <= 2100 && month >= 0 && month <= 11 && day >= 1 && day <= 31) {
+        const parsed = new Date(
+          Date.UTC(year, month, day, hours, minutes, seconds),
+        );
+        if (!isNaN(parsed.getTime())) {
+          return parsed;
+        }
+      }
+    }
+
+    const d = new Date(str);
+    if (!isNaN(d.getTime())) {
+      const y = d.getUTCFullYear();
+      if (y >= 1970 && y <= 2100) {
+        return d;
       }
     }
 
@@ -917,12 +1403,20 @@ export class ImporterComponent implements OnChanges {
     }
 
     this.isFilesLoading = true;
+    this.loadingMessage = 'Loading Survey Files...';
+    this.loadingSubMessage = 'Retrieving files from storage...';
     window.addEventListener('storage', (e) => {});
     this.files_list = [];
-    this.http.get(`${this.baseUrl}files`).subscribe((response: any) => {
-      this.files_list = response['data'];
-      this.isFilesLoading = false;
-      this.expandedFolders = [false, false, false, false, false, false, false];
+    this.http.get(`${this.baseUrl}files`).subscribe({
+      next: (response: any) => {
+        this.files_list = response['data'] || [];
+        this.isFilesLoading = false;
+        this.expandedFolders = [false, false, false, false, false, false, false];
+      },
+      error: (err: any) => {
+        console.error('Error fetching files:', err);
+        this.isFilesLoading = false;
+      },
     });
 
     // Initialize both unit selections with defaults if needed
@@ -963,6 +1457,11 @@ export class ImporterComponent implements OnChanges {
     this.historyData = [];
     this.FileName = '';
     this.uploaded_files = [];
+    this.fileWiseUploadData = {};
+    this.rawPristineFileWiseData = {};
+    this.qualityIssues = [];
+    this.qualitySummary = null;
+    this.isDataQualityVisible = false;
   }
 
   expectedHeaders = [
@@ -987,6 +1486,11 @@ export class ImporterComponent implements OnChanges {
 
   onFilesSelected(event: any) {
     const files: FileList = event.target.files;
+    if (!files || files.length === 0) return;
+
+    this.isFilesLoading = true;
+    this.loadingMessage = 'Processing Selected Files...';
+    this.loadingSubMessage = 'Parsing data rows and validating columns...';
 
     this.errorMessage = '';
     this.tableData = [];
@@ -1026,21 +1530,31 @@ export class ImporterComponent implements OnChanges {
       promises.push(promise);
     }
 
-    Promise.all(promises).then(() => {
-      const allRows = Object.values(fileWiseData).flat();
-      if (allRows.length === 0) {
-        this.errorMessage = 'No valid files processed.';
-      } else {
-        this.historyData = allRows;
-        this.tableData = [...allRows];
-        this.displayedColumns = this.expectedHeaders;
-        this.fileWiseUploadData = fileWiseData; // <- store for import step
-        this.uploaded_files.forEach((fileName) => {
-          this.getHighWaterLevel(fileName);
-        });
-        this.onFileClick(this.uploaded_files[0]);
-      }
-    });
+    Promise.all(promises)
+      .then(() => {
+        const allRows = Object.values(fileWiseData).flat();
+        if (allRows.length === 0) {
+          this.errorMessage = 'No valid files processed.';
+        } else {
+          this.historyData = allRows;
+          this.tableData = [...allRows];
+          this.displayedColumns = this.expectedHeaders;
+          this.rawPristineFileWiseData = fileWiseData; // <- preserve full original raw dataset
+          this.fileWiseUploadData = fileWiseData; // <- store for import step
+          this.uploaded_files.forEach((fileName) => {
+            this.getHighWaterLevel(fileName);
+          });
+          this.onFileClick(this.uploaded_files[0]);
+
+          // Automatically analyze data quality across all uploaded files
+          this.runDataQualityAnalysis();
+        }
+        this.isFilesLoading = false;
+      })
+      .catch((err) => {
+        console.error('Error processing files:', err);
+        this.isFilesLoading = false;
+      });
   }
 
   filterhistorydata: any[] = [];
@@ -1101,7 +1615,6 @@ export class ImporterComponent implements OnChanges {
     }
 
     this.uploadCurrentPage = 1;
-
     this.filterhistorydata = [];
     this.selected_filelist = file_Name;
 
@@ -1110,39 +1623,24 @@ export class ImporterComponent implements OnChanges {
         (item: any) => item.fileName === file_Name,
       );
 
-      const isNmea = (file_Name || '').toLowerCase().endsWith('.nmea');
-
-      const firstUploadRow = this.filterhistorydata[0] || {};
-
-      const typeStr = (firstUploadRow.type || '').toString().toLowerCase();
-
-      const binCount = Object.keys(firstUploadRow).reduce((max, key) => {
-        const match = key.match(/^bin_(\d+)_(speed|direction)$/);
-
-        return match ? Math.max(max, Number(match[1])) : max;
-      }, 0);
-
-      const hasAwacKeys =
-        binCount > 0 ||
-        'datetime' in firstUploadRow ||
-        'heading' in firstUploadRow ||
-        'pitch' in firstUploadRow ||
-        'roll' in firstUploadRow;
-
-      if (typeStr === 'spc') {
-        this.upload_active_headers = this.main_table_headers_spc;
-      } else if (isNmea || hasAwacKeys) {
-        this.upload_active_headers = this.buildAwacHeaders(
-          Math.max(binCount, 1),
-        );
-      } else {
-        this.upload_active_headers = this.main_table_headers_spc;
+      if (!this.filterhistorydata.length) {
+        console.warn(`No data found for file: ${file_Name}`);
+        this.toast.warning(`No data found for file: ${file_Name}`, 'Warning', {
+          timeOut: 1500,
+        });
+        return;
       }
 
+      // Dynamically generate table headers based on actual detected file columns
+      this.upload_active_headers = this.buildDynamicUploadHeaders(
+        this.filterhistorydata,
+      );
+
+      const firstUploadRow = this.filterhistorydata[0] || {};
+      const typeStr = (firstUploadRow.type || '').toString().toLowerCase();
+
       // Remove rows with NaN numeric values only for SPC uploads
-      const usingSpc =
-        this.upload_active_headers === this.main_table_headers_spc;
-      if (usingSpc) {
+      if (typeStr === 'spc') {
         this.filterhistorydata = this.filterhistorydata.filter((row: any) => {
           const keys = ['speed', 'direction', 'depth', 'battery', 'pressure'];
           return keys.every(
@@ -1150,15 +1648,6 @@ export class ImporterComponent implements OnChanges {
               row[k] !== null && row[k] !== undefined && !Number.isNaN(row[k]),
           );
         });
-      }
-
-      // ✅ No data found for the file
-      if (!this.filterhistorydata.length) {
-        console.warn(`No data found for file: ${file_Name}`);
-        this.toast.warning(`No data found for file: ${file_Name}`, 'Warning', {
-          timeOut: 1500,
-        });
-        return;
       }
 
       // ✅ Find row with max pressure
@@ -1286,18 +1775,31 @@ export class ImporterComponent implements OnChanges {
 
               const combined: any = {
                 fileName: file.name,
+                type: 'awac',
                 datetime: isoTimestamp,
+                date: isoTimestamp,
                 pressure: first?.pressure ?? null,
                 battery: first?.battery ?? null,
-                // temperature: first?.temperature ?? null,
+                temperature: first?.temperature ?? null,
                 heading: first?.heading ?? null,
                 pitch: first?.pitch ?? null,
                 roll: first?.roll ?? null,
+                lat: null,
+                lon: null,
+                high_water_level: 0,
               };
 
               currents.forEach((cur, i) => {
-                combined[`bin_${i + 1}_speed`] = cur.speed ?? null;
-                combined[`bin_${i + 1}_direction`] = cur.direction ?? null;
+                const spd = cur.speed ?? null;
+                const dir = cur.direction ?? null;
+                combined[`bin_${i + 1}_speed`] = this.cleanPlaceholderMinusNine(
+                  spd,
+                  `bin_${i + 1}_speed`,
+                );
+                combined[`bin_${i + 1}_direction`] = this.cleanPlaceholderMinusNine(
+                  dir,
+                  `bin_${i + 1}_direction`,
+                );
               });
 
               finalData.push(combined);
@@ -1327,11 +1829,6 @@ export class ImporterComponent implements OnChanges {
            * ---------------------------------------------------------
            * CSV
            * ---------------------------------------------------------
-           *
-           * Supports:
-           * - comma CSV
-           * - semicolon CSV
-           * - tab separated CSV
            */
           if (fileExtension === 'csv') {
             const text = (e.target?.result as string) || '';
@@ -1340,21 +1837,9 @@ export class ImporterComponent implements OnChanges {
               return reject(`File "${file.name}" is empty.`);
             }
 
-            /*
-             * ---------------------------------------------------------
-             * Detect delimiter from first non-empty line
-             * ---------------------------------------------------------
-             */
             const firstLine =
               text.split(/\r?\n/).find((line) => line.trim()) || '';
 
-            /*
-             * ---------------------------------------------------------
-             * Detect VRS ADCP BEFORE XLSX parsing
-             *
-             * This is important because VRS files can be large.
-             * ---------------------------------------------------------
-             */
             const firstHeaders = firstLine
               .split(';')
               .map((v) => v.trim().toLowerCase());
@@ -1372,8 +1857,6 @@ export class ImporterComponent implements OnChanges {
              * =========================================================
              * VRS ADCP CSV
              * =========================================================
-             *
-             * Do NOT use XLSX for this format.
              */
             if (isVrsAdcpFile) {
               const rawLines = text.split(/\r?\n/);
@@ -1384,36 +1867,38 @@ export class ImporterComponent implements OnChanges {
 
               const normalizedHeaders = headerRow.map((h) => h.toLowerCase());
 
+              const analogColumns: { index: number; key: string }[] = [];
+              normalizedHeaders.forEach((header, index) => {
+                if (header.includes('analog') || header.includes('analogue')) {
+                  const rawName = headerRow[index] || header;
+                  const cleanKey = rawName
+                    .toLowerCase()
+                    .replace(/[^a-z0-9_]+/g, '_')
+                    .replace(/^_+|_+$/g, '');
+                  analogColumns.push({
+                    index,
+                    key: cleanKey || `analog_${index}`,
+                  });
+                }
+              });
+              const hasAnalog = analogColumns.length > 0;
+              const fileType = hasAnalog ? 'vrs' : 'awac';
+
               const dateTimeIndex = normalizedHeaders.indexOf('datetime');
-
               const batteryIndex = normalizedHeaders.indexOf('battery');
-
               const headingIndex = normalizedHeaders.indexOf('heading');
-
               const pitchIndex = normalizedHeaders.indexOf('pitch');
-
               const rollIndex = normalizedHeaders.indexOf('roll');
-
               const pressureIndex = normalizedHeaders.indexOf('pressure');
-
               const temperatureIndex = normalizedHeaders.indexOf('temperature');
 
-              /*
-               * Map Speed#N and Dir#N columns.
-               */
-              const speedColumns: {
-                index: number;
-                bin: number;
-              }[] = [];
+              const coordCols = this.detectCoordinateColumns(headerRow);
 
-              const directionColumns: {
-                index: number;
-                bin: number;
-              }[] = [];
+              const speedColumns: { index: number; bin: number }[] = [];
+              const directionColumns: { index: number; bin: number }[] = [];
 
               normalizedHeaders.forEach((header, index) => {
                 const speedMatch = header.match(/^speed#(\d+)\(/);
-
                 const directionMatch = header.match(/^dir#(\d+)\(/);
 
                 if (speedMatch) {
@@ -1432,48 +1917,41 @@ export class ImporterComponent implements OnChanges {
               });
 
               const directionByBin = new Map<number, number>();
-
               directionColumns.forEach(({ bin, index }) => {
                 directionByBin.set(bin, index);
               });
 
               const toNumber = (value: any): number | null => {
-                if (value === null || value === undefined) {
-                  return null;
-                }
-
+                if (value === null || value === undefined) return null;
                 const valueStr = String(value).trim();
-
-                if (!valueStr) {
-                  return null;
-                }
-
+                if (!valueStr) return null;
                 const number = Number(valueStr);
-
                 return Number.isFinite(number) ? number : null;
               };
 
-              /*
-               * ---------------------------------------------------------
-               * Parse rows directly.
-               *
-               * IMPORTANT:
-               * We do not create an XLSX workbook.
-               * ---------------------------------------------------------
-               */
               const formattedData: any[] = [];
+
+              const knownIndices = new Set([
+                dateTimeIndex,
+                batteryIndex,
+                headingIndex,
+                pitchIndex,
+                rollIndex,
+                pressureIndex,
+                temperatureIndex,
+                coordCols.latIndex,
+                coordCols.lonIndex,
+                ...speedColumns.map((c) => c.index),
+                ...directionColumns.map((c) => c.index),
+                ...analogColumns.map((c) => c.index),
+              ]);
 
               for (let rowIndex = 1; rowIndex < rawLines.length; rowIndex++) {
                 const line = rawLines[rowIndex];
-
-                if (!line || !line.trim()) {
-                  continue;
-                }
+                if (!line || !line.trim()) continue;
 
                 const row = line.split(';');
-
                 const rawDateTime = row[dateTimeIndex];
-
                 if (rawDateTime === undefined || !String(rawDateTime).trim()) {
                   continue;
                 }
@@ -1485,48 +1963,79 @@ export class ImporterComponent implements OnChanges {
 
                 const combined: any = {
                   fileName: file.name,
-                  type: 'awac',
-
+                  type: fileType,
                   datetime: isoDtStr,
-
                   date: isoDtStr,
-
                   battery: toNumber(row[batteryIndex]),
-
                   heading: toNumber(row[headingIndex]),
-
                   pitch: toNumber(row[pitchIndex]),
-
                   roll: toNumber(row[rollIndex]),
-
                   pressure: toNumber(row[pressureIndex]),
-
                   temperature:
                     temperatureIndex >= 0
                       ? toNumber(row[temperatureIndex])
                       : null,
-
+                  lat:
+                    coordCols.latIndex >= 0
+                      ? (row[coordCols.latIndex] ?? null)
+                      : null,
+                  lon:
+                    coordCols.lonIndex >= 0
+                      ? (row[coordCols.lonIndex] ?? null)
+                      : null,
                   high_water_level: 0,
                 };
 
-                /*
-                 * Add all 38 bins.
-                 */
                 for (let i = 0; i < speedColumns.length; i++) {
                   const { index, bin } = speedColumns[i];
-
                   const directionIndex = directionByBin.get(bin);
-
-                  combined[`bin_${bin}_speed`] = toNumber(row[index]);
-
+                  combined[`bin_${bin}_speed`] = this.cleanPlaceholderMinusNine(
+                    toNumber(row[index]),
+                    `bin_${bin}_speed`,
+                  );
                   combined[`bin_${bin}_direction`] =
                     directionIndex !== undefined
-                      ? toNumber(row[directionIndex])
+                      ? this.cleanPlaceholderMinusNine(
+                          toNumber(row[directionIndex]),
+                          `bin_${bin}_direction`,
+                        )
                       : null;
                 }
 
-                formattedData.push(combined);
-                // Ignore rows where all measurement values are empty or 0.00
+                analogColumns.forEach(({ index, key }) => {
+                  combined[key] = this.cleanPlaceholderMinusNine(
+                    toNumber(row[index]),
+                    key,
+                  );
+                });
+
+                // Capture all additional columns detected from the uploaded file
+                headerRow.forEach((colName, idx) => {
+                  if (!knownIndices.has(idx) && colName) {
+                    const cleanKey = colName
+                      .toLowerCase()
+                      .replace(/[\s\-\.]+/g, '_')
+                      .replace(/[^a-z0-9_]/g, '')
+                      .replace(/^_+|_+$/g, '');
+                    if (cleanKey && !(cleanKey in combined)) {
+                      const rawVal = row[idx];
+                      const numVal = toNumber(rawVal);
+                      const val =
+                        numVal !== null
+                          ? numVal
+                          : rawVal !== undefined &&
+                            rawVal !== null &&
+                            String(rawVal).trim() !== ''
+                          ? String(rawVal).trim()
+                          : null;
+                      combined[cleanKey] = this.cleanPlaceholderMinusNine(
+                        val,
+                        cleanKey,
+                      );
+                    }
+                  }
+                });
+
                 const hasValidValue =
                   (combined.battery !== null && combined.battery !== 0) ||
                   (combined.heading !== null && combined.heading !== 0) ||
@@ -1535,19 +2044,21 @@ export class ImporterComponent implements OnChanges {
                   (combined.pressure !== null && combined.pressure !== 0) ||
                   (combined.temperature !== null && combined.temperature !== 0);
 
-                // Check velocity bins
                 const hasValidBinValue = speedColumns.some(({ bin }) => {
                   const speed = combined[`bin_${bin}_speed`];
-
                   const direction = combined[`bin_${bin}_direction`];
-
                   return (
                     (speed !== null && speed !== 0) ||
                     (direction !== null && direction !== 0)
                   );
                 });
 
-                if (hasValidValue || hasValidBinValue) {
+                if (
+                  hasValidValue ||
+                  hasValidBinValue ||
+                  combined.lat !== null ||
+                  combined.lon !== null
+                ) {
                   formattedData.push(combined);
                 }
               }
@@ -1558,22 +2069,17 @@ export class ImporterComponent implements OnChanges {
                 );
               }
 
-              /*
-               * Find high-water row.
-               */
               let maxPressureIndex = 0;
               let maxPressureValue = -Infinity;
 
               for (let i = 0; i < formattedData.length; i++) {
                 const pressure = formattedData[i].pressure;
-
                 if (
                   pressure !== null &&
                   Number.isFinite(pressure) &&
                   pressure > maxPressureValue
                 ) {
                   maxPressureValue = pressure;
-
                   maxPressureIndex = i;
                 }
               }
@@ -1592,15 +2098,7 @@ export class ImporterComponent implements OnChanges {
               });
             }
 
-            /*
-             * =========================================================
-             * EXISTING CSV FILES
-             * =========================================================
-             *
-             * Leave the old XLSX parser for your existing CSV formats.
-             */
             const delimiters = [';', ',', '\t'];
-
             const delimiter = delimiters.reduce(
               (best, current) =>
                 firstLine.split(current).length > firstLine.split(best).length
@@ -1616,7 +2114,6 @@ export class ImporterComponent implements OnChanges {
             });
 
             const sheetName = workbook.SheetNames[0];
-
             rawData = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], {
               header: 1,
               raw: true,
@@ -1629,14 +2126,12 @@ export class ImporterComponent implements OnChanges {
              * ---------------------------------------------------------
              */
             const data = new Uint8Array(e.target?.result as ArrayBuffer);
-
             const workbook = XLSX.read(data, {
               type: 'array',
               raw: true,
             });
 
             const sheetName = workbook.SheetNames[0];
-
             rawData = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], {
               header: 1,
               raw: true,
@@ -1648,33 +2143,35 @@ export class ImporterComponent implements OnChanges {
             return reject(`File "${file.name}" is empty.`);
           }
 
-          /*
-           * ---------------------------------------------------------
-           * Detect header
-           * ---------------------------------------------------------
-           */
           const headerRow = (rawData[0] || []).map((value: any) =>
             String(value ?? '').trim(),
           );
-
           const normalizedHeaders = headerRow.map((h) => h.toLowerCase());
 
-          /*
-           * ---------------------------------------------------------
-           * Detect Vrs ADCP format
-           * ---------------------------------------------------------
-           */
+          const analogColumns: { index: number; key: string }[] = [];
+          normalizedHeaders.forEach((header, index) => {
+            if (header.includes('analog') || header.includes('analogue')) {
+              const rawName = headerRow[index] || header;
+              const cleanKey = rawName
+                .toLowerCase()
+                .replace(/[^a-z0-9_]+/g, '_')
+                .replace(/^_+|_+$/g, '');
+              analogColumns.push({
+                index,
+                key: cleanKey || `analog_${index}`,
+              });
+            }
+          });
+          const hasAnalog = analogColumns.length > 0;
+          const fileType = hasAnalog ? 'vrs' : 'awac';
+
           const dateTimeIndex = normalizedHeaders.indexOf('datetime');
-
           const batteryIndex = normalizedHeaders.indexOf('battery');
-
           const headingIndex = normalizedHeaders.indexOf('heading');
-
           const pitchIndex = normalizedHeaders.indexOf('pitch');
-
           const rollIndex = normalizedHeaders.indexOf('roll');
-
           const pressureIndex = normalizedHeaders.indexOf('pressure');
+          const temperatureIndex = normalizedHeaders.indexOf('temperature');
 
           const isVrsAdcp =
             dateTimeIndex >= 0 &&
@@ -1685,27 +2182,22 @@ export class ImporterComponent implements OnChanges {
             pressureIndex >= 0 &&
             normalizedHeaders.some((h) => /^speed#\d+\(/.test(h));
 
-          this.uploaded_files.push(file.name);
+          if (!this.uploaded_files.includes(file.name)) {
+            this.uploaded_files.push(file.name);
+          }
 
           /*
            * =========================================================
-           * VRS ADCP FORMAT
+           * VRS ADCP XLSX FORMAT
            * =========================================================
            */
           if (isVrsAdcp) {
-            const speedColumns: {
-              index: number;
-              bin: number;
-            }[] = [];
-
-            const directionColumns: {
-              index: number;
-              bin: number;
-            }[] = [];
+            const coordCols = this.detectCoordinateColumns(headerRow);
+            const speedColumns: { index: number; bin: number }[] = [];
+            const directionColumns: { index: number; bin: number }[] = [];
 
             normalizedHeaders.forEach((header, index) => {
               const speedMatch = header.match(/^speed#(\d+)\(/);
-
               const directionMatch = header.match(/^dir#(\d+)\(/);
 
               if (speedMatch) {
@@ -1735,21 +2227,30 @@ export class ImporterComponent implements OnChanges {
               ) {
                 return null;
               }
-
               const number = Number(String(value).trim());
-
               return Number.isFinite(number) ? number : null;
             };
 
-            const temperatureIndex = normalizedHeaders.indexOf('temperature');
+            const knownIndices = new Set([
+              dateTimeIndex,
+              batteryIndex,
+              headingIndex,
+              pitchIndex,
+              rollIndex,
+              pressureIndex,
+              temperatureIndex,
+              coordCols.latIndex,
+              coordCols.lonIndex,
+              ...speedColumns.map((c) => c.index),
+              ...directionColumns.map((c) => c.index),
+              ...analogColumns.map((c) => c.index),
+            ]);
 
             const formattedData = rawData
               .slice(1)
               .map((row: any[]) => {
                 const get = (index: number) => row[index];
-
                 const rawDateTime = get(dateTimeIndex);
-
                 if (
                   rawDateTime === null ||
                   rawDateTime === undefined ||
@@ -1760,51 +2261,76 @@ export class ImporterComponent implements OnChanges {
 
                 const combined: any = {
                   fileName: file.name,
-
-                  // Important: mark it as AWAC/ADCP
-                  type: 'awac',
-
+                  type: fileType,
                   datetime: String(rawDateTime).trim(),
-
                   date: String(rawDateTime).trim(),
-
                   pressure: toNumber(get(pressureIndex)),
-
                   battery: toNumber(get(batteryIndex)),
-
                   heading: toNumber(get(headingIndex)),
-
                   pitch: toNumber(get(pitchIndex)),
-
                   roll: toNumber(get(rollIndex)),
-
                   temperature:
                     temperatureIndex >= 0
                       ? toNumber(get(temperatureIndex))
                       : null,
-
+                  lat:
+                    coordCols.latIndex >= 0
+                      ? (get(coordCols.latIndex) ?? null)
+                      : null,
+                  lon:
+                    coordCols.lonIndex >= 0
+                      ? (get(coordCols.lonIndex) ?? null)
+                      : null,
                   high_water_level: 0,
                 };
 
-                /*
-                 * Create:
-                 *
-                 * bin_1_speed
-                 * bin_1_direction
-                 * bin_2_speed
-                 * bin_2_direction
-                 *
-                 * ...
-                 */
                 speedColumns.forEach(({ index, bin }) => {
-                  combined[`bin_${bin}_speed`] = toNumber(get(index));
-
+                  combined[`bin_${bin}_speed`] = this.cleanPlaceholderMinusNine(
+                    toNumber(get(index)),
+                    `bin_${bin}_speed`,
+                  );
                   const directionIndex = directionByBin.get(bin);
-
                   combined[`bin_${bin}_direction`] =
                     directionIndex !== undefined
-                      ? toNumber(get(directionIndex))
+                      ? this.cleanPlaceholderMinusNine(
+                          toNumber(get(directionIndex)),
+                          `bin_${bin}_direction`,
+                        )
                       : null;
+                });
+
+                analogColumns.forEach(({ index, key }) => {
+                  combined[key] = this.cleanPlaceholderMinusNine(
+                    toNumber(get(index)),
+                    key,
+                  );
+                });
+
+                // Map any additional columns
+                headerRow.forEach((colName, idx) => {
+                  if (!knownIndices.has(idx) && colName) {
+                    const cleanKey = colName
+                      .toLowerCase()
+                      .replace(/[\s\-\.]+/g, '_')
+                      .replace(/[^a-z0-9_]/g, '')
+                      .replace(/^_+|_+$/g, '');
+                    if (cleanKey && !(cleanKey in combined)) {
+                      const rawVal = get(idx);
+                      const numVal = toNumber(rawVal);
+                      const val =
+                        numVal !== null
+                          ? numVal
+                          : rawVal !== undefined &&
+                            rawVal !== null &&
+                            String(rawVal).trim() !== ''
+                          ? String(rawVal).trim()
+                          : null;
+                      combined[cleanKey] = this.cleanPlaceholderMinusNine(
+                        val,
+                        cleanKey,
+                      );
+                    }
+                  }
                 });
 
                 return combined;
@@ -1815,9 +2341,6 @@ export class ImporterComponent implements OnChanges {
               return reject(`No valid ADCP rows found in file "${file.name}".`);
             }
 
-            /*
-             * Existing high-water-level behavior.
-             */
             const pressureRows = formattedData.filter(
               (row) => row.pressure !== null,
             );
@@ -1827,7 +2350,6 @@ export class ImporterComponent implements OnChanges {
                 (max, row) => (row.pressure > max.pressure ? row : max),
                 pressureRows[0],
               );
-
               maxRow.high_water_level = 1;
             }
 
@@ -1835,13 +2357,12 @@ export class ImporterComponent implements OnChanges {
               fileName: file.name,
               data: formattedData,
             });
-
             return;
           }
 
           /*
            * =========================================================
-           * GENERIC CSV / SPC / AWAC FORMAT
+           * GENERIC CSV / SPC / AWAC FORMAT (DYNAMIC COLUMN EXTRACTION)
            * =========================================================
            */
           const toNumber = (val: any): number | null => {
@@ -1851,100 +2372,377 @@ export class ImporterComponent implements OnChanges {
             return Number.isFinite(num) ? num : null;
           };
 
-          const formattedData = rawData
-            .map((row, index) => {
-              if (!row || !row.length) return null;
+          const isSpcFormat =
+            normalizedHeaders.some(
+              (h) => h.replace(/[\u00A0\s_\-]+/g, '') === 'speedms',
+            ) ||
+            (headerRow.length >= 8 &&
+              normalizedHeaders.some(
+                (h) => h.replace(/[\u00A0\s_\-]+/g, '') === 'string',
+              ) &&
+              normalizedHeaders.some((h) =>
+                h.replace(/[\u00A0\s_\-]+/g, '').includes('date'),
+              ));
 
-              const rawDtVal =
-                row[0] !== null && row[0] !== undefined ? row[0] : row[1];
-              const parsedDate = this.parseAnyDate(rawDtVal);
+          const firstRowHasDate =
+            rawData.length > 0 &&
+            (this.parseAnyDate(rawData[0][0]) !== null ||
+              this.parseAnyDate(rawData[0][1]) !== null);
 
-              // Skip header if first row does not contain a valid date
-              if (index === 0 && !parsedDate) {
-                return null;
+          const hasTextHeaders =
+            headerRow.some((h) => /[a-zA-Z]/.test(h)) && !firstRowHasDate;
+
+          let formattedData: any[] = [];
+
+          if (hasTextHeaders && !isSpcFormat) {
+            // Dynamic column detection for all generic CSV/XLSX/TXT files
+            const coordCols = this.detectCoordinateColumns(headerRow);
+
+            let dateIndex = normalizedHeaders.findIndex((h) => {
+              const clean = h.toLowerCase().replace(/[\u00A0\s_\-]+/g, '');
+              return (
+                clean === 'date' ||
+                clean === 'datetime' ||
+                clean === 'timestamp' ||
+                clean.includes('timestamp') ||
+                clean.includes('datetime') ||
+                clean.includes('date')
+              );
+            });
+
+            const timeIndex = normalizedHeaders.findIndex((h, idx) => {
+              if (idx === dateIndex) return false;
+              const clean = h.toLowerCase().replace(/[\u00A0\s_\-]+/g, '');
+              return (
+                clean === 'time' ||
+                clean.startsWith('time(') ||
+                (clean.includes('time') && !clean.includes('stamp') && !clean.includes('date'))
+              );
+            });
+            const dateTimeIndex = dateIndex >= 0 ? dateIndex : timeIndex;
+
+            for (let r = 1; r < rawData.length; r++) {
+              const row = rawData[r];
+              if (!row || !row.length) continue;
+
+              const rowObj: any = {
+                fileName: file.name,
+                high_water_level: 0,
+                lat:
+                  coordCols.latIndex >= 0
+                    ? (row[coordCols.latIndex] ?? null)
+                    : null,
+                lon:
+                  coordCols.lonIndex >= 0
+                    ? (row[coordCols.lonIndex] ?? null)
+                    : null,
+              };
+
+              const rawDateVal = dateIndex >= 0 ? row[dateIndex] : null;
+              const rawTimeVal = timeIndex >= 0 ? row[timeIndex] : null;
+
+              let combinedIso: string | null = null;
+              if (rawDateVal != null) {
+                combinedIso = this.combineDateAndTime(rawDateVal, rawTimeVal);
               }
 
-              // Generic multi-column AWAC/ADCP format (e.g. DD/MM/YYYY HH:mm:ss; val1; val2; ...)
-              if (
-                parsedDate &&
-                (row.length > 8 || !normalizedHeaders.includes('speedms'))
-              ) {
-                const isoTimestamp = parsedDate.toISOString();
-                const combined: any = {
-                  fileName: file.name,
-                  type: 'awac',
-                  datetime: isoTimestamp,
-                  date: isoTimestamp,
-                  pressure: null,
-                  battery: null,
-                  heading: null,
-                  pitch: null,
-                  roll: null,
-                  high_water_level: 0,
-                };
-
-                let binIdx = 1;
-                for (let c = 1; c < row.length - 1; c += 2) {
-                  const spd = toNumber(row[c]);
-                  const dir = toNumber(row[c + 1]);
-                  if (spd !== null || dir !== null) {
-                    combined[`bin_${binIdx}_speed`] = spd;
-                    combined[`bin_${binIdx}_direction`] = dir;
-                    binIdx++;
+              if (!combinedIso) {
+                for (let c = 0; c < row.length; c++) {
+                  if (c === 0 || c === coordCols.latIndex || c === coordCols.lonIndex) continue;
+                  if (row[c]) {
+                    const d = this.parseAnyDate(row[c]);
+                    if (d) {
+                      combinedIso = d.toISOString();
+                      break;
+                    }
                   }
                 }
-
-                return combined;
               }
 
-              // Standard SPC format
-              const cleanedRow: any = {};
-              this.expectedHeaders.forEach((key, i) => {
-                cleanedRow[key] = row[i];
+              if (combinedIso) {
+                rowObj.datetime = combinedIso;
+                rowObj.date = combinedIso;
+              } else if (dateTimeIndex >= 0 && row[dateTimeIndex]) {
+                const parsed = this.parseAnyDate(row[dateTimeIndex]);
+                const iso = parsed ? parsed.toISOString() : null;
+                rowObj.datetime = iso;
+                rowObj.date = iso;
+              }
+
+              let hasAnalogInRow = false;
+
+              headerRow.forEach((colName, c) => {
+                if (
+                  !colName ||
+                  c === coordCols.latIndex ||
+                  c === coordCols.lonIndex ||
+                  c === dateIndex ||
+                  c === timeIndex
+                )
+                  return;
+
+                const normCol = colName.toLowerCase().trim();
+                const cleanKey = normCol
+                  .replace(/[\s\-\.]+/g, '_')
+                  .replace(/[^a-z0-9_]/g, '')
+                  .replace(/^_+|_+$/g, '');
+
+                if (!cleanKey) return;
+
+                const rawVal = row[c];
+                let val: any = null;
+                if (
+                  rawVal !== null &&
+                  rawVal !== undefined &&
+                  String(rawVal).trim() !== ''
+                ) {
+                  const num = toNumber(rawVal);
+                  val = num !== null ? num : String(rawVal).trim();
+                }
+
+                // Default placeholder -9 to NULL for analog and bin columns
+                val = this.cleanPlaceholderMinusNine(val, cleanKey);
+
+                if (
+                  cleanKey.includes('analog') ||
+                  cleanKey.includes('analogue')
+                ) {
+                  hasAnalogInRow = true;
+                }
+
+                const binSpeedMatch =
+                  colName.match(/bin\s*(\d+)\s*speed/i) ||
+                  colName.match(/speed#?(\d+)/i) ||
+                  colName.match(/speed_?bin_?(\d+)/i) ||
+                  colName.match(/bin_?(\d+)_?speed/i);
+                const binDirMatch =
+                  colName.match(/bin\s*(\d+)\s*dir/i) ||
+                  colName.match(/dir#?(\d+)/i) ||
+                  colName.match(/dir(ection)?_?bin_?(\d+)/i) ||
+                  colName.match(/bin_?(\d+)_?dir/i);
+
+                if (binSpeedMatch) {
+                  rowObj[`bin_${binSpeedMatch[1]}_speed`] = val;
+                } else if (binDirMatch) {
+                  rowObj[`bin_${binDirMatch[1]}_direction`] = val;
+                } else if (
+                  cleanKey === 'water_level' ||
+                  cleanKey === 'waterlevel' ||
+                  cleanKey.startsWith('water_level') ||
+                  cleanKey.startsWith('waterlevel') ||
+                  cleanKey === 'pressure_in_bar' ||
+                  cleanKey === 'pressure' ||
+                  cleanKey.startsWith('pressure_')
+                ) {
+                  rowObj.pressure = val;
+                } else if (
+                  cleanKey === 'temp' ||
+                  cleanKey === 'temperature' ||
+                  cleanKey.startsWith('temp_') ||
+                  cleanKey.startsWith('temperature_')
+                ) {
+                  rowObj.temperature = val;
+                } else if (
+                  cleanKey === 'dir' ||
+                  cleanKey === 'direction' ||
+                  cleanKey.startsWith('direction_') ||
+                  cleanKey.startsWith('current_dir')
+                ) {
+                  rowObj.direction = val;
+                } else if (
+                  cleanKey === 'speedms' ||
+                  cleanKey === 'speed' ||
+                  cleanKey.startsWith('speed_') ||
+                  cleanKey.startsWith('current_speed')
+                ) {
+                  rowObj.speed = val;
+                } else if (
+                  cleanKey === 'battery' ||
+                  cleanKey === 'batt' ||
+                  cleanKey.startsWith('battery_') ||
+                  cleanKey.startsWith('batt_')
+                ) {
+                  rowObj.battery = val;
+                } else if (
+                  cleanKey === 'heading' ||
+                  cleanKey.startsWith('heading_')
+                ) {
+                  rowObj.heading = val;
+                } else if (
+                  cleanKey === 'pitch' ||
+                  cleanKey.startsWith('pitch_')
+                ) {
+                  rowObj.pitch = val;
+                } else if (
+                  cleanKey === 'roll' ||
+                  cleanKey.startsWith('roll_')
+                ) {
+                  rowObj.roll = val;
+                } else if (
+                  cleanKey === 'depth' ||
+                  cleanKey.startsWith('depth_') ||
+                  cleanKey === 'bindepth'
+                ) {
+                  rowObj.depth = val;
+                } else if (
+                  cleanKey === 'station_id' ||
+                  cleanKey === 'station' ||
+                  cleanKey.startsWith('station_')
+                ) {
+                  rowObj.station_id = val;
+                } else {
+                  rowObj[cleanKey] = val;
+                }
               });
 
-              if (index === 0 && normalizedHeaders.includes('date')) {
-                return null;
+              rowObj.type = hasAnalogInRow ? 'vrs' : 'awac';
+
+              formattedData.push(rowObj);
+            }
+          } else if (isSpcFormat) {
+            // Standard SPC format
+            const colMap: { [key: string]: number } = {};
+            headerRow.forEach((colName, idx) => {
+              const norm = colName
+                .toLowerCase()
+                .replace(/[\u00A0\s_]+/g, '')
+                .replace(/[^a-z0-9]/g, '');
+              if (norm.includes('string') || norm.includes('station')) colMap['station'] = idx;
+              else if (norm === 'date') colMap['date'] = idx;
+              else if (norm === 'time') colMap['time'] = idx;
+              else if (norm.includes('speed') || norm === 'speedms') colMap['speed'] = idx;
+              else if (norm.includes('direct') || norm === 'dir') colMap['direction'] = idx;
+              else if (norm.includes('depth') || norm === 'bindepth') colMap['depth'] = idx;
+              else if (norm.includes('pressure') || norm.includes('bar') || norm.includes('waterlevel')) colMap['pressure'] = idx;
+              else if (norm.includes('battery') || norm === 'bat') colMap['battery'] = idx;
+            });
+
+            const coordCols = this.detectCoordinateColumns(headerRow);
+
+            for (let r = 0; r < rawData.length; r++) {
+              const row = rawData[r];
+              if (!row || !row.length) continue;
+
+              if (r === 0 && (normalizedHeaders.includes('date') || normalizedHeaders.includes('string'))) {
+                continue;
               }
 
-              const time = this.convertToTimeFormat(cleanedRow['Time']);
-              const dateStr = this.convertToDateFormat(cleanedRow['Date']);
-              const dateTime = parsedDate
-                ? parsedDate.toISOString()
-                : `${dateStr}T${time}Z`;
+              const stationVal = colMap['station'] !== undefined ? row[colMap['station']] : row[0];
+              const dateVal = colMap['date'] !== undefined ? row[colMap['date']] : row[1];
+              const timeVal = colMap['time'] !== undefined ? row[colMap['time']] : row[2];
+              const speedVal = colMap['speed'] !== undefined ? row[colMap['speed']] : row[3];
+              const dirVal = colMap['direction'] !== undefined ? row[colMap['direction']] : row[4];
+              const binDepthVal = colMap['depth'] !== undefined ? row[colMap['depth']] : row[5];
+              const pressVal = colMap['pressure'] !== undefined ? row[colMap['pressure']] : row[6];
+              const battVal = colMap['battery'] !== undefined ? row[colMap['battery']] : row[7];
 
-              const speed = parseFloat(cleanedRow['speedms']);
-              const direction = parseFloat(cleanedRow['direction']);
-              const depth = parseFloat(
-                cleanedRow['bin_depth'] + cleanedRow['pressure_in_bar'],
-              );
-              const battery = parseFloat(cleanedRow['battery']);
-              const pressure = parseFloat(cleanedRow['pressure_in_bar']);
+              const dateTime =
+                this.combineDateAndTime(dateVal, timeVal) ||
+                (this.parseAnyDate(dateVal)?.toISOString() ?? new Date().toISOString());
+
+              const speed = parseFloat(speedVal);
+              const direction = parseFloat(dirVal);
+              const bDepth = parseFloat(binDepthVal) || 0;
+              const pBar = parseFloat(pressVal) || 0;
+              const depth = +(bDepth + pBar).toFixed(4);
+              const battery = parseFloat(battVal);
+              const pressure = pBar;
 
               if (
                 [speed, direction, depth, battery, pressure].some((n) =>
                   Number.isNaN(n),
                 )
               ) {
-                return null;
+                continue;
               }
 
-              return {
+              const rowObj: any = {
                 fileName: file.name,
-                station_id: cleanedRow['STRING'],
+                station_id: stationVal != null ? String(stationVal).trim() : '',
                 date: dateTime,
                 datetime: dateTime,
-                speed,
-                direction,
+                speed: this.cleanPlaceholderMinusNine(speed, 'speed'),
+                direction: this.cleanPlaceholderMinusNine(
+                  direction,
+                  'direction',
+                ),
                 depth,
                 battery,
                 pressure,
-                lat: '',
-                lon: '',
+                lat: coordCols.latIndex >= 0 ? (row[coordCols.latIndex] ?? null) : null,
+                lon: coordCols.lonIndex >= 0 ? (row[coordCols.lonIndex] ?? null) : null,
+                high_water_level: 0,
+                type: hasAnalog ? 'vrs' : 'spc',
+              };
+
+              if (hasAnalog) {
+                analogColumns.forEach(({ index, key }) => {
+                  rowObj[key] = this.cleanPlaceholderMinusNine(
+                    toNumber(row[index]),
+                    key,
+                  );
+                });
+              }
+
+              formattedData.push(rowObj);
+            }
+          } else {
+            // Headless format
+            for (let r = 0; r < rawData.length; r++) {
+              const row = rawData[r];
+              if (!row || !row.length) continue;
+
+              const rawDtVal =
+                row[0] !== null && row[0] !== undefined ? row[0] : row[1];
+              const parsedDate = this.parseAnyDate(rawDtVal);
+              if (!parsedDate) continue;
+
+              const isoTimestamp = parsedDate.toISOString();
+              const combined: any = {
+                fileName: file.name,
+                type: hasAnalog ? 'vrs' : 'awac',
+                datetime: isoTimestamp,
+                date: isoTimestamp,
+                pressure: null,
+                battery: null,
+                heading: null,
+                pitch: null,
+                roll: null,
+                temperature: null,
+                lat: null,
+                lon: null,
                 high_water_level: 0,
               };
-            })
-            .filter((row) => row !== null);
+
+              let binIdx = 1;
+              for (let c = 1; c < row.length - 1; c += 2) {
+                const spd = toNumber(row[c]);
+                const dir = toNumber(row[c + 1]);
+                if (spd !== null || dir !== null) {
+                  combined[`bin_${binIdx}_speed`] = this.cleanPlaceholderMinusNine(
+                    spd,
+                    `bin_${binIdx}_speed`,
+                  );
+                  combined[`bin_${binIdx}_direction`] = this.cleanPlaceholderMinusNine(
+                    dir,
+                    `bin_${binIdx}_direction`,
+                  );
+                  binIdx++;
+                }
+              }
+
+              if (hasAnalog) {
+                analogColumns.forEach(({ index, key }) => {
+                  combined[key] = this.cleanPlaceholderMinusNine(
+                    toNumber(row[index]),
+                    key,
+                  );
+                });
+              }
+
+              formattedData.push(combined);
+            }
+          }
 
           if (!formattedData.length) {
             return reject(`No valid rows found in file "${file.name}".`);
@@ -2198,6 +2996,97 @@ export class ImporterComponent implements OnChanges {
     this.toast.success('Row deleted successfully', 'Success');
   }
 
+  combineDateAndTime(dateVal: any, timeVal: any): string | null {
+    if (
+      dateVal === null ||
+      dateVal === undefined ||
+      String(dateVal).trim() === ''
+    ) {
+      return null;
+    }
+
+    const cleanDateStr = String(dateVal).replace(/^['"]+|['"]+$/g, '').trim();
+
+    // If timeVal is empty or null, but dateVal already has the complete datetime
+    if (timeVal === null || timeVal === undefined || String(timeVal).trim() === '') {
+      if (dateVal instanceof Date && !isNaN(dateVal.getTime())) {
+        const y = dateVal.getUTCFullYear();
+        return y >= 1970 && y <= 2100 ? dateVal.toISOString() : null;
+      }
+      const parsed = this.parseAnyDate(cleanDateStr);
+      if (parsed) {
+        return parsed.toISOString();
+      }
+    }
+
+    let year = 0,
+      month = 0,
+      day = 0;
+
+    if (dateVal instanceof Date) {
+      if (isNaN(dateVal.getTime())) return null;
+      year = dateVal.getUTCFullYear();
+      month = dateVal.getUTCMonth();
+      day = dateVal.getUTCDate();
+    } else {
+      if (/^\d{8}$/.test(cleanDateStr)) {
+        year = parseInt(cleanDateStr.substring(0, 4), 10);
+        month = parseInt(cleanDateStr.substring(4, 6), 10) - 1;
+        day = parseInt(cleanDateStr.substring(6, 8), 10);
+      } else {
+        const d = this.parseAnyDate(cleanDateStr);
+        if (d && !isNaN(d.getTime())) {
+          year = d.getUTCFullYear();
+          month = d.getUTCMonth();
+          day = d.getUTCDate();
+        } else {
+          return null;
+        }
+      }
+    }
+
+    let hours = 0,
+      minutes = 0,
+      seconds = 0;
+
+    if (
+      timeVal !== null &&
+      timeVal !== undefined &&
+      String(timeVal).trim() !== ''
+    ) {
+      if (typeof timeVal === 'number' && timeVal >= 0 && timeVal < 1) {
+        const totalSecs = Math.round(timeVal * 86400);
+        hours = Math.floor(totalSecs / 3600) % 24;
+        minutes = Math.floor((totalSecs % 3600) / 60);
+        seconds = totalSecs % 60;
+      } else {
+        const timeStr = String(timeVal).replace(/^['"]+|['"]+$/g, '').trim();
+        const colonMatch = timeStr.match(
+          /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?/,
+        );
+        if (colonMatch) {
+          hours = parseInt(colonMatch[1], 10);
+          minutes = parseInt(colonMatch[2], 10);
+          seconds = colonMatch[3] ? parseInt(colonMatch[3], 10) : 0;
+        } else {
+          const numTime = Math.floor(Number(timeStr));
+          if (!isNaN(numTime)) {
+            hours = Math.floor(numTime / 10000);
+            minutes = Math.floor((numTime % 10000) / 100);
+            seconds = Math.floor(numTime % 100);
+          }
+        }
+      }
+    }
+
+    if (year < 1970 || year > 2100) return null;
+
+    const resultDate = new Date(
+      Date.UTC(year, month, day, hours, minutes, seconds),
+    );
+    return isNaN(resultDate.getTime()) ? null : resultDate.toISOString();
+  }
+
   convertToTimeFormat(value: number): string {
     const intPart = Math.floor(value); // 155323
     const decimalPart = value - intPart; // 0.99
@@ -2243,7 +3132,22 @@ export class ImporterComponent implements OnChanges {
   }
 
   import() {
+    if (
+      this.qualityIssues.length > 0 &&
+      this.qualityIssues.some((i) => i.userDecision === 'pending')
+    ) {
+      this.toast.warning(
+        'Please complete the review of flagged data quality issues before completing the import.',
+        'Review Required',
+        { timeOut: 3500 }
+      );
+      this.isDataQualityVisible = true;
+      return;
+    }
+
     this.isFilesLoading = true;
+    this.loadingMessage = 'Importing & Storing File...';
+    this.loadingSubMessage = 'Saving survey records, computing depth cells and units...';
     if (!this.FileName) {
       this.toast.warning('Please Enter Folder name', 'Warning');
       this.isFilesLoading = false;
@@ -2295,12 +3199,17 @@ export class ImporterComponent implements OnChanges {
 
     this.http.post(`${this.baseUrl}createFile`, file).subscribe(
       (response: any) => {
+        this.fileDataCache.clear();
         this.toast.success(response.message, 'Success');
 
         this.historyData = [];
         this.FileName = '';
         this.uploaded_files = [];
         this.fileWiseUploadData = {};
+        this.rawPristineFileWiseData = {};
+        this.qualityIssues = [];
+        this.qualitySummary = null;
+        this.isDataQualityVisible = false;
 
         setTimeout(() => {
           this.http.get(`${this.baseUrl}files`).subscribe((response: any) => {
@@ -2319,68 +3228,130 @@ export class ImporterComponent implements OnChanges {
     );
   }
 
+  runDataQualityAnalysis(): void {
+    if (
+      !this.fileWiseUploadData ||
+      Object.keys(this.fileWiseUploadData).length === 0
+    ) {
+      return;
+    }
+    const result = this.qualityService.analyzeDataset(this.fileWiseUploadData);
+    this.qualityIssues = result.issues;
+    this.qualitySummary = result.summary;
+
+    if (this.qualityIssues.length > 0) {
+      this.isDataQualityVisible = true;
+      this.toast.warning(
+        `Data Quality Analysis: Flagged ${this.qualityIssues.length} suspicious or abnormal records.`,
+        'Quality Review Required',
+        { timeOut: 4000 }
+      );
+    } else {
+      this.toast.success(
+        `✅ All ${this.qualitySummary.totalRecordsAnalyzed} records verified with zero quality anomalies.`,
+        'Quality Verified'
+      );
+    }
+  }
+
+  onQualityReviewContinue(event: {
+    reviewedData: { [fileName: string]: any[] };
+    summary: QualitySummary;
+  }): void {
+    this.fileWiseUploadData = event.reviewedData;
+    this.historyData = Object.values(event.reviewedData).flat();
+    this.tableData = [...this.historyData];
+    this.qualitySummary = event.summary;
+    this.isDataQualityVisible = false;
+
+    if (this.selected_filelist) {
+      this.onFileClick(this.selected_filelist.toString());
+    }
+
+    this.toast.success(
+      `Reviewed dataset generated: ${event.summary.recordsToKeep} records retained, ${event.summary.recordsToRemove} removed.`,
+      'Review Applied'
+    );
+  }
+
+  onQualityReviewCancel(): void {
+    this.isDataQualityVisible = false;
+  }
+
   getUploadCellValue(row: any, column: any): any {
-    const name = (column?.name || '').toString();
+    if (!row || !column) return '';
+    const key = column.key;
+    const name = column.name;
 
-    if (name === 'Date') {
-      const raw = row.datetime ?? row.date ?? '';
-      const parsed = this.parseAnyDate(raw);
-      return parsed ? parsed : raw;
+    let val = undefined;
+    if (key && key in row && row[key] !== undefined) {
+      val = row[key];
+    } else if (name && name in row && row[name] !== undefined) {
+      val = row[name];
+    } else {
+      const lowerKey = (key || name || '').toString().toLowerCase().trim();
+      for (const k of Object.keys(row)) {
+        if (k.toLowerCase().trim() === lowerKey) {
+          val = row[k];
+          break;
+        }
+      }
     }
 
-    if (name === 'Battery') {
-      return row.battery ?? '';
+    if (val === undefined) {
+      const lowerName = (name || '').toString().toLowerCase();
+      if (lowerName === 'date' || lowerName === 'datetime') {
+        val = row.datetime ?? row.date;
+      } else if (lowerName === 'battery') {
+        val = row.battery;
+      } else if (lowerName === 'water level' || lowerName === 'pressure') {
+        val = row.pressure;
+      } else if (lowerName === 'pitch') {
+        val = row.pitch;
+      } else if (lowerName === 'roll') {
+        val = row.roll;
+      } else if (lowerName === 'heading') {
+        val = row.heading;
+      } else if (lowerName === 'temperature') {
+        val = row.temperature;
+      } else if (lowerName === 'station') {
+        val = row.station_id;
+      } else if (lowerName === 'lat') {
+        val = row.lat;
+      } else if (lowerName === 'lon') {
+        val = row.lon;
+      } else if (lowerName === 'speed') {
+        val = row.speed;
+      } else if (lowerName === 'direction') {
+        val = row.direction;
+      } else if (lowerName === 'depth') {
+        val = row.depth;
+      } else {
+        const speedMatch = name?.match(/^Speed Bin(\d+)$/i);
+        if (speedMatch) {
+          val = row[`bin_${speedMatch[1]}_speed`];
+        }
+        const dirMatch = name?.match(/^Direction Bin(\d+)$/i);
+        if (dirMatch) {
+          val = row[`bin_${dirMatch[1]}_direction`];
+        }
+      }
     }
 
-    if (name === 'Water Level') {
-      return row.pressure ?? '';
+    if (val === null || val === undefined) return '';
+
+    const colKeyLower = (column.key || column.name || '')
+      .toString()
+      .toLowerCase();
+    if (colKeyLower === 'date' || colKeyLower === 'datetime') {
+      const parsed = this.parseAnyDate(val);
+      return parsed ? parsed : val;
     }
 
-    if (name === 'Pitch') {
-      return row.pitch ?? '';
+    if (colKeyLower === 'depth' && typeof val === 'number') {
+      return val.toFixed(4);
     }
 
-    if (name === 'Roll') {
-      return row.roll ?? '';
-    }
-
-    if (name === 'Heading') {
-      return row.heading ?? '';
-    }
-
-    const speedMatch = name.match(/^Speed Bin(\d+)$/);
-
-    if (speedMatch) {
-      return row[`bin_${speedMatch[1]}_speed`] ?? '';
-    }
-
-    const directionMatch = name.match(/^Direction Bin(\d+)$/);
-
-    if (directionMatch) {
-      return row[`bin_${directionMatch[1]}_direction`] ?? '';
-    }
-
-    // Existing SPC format
-    switch (name) {
-      case 'Station':
-        return row.station_id ?? '';
-
-      case 'Speed':
-        return row.speed ?? '';
-
-      case 'Direction':
-        return row.direction ?? '';
-
-      case 'Depth':
-        if (row.depth === null || row.depth === undefined || row.depth === '')
-          return '';
-        return typeof row.depth === 'number' ? row.depth.toFixed(4) : row.depth;
-
-      case 'Water Level':
-        return row.pressure ?? '';
-
-      default:
-        return '';
-    }
+    return val;
   }
 }

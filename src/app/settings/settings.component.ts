@@ -6,6 +6,7 @@ import { FormsModule } from '@angular/forms';
 import { ToastrService } from 'ngx-toastr';
 import { GlobalConfig } from '../global/app.global';
 import { BaseComponent } from '../base/base.component';
+import { LoaderComponent } from '../widget/loader/loader.component';
 
 interface Folders {
   folder_id: number;
@@ -42,11 +43,12 @@ interface fileData {
 
 @Component({
   selector: 'app-settings',
-  imports: [CommonModule, HttpClientModule, FormsModule],
+  imports: [CommonModule, HttpClientModule, FormsModule, LoaderComponent],
   templateUrl: './settings.component.html',
   styleUrl: './settings.component.css',
 })
 export class SettingsComponent {
+  loading: boolean = false;
   @Input() timezone!: string;
   expandedFolders: boolean[] = [];
   opened_file!: string;
@@ -507,52 +509,60 @@ export class SettingsComponent {
 
   init() {
     this.files_list = [];
+    this.loading = true;
     setTimeout(() => {
-      this.http.get(`${this.baseUrl}allFiles`).subscribe((response: any) => {
-        this.files_list = response['data'];
-        console.log(this.files_list);
-        this.non_processed = [];
-        this.processedFiles = [];
+      this.http.get(`${this.baseUrl}allFiles`).subscribe({
+        next: (response: any) => {
+          this.files_list = response['data'] || [];
+          console.log(this.files_list);
+          this.non_processed = [];
+          this.processedFiles = [];
 
-        this.files_list.forEach((folder) => {
-          const nonProcessedFiles = folder.files.filter(
-            (file) => !file.is_processed
-          );
-          const processedFiles = folder.files.filter(
-            (file) => file.is_processed
-          );
-          const emptyFolders = folder.files.length === 0;
+          this.files_list.forEach((folder) => {
+            const nonProcessedFiles = folder.files.filter(
+              (file) => !file.is_processed
+            );
+            const processedFiles = folder.files.filter(
+              (file) => file.is_processed
+            );
+            const emptyFolders = folder.files.length === 0;
 
-          console.log('Empty:', emptyFolders);
+            console.log('Empty:', emptyFolders);
 
-          // If folder is empty → push directly
-          if (emptyFolders) {
-            this.non_processed.push({
-              ...folder,
-              files: [], // keep empty array
-            });
-            return; // skip rest
-          }
+            // If folder is empty → push directly
+            if (emptyFolders) {
+              this.non_processed.push({
+                ...folder,
+                files: [], // keep empty array
+              });
+              return; // skip rest
+            }
 
-          // If non-processed files exist
-          if (nonProcessedFiles.length > 0) {
-            this.non_processed.push({
-              ...folder,
-              files: nonProcessedFiles,
-            });
-          }
+            // If non-processed files exist
+            if (nonProcessedFiles.length > 0) {
+              this.non_processed.push({
+                ...folder,
+                files: nonProcessedFiles,
+              });
+            }
 
-          // If processed files exist
-          if (processedFiles.length > 0) {
-            this.processedFiles.push({
-              ...folder,
-              files: processedFiles,
-            });
-          }
-        });
+            // If processed files exist
+            if (processedFiles.length > 0) {
+              this.processedFiles.push({
+                ...folder,
+                files: processedFiles,
+              });
+            }
+          });
 
-        this.expandedFolders = this.files_list.map(() => false);
-        this.openSelectedFile();
+          this.expandedFolders = this.files_list.map(() => false);
+          this.openSelectedFile();
+          this.loading = false;
+        },
+        error: (err) => {
+          console.error('Error fetching allFiles:', err);
+          this.loading = false;
+        },
       });
     }, 100);
   }
@@ -600,76 +610,5 @@ export class SettingsComponent {
         timeOut: 2000,
       });
     }
-  }
-
-  exportHeader() {
-    let currentFile: any = null;
-    if (this.selectedFile && this.selectedFile.length > 0) {
-      currentFile = this.selectedFile[0];
-    } else if (this.openedFile && this.openedFile.length > 0) {
-      currentFile = this.openedFile[0];
-    } else if (this.openedFile2 && this.openedFile2.length > 0) {
-      currentFile = this.openedFile2[0];
-    } else if (this.selectedFiles && this.selectedFiles.length > 0) {
-      const sel = this.selectedFiles[0];
-      for (const folder of this.files_list) {
-        const found = folder.files.find((f: any) => f.file_id === sel.file_id);
-        if (found) {
-          currentFile = found;
-          break;
-        }
-      }
-    }
-
-    // Fallback: if dates are missing (e.g., after switching/moving), rehydrate from files_list by id
-    if (
-      currentFile &&
-      (!currentFile.min_date || !currentFile.max_date) &&
-      currentFile.file_id
-    ) {
-      for (const folder of this.files_list) {
-        const found = folder.files.find(
-          (f: any) => f.file_id === currentFile.file_id
-        );
-        if (found) {
-          currentFile = found;
-          break;
-        }
-      }
-    }
-
-    if (currentFile) {
-      const first = `Deployment started date : ${currentFile.min_date}`;
-      const last = `Deployment ended date : ${currentFile.max_date}`;
-      const data = `
-      Column1 = Station ID
-      Column2 = Date/Time
-      Column3 = Current Speed
-      Column4 = Current Direction
-      Column5 = Depth
-      Column6 = Pressure (in bar)
-      Column7 = Battery
-
-      ${first}
-      ${last}
-
-      Selected file: ${currentFile.file_name}`;
-
-      this.writeAndDownload(`${currentFile.file_name}_header.txt`, data);
-    } else {
-      this.toastr.error('No file selected', 'Error', {
-        timeOut: 2000,
-      });
-    }
-  }
-
-  writeAndDownload(name: string, content: string) {
-    const blob = new Blob([content], { type: 'text/plain' });
-    const url = window.URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = name;
-    anchor.click();
-    window.URL.revokeObjectURL(url);
   }
 }
