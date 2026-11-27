@@ -3132,17 +3132,32 @@ export class ImporterComponent implements OnChanges {
   }
 
   import() {
+    // If any quality issues are still pending, proceed with them as 'keep' (or 'acknowledged' for gaps)
     if (
       this.qualityIssues.length > 0 &&
       this.qualityIssues.some((i) => i.userDecision === 'pending')
     ) {
-      this.toast.warning(
-        'Please complete the review of flagged data quality issues before completing the import.',
-        'Review Required',
-        { timeOut: 3500 }
+      for (const issue of this.qualityIssues) {
+        if (issue.userDecision === 'pending') {
+          issue.userDecision =
+            issue.primaryType === 'gap' || !!issue.gapIssue
+              ? 'acknowledged'
+              : 'keep';
+        }
+      }
+      this.fileWiseUploadData = this.qualityService.generateReviewedDataset(
+        this.rawPristineFileWiseData,
+        this.qualityIssues
       );
-      this.isDataQualityVisible = true;
-      return;
+      this.historyData = Object.values(this.fileWiseUploadData).flat();
+      this.tableData = [...this.historyData];
+      this.qualitySummary = this.qualityService.computeSummary(
+        this.qualitySummary
+          ? this.qualitySummary.totalRecordsAnalyzed
+          : this.historyData.length,
+        this.qualityIssues
+      );
+      this.isDataQualityVisible = false;
     }
 
     this.isFilesLoading = true;

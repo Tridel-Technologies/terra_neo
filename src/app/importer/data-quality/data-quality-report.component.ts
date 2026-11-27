@@ -283,12 +283,24 @@ export class DataQualityReportComponent implements OnChanges {
   }
 
   handleContinueImport(): void {
+    // If the user selects continue import without selecting keep, remove, or acknowledge,
+    // proceed all pending issues as 'keep' (or 'acknowledged' for gaps) and move to next step
+    for (const issue of this.issues) {
+      if (issue.userDecision === 'pending') {
+        if (issue.primaryType === 'gap' || !!issue.gapIssue) {
+          issue.userDecision = 'acknowledged';
+        } else {
+          issue.userDecision = 'keep';
+        }
+      }
+    }
+    this.recalculateLiveSummary();
+
     // Generate cleaned dataset according to user decisions
     const reviewedData = this.qualityService.generateReviewedDataset(
       this.originalFileWiseData,
       this.issues
     );
-    this.recalculateLiveSummary();
     this.onContinue.emit({
       reviewedData,
       summary: this.liveSummary!,
