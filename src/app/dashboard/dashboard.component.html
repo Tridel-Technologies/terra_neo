@@ -82,8 +82,14 @@
           <div class="file-icon-box">
             <img [src]="getFileImage(f.file_name)" alt="file" class="file-type-icon" />
           </div>
-          <div class="file-details">
+          <div class="file-details" style="display: flex; flex-direction: column; min-width: 0;">
             <span class="file-name-text" [title]="f.file_name">{{ f.file_name }}</span>
+            <span style="font-size: 10.5px; opacity: 0.72;" [title]="'ADCP Orientation: ' + ((f.orientation || 'downward') | titlecase)">
+              ADCP Orientation: {{ (f.orientation || 'downward') | titlecase }}
+            </span>
+            <span style="font-size: 10px; opacity: 0.65;">
+              Blank: {{ f.blank_space ?? '—' }} | Interval: {{ f.bin_interval ?? '—' }}
+            </span>
           </div>
           <span
             *ngIf="f.is_processed"
@@ -164,6 +170,25 @@
         <div class="station-id">
           <h5 class="title">Station ID</h5>
           <p class="sub-title">{{ selected_data.id || selectedFiles[0]?.file_name || opened_file }}</p>
+        </div>
+        <div class="orientation" *ngIf="selectedFiles.length > 0">
+          <h5 class="title">ADCP Orientation</h5>
+          <p class="sub-title orientation-value">
+            <span class="orientation-pill" [class.upward]="getSelectedFileOrientation().toLowerCase() === 'upward'">
+              <i
+                class="pi"
+                [ngClass]="
+                  getSelectedFileOrientation().toLowerCase() === 'upward'
+                    ? 'pi-arrow-up'
+                    : 'pi-arrow-down'
+                "
+              ></i>
+              {{ getSelectedFileOrientation() | titlecase }}
+            </span>
+          </p>
+          <span style="font-size: 11.5px; opacity: 0.78; margin-top: 4px;">
+            Blank Space: {{ getSelectedFileMeta()?.blank_space ?? '—' }} · Bin Interval: {{ getSelectedFileMeta()?.bin_interval ?? '—' }}
+          </span>
         </div>
         <div class="date-time">
           <h5 class="title">Date & Time</h5>
@@ -254,7 +279,7 @@
             </ng-template>
           </p>
         </div>
-        <div class="lon" [ngStyle]="{
+        <div class="lon" *ngIf="!isLive || hasSensorParams" [ngStyle]="{
             'background-color': isLive ? 'var(--background-secondary)' : ''
           }">
           <div class="separate-bat-depth" *ngIf="!isLive">
@@ -331,17 +356,6 @@
                 selected_data.heading + '°' : 'N/A' }}</span>
             </div>
           </div>
-          <h5 class="title" *ngIf="isLive && !hasSensorParams">Bin Depth</h5>
-          <p class="sub-title" *ngIf="isLive && !hasSensorParams">
-            {{
-            convertcoored(
-            parseFloat(selected_data.depth),
-            depth_unit,
-            unitssTo!.depth
-            )
-            }}
-            {{ unitssTo!.depth }}
-          </p>
         </div>
       </div>
       <div class="centers" [ngStyle]="{ width: isVrs ? '29%' : '33%' }">
@@ -461,7 +475,7 @@
                     <p style="align-self: center;">{{af_tide}}</p>
                 </div> -->
         <div class="battery" *ngIf="isLive">
-          <h5 class="title-tide" style="margin-top: 8%">Battery</h5>
+          <h5 class="title-tide">Battery</h5>
           <div class="bat-live">
             <app-battery [isLive]="isLive" [voltage]="
                 convertcoored(
@@ -471,7 +485,7 @@
                 )
               "></app-battery>
           </div>
-          <p style="align-self: center">
+          <p class="battery-value">
             {{
             convertcoored(
             parseFloat(selected_data.battery),
@@ -480,6 +494,19 @@
             ).toString()
             }}
             {{ unitssTo!.battery }}
+          </p>
+        </div>
+        <div class="bin-depth-card" *ngIf="isLive && !hasSensorParams">
+          <h5 class="title">Bin Depth</h5>
+          <p class="sub-title">
+            {{
+            convertcoored(
+            parseFloat(selected_data.depth),
+            depth_unit,
+            unitssTo!.depth
+            )
+            }}
+            {{ unitssTo!.depth }}
           </p>
         </div>
       </div>

@@ -39,6 +39,9 @@ interface fileData {
   datetime_unit: string;
   min_date: string;
   max_date: string;
+  orientation?: string;
+  blank_space?: string | number | null;
+  bin_interval?: string | number | null;
 }
 
 @Component({

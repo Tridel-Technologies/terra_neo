@@ -23,6 +23,10 @@ interface fileData {
   file_id: number;
   file_name: string;
   is_processed: boolean;
+  orientation?: string;
+  depth?: string | number | null;
+  blank_space?: string | number | null;
+  bin_interval?: string | number | null;
 }
 
 @Component({
@@ -51,6 +55,10 @@ export class ImporterComponent implements OnChanges {
   is_show_import: boolean = false;
   files_list: Folders[] = [];
   allowFolderUpload: boolean = false;
+  adcpOrientation: 'downward' | 'upward' = 'downward';
+  adcpDepth: string | number | null = null;
+  adcpBlankSpace: string | number | null = null;
+  adcpBinInterval: string | number | null = null;
   uploaded_files: string[] = [];
 
   // Data Quality System State
@@ -701,14 +709,25 @@ export class ImporterComponent implements OnChanges {
       files.push(this.selectedFiles[index]);
     }
 
+    let parsedHighWater: string | null = null;
+    if (this.high_water_level) {
+      const hwlDate = new Date(this.high_water_level);
+      if (!isNaN(hwlDate.getTime())) {
+        parsedHighWater = hwlDate.toISOString();
+      }
+    }
+
     let data = {};
     if (this.latlongType === 'dd') {
       data = {
         file_name: files,
         lat: this.latitude,
         lon: this.lon,
-        high_water_level: new Date(this.high_water_level).toISOString(),
+        high_water_level: parsedHighWater,
         unit: this.latlongType,
+        depth: this.adcpDepth,
+        blank_space: this.adcpBlankSpace,
+        bin_interval: this.adcpBinInterval,
       };
     } else {
       const lat = `${this.latDeg},${this.latMin},${this.latSec}`;
@@ -717,8 +736,11 @@ export class ImporterComponent implements OnChanges {
         file_name: files,
         lat: lat,
         lon: lon,
-        high_water_level: new Date(this.high_water_level).toISOString(),
+        high_water_level: parsedHighWater,
         unit: this.latlongType,
+        depth: this.adcpDepth,
+        blank_space: this.adcpBlankSpace,
+        bin_interval: this.adcpBinInterval,
       };
     }
     this.update(data);
@@ -727,12 +749,22 @@ export class ImporterComponent implements OnChanges {
   update(data: any) {
     this.isFilesLoading = true;
     this.loadingMessage = 'Updating File Parameters...';
-    this.loadingSubMessage = 'Saving coordinates and high water time calculations...';
+    this.loadingSubMessage = 'Saving coordinates, ADCP parameters, and high water time...';
     this.http
       .post(`${this.baseUrl}update_values`, data)
       .subscribe({
         next: (response: any) => {
           this.fileDataCache.clear();
+          // Sync saved ADCP metadata into local files_list
+          for (const folder of this.files_list || []) {
+            for (const f of folder.files || []) {
+              if (this.selectedFiles.some((sf: any) => sf.file_id === f.file_id)) {
+                f.depth = data.depth ?? f.depth;
+                f.blank_space = data.blank_space ?? f.blank_space;
+                f.bin_interval = data.bin_interval ?? f.bin_interval;
+              }
+            }
+          }
           this.isFilesLoading = false;
           this.toast.success('Update successful', 'Success');
           this.showoption = true;
@@ -919,19 +951,20 @@ export class ImporterComponent implements OnChanges {
             this.mainPageSize = 1000;
           }
 
-          let maxPressureIndex = 0;
-          let maxPressureValue = parseFloat(this.main_table[0].pressure);
+          let maxPressureIndex = -1;
+          let maxPressureValue = -Infinity;
 
-          for (let i = 1; i < this.main_table.length; i++) {
+          for (let i = 0; i < this.main_table.length; i++) {
             let currentPressure = parseFloat(this.main_table[i].pressure);
-            if (currentPressure > maxPressureValue) {
+            if (!isNaN(currentPressure) && currentPressure > maxPressureValue) {
               maxPressureValue = currentPressure;
               maxPressureIndex = i;
             }
           }
 
-          let maxPressureRow = this.main_table[maxPressureIndex];
-          this.selectedRowIndex = maxPressureIndex;
+          let maxPressureRow =
+            maxPressureIndex >= 0 ? this.main_table[maxPressureIndex] : null;
+          this.selectedRowIndex = maxPressureIndex >= 0 ? maxPressureIndex : 0;
 
           const high = this.main_table.filter(
             (item) => item.high_water_level === 1,
@@ -948,6 +981,31 @@ export class ImporterComponent implements OnChanges {
             this.high_water_level =
               maxPressureRow?.date || maxPressureRow?.datetime || '';
           }
+
+          // Populate ADCP metadata (depth, blank_space, bin_interval) from tb_file or uploaded rows
+          let matchedFileMeta: fileData | undefined;
+          for (const folder of this.files_list || []) {
+            const found = folder.files?.find((f) => f.file_id === file_id);
+            if (found) {
+              matchedFileMeta = found;
+              break;
+            }
+          }
+          const fileRowDepth = this.main_table.find(
+            (r: any) =>
+              r?.depth !== null &&
+              r?.depth !== undefined &&
+              r?.depth !== '' &&
+              !isNaN(Number(r.depth)),
+          )?.depth;
+          this.adcpDepth =
+            matchedFileMeta?.depth !== null &&
+            matchedFileMeta?.depth !== undefined &&
+            matchedFileMeta?.depth !== ''
+              ? matchedFileMeta.depth
+              : (fileRowDepth ?? null);
+          this.adcpBlankSpace = matchedFileMeta?.blank_space ?? null;
+          this.adcpBinInterval = matchedFileMeta?.bin_interval ?? null;
 
           if (!this.isAllRowsShown) {
             const size =
@@ -1405,7 +1463,7 @@ export class ImporterComponent implements OnChanges {
     this.isFilesLoading = true;
     this.loadingMessage = 'Loading Survey Files...';
     this.loadingSubMessage = 'Retrieving files from storage...';
-    window.addEventListener('storage', (e) => {});
+    window.addEventListener('storage', (e) => { });
     this.files_list = [];
     this.http.get(`${this.baseUrl}files`).subscribe({
       next: (response: any) => {
@@ -1456,6 +1514,7 @@ export class ImporterComponent implements OnChanges {
     this.is_show_import = !this.is_show_import;
     this.historyData = [];
     this.FileName = '';
+    this.adcpOrientation = 'downward';
     this.uploaded_files = [];
     this.fileWiseUploadData = {};
     this.rawPristineFileWiseData = {};
@@ -1539,7 +1598,7 @@ export class ImporterComponent implements OnChanges {
           this.historyData = allRows;
           this.tableData = [...allRows];
           this.displayedColumns = this.expectedHeaders;
-          this.rawPristineFileWiseData = fileWiseData; // <- preserve full original raw dataset
+          this.rawPristineFileWiseData = structuredClone(fileWiseData); // <- preserve full original raw dataset
           this.fileWiseUploadData = fileWiseData; // <- store for import step
           this.uploaded_files.forEach((fileName) => {
             this.getHighWaterLevel(fileName);
@@ -1703,6 +1762,34 @@ export class ImporterComponent implements OnChanges {
   async processFile(file: File): Promise<{ fileName: string; data: any[] }> {
     return new Promise((resolve, reject) => {
       const fileExtension = file.name.split('.').pop()?.toLowerCase();
+
+      // ✅ Handle Nortek Aquadopp Profiler (.prf) binary files
+      if (fileExtension === 'prf') {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const buffer = e.target?.result as ArrayBuffer;
+            if (!buffer || buffer.byteLength === 0) {
+              return reject(`File "${file.name}" is empty.`);
+            }
+            const parsedRows = this.parsePrfFile(buffer, file.name);
+            if (parsedRows.length === 0) {
+              return reject(
+                `No valid Aquadopp velocity records found in "${file.name}".`,
+              );
+            }
+            if (!this.uploaded_files.includes(file.name)) {
+              this.uploaded_files.push(file.name);
+            }
+            resolve({ fileName: file.name, data: parsedRows });
+          } catch (err: any) {
+            reject(err?.message || `Error parsing PRF file: ${file.name}`);
+          }
+        };
+        reader.onerror = () => reject(`Failed to read file: ${file.name}`);
+        reader.readAsArrayBuffer(file);
+        return;
+      }
 
       // ✅ Handle NMEA files separately
       if (fileExtension === 'nmea') {
@@ -1996,9 +2083,9 @@ export class ImporterComponent implements OnChanges {
                   combined[`bin_${bin}_direction`] =
                     directionIndex !== undefined
                       ? this.cleanPlaceholderMinusNine(
-                          toNumber(row[directionIndex]),
-                          `bin_${bin}_direction`,
-                        )
+                        toNumber(row[directionIndex]),
+                        `bin_${bin}_direction`,
+                      )
                       : null;
                 }
 
@@ -2026,8 +2113,8 @@ export class ImporterComponent implements OnChanges {
                           : rawVal !== undefined &&
                             rawVal !== null &&
                             String(rawVal).trim() !== ''
-                          ? String(rawVal).trim()
-                          : null;
+                            ? String(rawVal).trim()
+                            : null;
                       combined[cleanKey] = this.cleanPlaceholderMinusNine(
                         val,
                         cleanKey,
@@ -2293,9 +2380,9 @@ export class ImporterComponent implements OnChanges {
                   combined[`bin_${bin}_direction`] =
                     directionIndex !== undefined
                       ? this.cleanPlaceholderMinusNine(
-                          toNumber(get(directionIndex)),
-                          `bin_${bin}_direction`,
-                        )
+                        toNumber(get(directionIndex)),
+                        `bin_${bin}_direction`,
+                      )
                       : null;
                 });
 
@@ -2323,8 +2410,8 @@ export class ImporterComponent implements OnChanges {
                           : rawVal !== undefined &&
                             rawVal !== null &&
                             String(rawVal).trim() !== ''
-                          ? String(rawVal).trim()
-                          : null;
+                            ? String(rawVal).trim()
+                            : null;
                       combined[cleanKey] = this.cleanPlaceholderMinusNine(
                         val,
                         cleanKey,
@@ -2881,6 +2968,64 @@ export class ImporterComponent implements OnChanges {
       );
     }
   }
+  private removeItemsFromDataset(
+    dataset: { [fileName: string]: any[] },
+    fileKey: string,
+    itemsToDelete: any[],
+  ): void {
+    if (
+      !fileKey ||
+      !dataset[fileKey] ||
+      !Array.isArray(dataset[fileKey]) ||
+      itemsToDelete.length === 0
+    ) {
+      return;
+    }
+    const serializedTargets = new Set(
+      itemsToDelete.map((item) => JSON.stringify(item)),
+    );
+    dataset[fileKey] = dataset[fileKey].filter(
+      (fItem: any) => !serializedTargets.has(JSON.stringify(fItem)),
+    );
+  }
+
+  private applyUnitConversions(dataset: { [fileName: string]: any[] }): void {
+    const unitFieldMap = {
+      pressure: 'waterLevel',
+      speed: 'currentSpeed',
+      direction: 'currentDirection',
+      battery: 'battery',
+      depth: 'depth',
+    };
+    Object.keys(dataset).forEach((fileName) => {
+      const rows = dataset[fileName];
+      if (!Array.isArray(rows)) return;
+      rows.forEach((row: any) => {
+        Object.entries(unitFieldMap).forEach(([field, unitKey]) => {
+          // Skip if either unit is missing
+          if (
+            this.selectedUnitsFrom[unitKey] !== undefined &&
+            this.selectedUnitsTo[unitKey] !== undefined &&
+            this.selectedUnitsFrom[unitKey] !== this.selectedUnitsTo[unitKey]
+          ) {
+            // Only convert if value is not null/undefined/empty
+            if (
+              row[field] !== null &&
+              row[field] !== undefined &&
+              row[field] !== ''
+            ) {
+              row[field] = this.convertValues(
+                Number(row[field]),
+                this.selectedUnitsFrom[unitKey],
+                this.selectedUnitsTo[unitKey],
+              );
+            }
+          }
+        });
+      });
+    });
+  }
+
   deleteMulti() {
     const confirmed = confirm(
       'Are you sure you want to delete the selected rows?',
@@ -2923,20 +3068,14 @@ export class ImporterComponent implements OnChanges {
       this.historyData.splice(idx, 1);
     }
 
-    // 6. Also remove these items from fileWiseUploadData[fileKey] (if present)
+    // 6. Also remove these items from fileWiseUploadData[fileKey] and rawPristineFileWiseData[fileKey]
     const fileKey = this.selected_filelist?.toString();
-    if (
-      fileKey &&
-      this.fileWiseUploadData[fileKey] &&
-      Array.isArray(this.fileWiseUploadData[fileKey])
-    ) {
-      this.fileWiseUploadData[fileKey] = this.fileWiseUploadData[
-        fileKey
-      ].filter(
-        (fItem: any) =>
-          !itemsToDelete.some(
-            (t) => JSON.stringify(t) === JSON.stringify(fItem),
-          ),
+    if (fileKey) {
+      this.removeItemsFromDataset(this.fileWiseUploadData, fileKey, itemsToDelete);
+      this.removeItemsFromDataset(
+        this.rawPristineFileWiseData,
+        fileKey,
+        itemsToDelete,
       );
     }
 
@@ -2973,20 +3112,14 @@ export class ImporterComponent implements OnChanges {
         this.historyData.splice(originalIndex, 1);
       }
 
-      // Remove from fileWiseUploadData as well
+      // Remove from fileWiseUploadData and rawPristineFileWiseData as well
       const fileKey = this.selected_filelist.toString();
-      if (
-        this.fileWiseUploadData[fileKey] &&
-        Array.isArray(this.fileWiseUploadData[fileKey])
-      ) {
-        const fileArray = this.fileWiseUploadData[fileKey];
-        const fileArrayIndex = fileArray.findIndex(
-          (item: any) => JSON.stringify(item) === JSON.stringify(itemToDelete),
-        );
-        if (fileArrayIndex > -1) {
-          fileArray.splice(fileArrayIndex, 1);
-        }
-      }
+      this.removeItemsFromDataset(this.fileWiseUploadData, fileKey, [
+        itemToDelete,
+      ]);
+      this.removeItemsFromDataset(this.rawPristineFileWiseData, fileKey, [
+        itemToDelete,
+      ]);
 
       // Now update the filtered list
       this.filterhistorydata = this.historyData.filter(
@@ -3169,48 +3302,23 @@ export class ImporterComponent implements OnChanges {
       return;
     }
     this.files_list = [];
+    // Conversion logic before API call (applied to both processed and raw datasets)
+    this.applyUnitConversions(this.fileWiseUploadData);
+    this.applyUnitConversions(this.rawPristineFileWiseData);
+
+    const fileNames =
+      Object.keys(this.rawPristineFileWiseData).length > 0
+        ? Object.keys(this.rawPristineFileWiseData)
+        : Object.keys(this.fileWiseUploadData);
     const file = {
       folder_name: this.FileName,
-      file_name: Object.keys(this.fileWiseUploadData),
+      file_name: fileNames,
       data: this.fileWiseUploadData,
+      raw_data: this.rawPristineFileWiseData,
+      orientation: this.adcpOrientation,
       unitsFrom: this.selectedUnitsFrom,
       unitsTo: this.selectedUnitsTo,
     };
-
-    // Conversion logic before API call
-    const unitFieldMap = {
-      pressure: 'waterLevel',
-      speed: 'currentSpeed',
-      direction: 'currentDirection',
-      battery: 'battery',
-      depth: 'depth',
-    };
-    Object.keys(this.fileWiseUploadData).forEach((fileName) => {
-      const rows = this.fileWiseUploadData[fileName];
-      rows.forEach((row: any) => {
-        Object.entries(unitFieldMap).forEach(([field, unitKey]) => {
-          // Skip if either unit is missing
-          if (
-            this.selectedUnitsFrom[unitKey] !== undefined &&
-            this.selectedUnitsTo[unitKey] !== undefined &&
-            this.selectedUnitsFrom[unitKey] !== this.selectedUnitsTo[unitKey]
-          ) {
-            // Only convert if value is not null/undefined/empty
-            if (
-              row[field] !== null &&
-              row[field] !== undefined &&
-              row[field] !== ''
-            ) {
-              row[field] = this.convertValues(
-                Number(row[field]),
-                this.selectedUnitsFrom[unitKey],
-                this.selectedUnitsTo[unitKey],
-              );
-            }
-          }
-        });
-      });
-    });
 
     this.http.post(`${this.baseUrl}createFile`, file).subscribe(
       (response: any) => {
@@ -3219,6 +3327,7 @@ export class ImporterComponent implements OnChanges {
 
         this.historyData = [];
         this.FileName = '';
+        this.adcpOrientation = 'downward';
         this.uploaded_files = [];
         this.fileWiseUploadData = {};
         this.rawPristineFileWiseData = {};
@@ -3291,6 +3400,171 @@ export class ImporterComponent implements OnChanges {
 
   onQualityReviewCancel(): void {
     this.isDataQualityVisible = false;
+  }
+
+  /**
+   * Parses a Nortek Aquadopp Profiler (.prf) binary file into structured rows
+   * compatible with the importer pipeline and dynamic backend tables.
+   */
+  private parsePrfFile(buffer: ArrayBuffer, fileName: string): any[] {
+    const view = new DataView(buffer);
+    const len = buffer.byteLength;
+    const bcd = (b: number): number => ((b >> 4) * 10) + (b & 0x0f);
+
+    let nBins = 0;
+    let coordSystem = 0; // 0 = ENU, 1 = XYZ, 2 = BEAM
+    let transMatrix: number[] | null = null; // 3x3 row-major matrix from Head Config (0x04)
+
+    const verifyChecksum = (offset: number, sizeBytes: number): boolean => {
+      if (sizeBytes < 6 || offset + sizeBytes > len) return false;
+      let sum = 0xb58c;
+      for (let i = 0; i < sizeBytes - 2; i += 2) {
+        sum = (sum + view.getUint16(offset + i, true)) & 0xffff;
+      }
+      const expected = view.getUint16(offset + sizeBytes - 2, true);
+      return sum === expected;
+    };
+
+    const rows: any[] = [];
+    let offset = 0;
+
+    while (offset <= len - 4) {
+      if (view.getUint8(offset) !== 0xa5) {
+        offset++;
+        continue;
+      }
+
+      const id = view.getUint8(offset + 1);
+      const sizeWords = view.getUint16(offset + 2, true);
+      const sizeBytes = sizeWords * 2;
+
+      if (sizeBytes < 6 || offset + sizeBytes > len || !verifyChecksum(offset, sizeBytes)) {
+        offset++;
+        continue;
+      }
+
+      if (id === 0x04 && sizeBytes >= 196) {
+        // Head Configuration: 3x3 Transformation Matrix starts at byte offset 178 (int16 / 4096)
+        transMatrix = [];
+        for (let i = 0; i < 9; i++) {
+          transMatrix.push(view.getInt16(offset + 178 + i * 2, true) / 4096.0);
+        }
+      } else if (id === 0x00 && sizeBytes >= 36) {
+        // User Configuration: CoordSystem at offset 32, NBins at offset 34
+        coordSystem = view.getUint16(offset + 32, true);
+        nBins = view.getUint16(offset + 34, true);
+      } else if (id === 0x21 && sizeBytes >= 32) {
+        // Aquadopp Profiler Velocity Data
+        const binCount = nBins > 0 ? nBins : Math.floor((sizeBytes - 32) / 9);
+        if (binCount <= 0 || 30 + binCount * 9 + 2 > sizeBytes) {
+          offset += sizeBytes;
+          continue;
+        }
+
+        const minute = bcd(view.getUint8(offset + 4));
+        const second = bcd(view.getUint8(offset + 5));
+        const day = bcd(view.getUint8(offset + 6));
+        const hour = bcd(view.getUint8(offset + 7));
+        const year = 2000 + bcd(view.getUint8(offset + 8));
+        const month = bcd(view.getUint8(offset + 9));
+
+        const dt = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+        if (isNaN(dt.getTime())) {
+          offset += sizeBytes;
+          continue;
+        }
+        const isoTimestamp = dt.toISOString();
+
+        const battery = Number((view.getUint16(offset + 14, true) * 0.1).toFixed(2));
+        const heading = Number((view.getInt16(offset + 18, true) * 0.1).toFixed(2));
+        const pitch = Number((view.getInt16(offset + 20, true) * 0.1).toFixed(2));
+        const roll = Number((view.getInt16(offset + 22, true) * 0.1).toFixed(2));
+
+        const pMSB = view.getUint8(offset + 24);
+        const pLSW = view.getUint16(offset + 26, true);
+        const pressure = Number((((pMSB << 16) | pLSW) * 0.001).toFixed(4));
+        const temperature = Number((view.getInt16(offset + 28, true) * 0.01).toFixed(2));
+
+        const row: any = {
+          fileName,
+          type: 'awac',
+          datetime: isoTimestamp,
+          date: isoTimestamp,
+          battery,
+          heading,
+          pitch,
+          roll,
+          pressure,
+          temperature,
+          lat: null,
+          lon: null,
+          high_water_level: 0,
+        };
+
+        const velBase = offset + 30;
+        const hRad = ((heading - 90) * Math.PI) / 180;
+        const pRad = (pitch * Math.PI) / 180;
+        const rRad = (roll * Math.PI) / 180;
+
+        for (let b = 0; b < binCount; b++) {
+          const raw1 = view.getInt16(velBase + b * 2, true);
+          const raw2 = view.getInt16(velBase + binCount * 2 + b * 2, true);
+          const raw3 = view.getInt16(velBase + binCount * 4 + b * 2, true);
+
+          if (raw1 === -32768 || raw2 === -32768) {
+            row[`bin_${b + 1}_speed`] = null;
+            row[`bin_${b + 1}_direction`] = null;
+            continue;
+          }
+
+          let v1 = raw1 * 0.001;
+          let v2 = raw2 * 0.001;
+          let v3 = raw3 === -32768 ? 0 : raw3 * 0.001;
+
+          // Convert BEAM -> XYZ if needed
+          if (coordSystem === 2 && transMatrix) {
+            const x = transMatrix[0] * v1 + transMatrix[1] * v2 + transMatrix[2] * v3;
+            const y = transMatrix[3] * v1 + transMatrix[4] * v2 + transMatrix[5] * v3;
+            const z = transMatrix[6] * v1 + transMatrix[7] * v2 + transMatrix[8] * v3;
+            v1 = x;
+            v2 = y;
+            v3 = z;
+          }
+
+          // Convert XYZ -> ENU if needed
+          let east = v1;
+          let north = v2;
+          if (coordSystem === 1 || coordSystem === 2) {
+            const ch = Math.cos(hRad);
+            const sh = Math.sin(hRad);
+            const cp = Math.cos(pRad);
+            const sp = Math.sin(pRad);
+            const cr = Math.cos(rRad);
+            const sr = Math.sin(rRad);
+            east =
+              (ch * cp) * v1 +
+              (ch * sp * sr - sh * cr) * v2 +
+              (ch * sp * cr + sh * sr) * v3;
+            north =
+              (sh * cp) * v1 +
+              (sh * sp * sr + ch * cr) * v2 +
+              (sh * sp * cr - ch * sr) * v3;
+          }
+
+          const speed = Math.sqrt(east * east + north * north);
+          const direction = ((Math.atan2(east, north) * 180) / Math.PI + 360) % 360;
+
+          row[`bin_${b + 1}_speed`] = Number(speed.toFixed(4));
+          row[`bin_${b + 1}_direction`] = Number(direction.toFixed(2));
+        }
+
+        rows.push(row);
+      }
+
+      offset += sizeBytes;
+    }
+
+    return rows;
   }
 
   getUploadCellValue(row: any, column: any): any {

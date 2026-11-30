@@ -1,9 +1,9 @@
 const { Pool } = require("pg");
 
 const pool = new Pool({
-  database: "inho_v2_db",
-  user: "postgres",
-  password: "Tridel@navitas@2025",
+  database: "terra-neo-v2",
+  user: "sa",
+  password: "Tridel@2025",
   port: "5432",
   host: "localhost",
 });
@@ -15,6 +15,10 @@ const ensureLatLonColumnsExist = async () => {
     await pool.query(`
       ALTER TABLE tb_file ADD COLUMN IF NOT EXISTS min_date TIMESTAMPTZ;
       ALTER TABLE tb_file ADD COLUMN IF NOT EXISTS max_date TIMESTAMPTZ;
+      ALTER TABLE tb_file ADD COLUMN IF NOT EXISTS orientation TEXT DEFAULT 'downward';
+      ALTER TABLE tb_file ADD COLUMN IF NOT EXISTS depth TEXT;
+      ALTER TABLE tb_file ADD COLUMN IF NOT EXISTS blank_space TEXT;
+      ALTER TABLE tb_file ADD COLUMN IF NOT EXISTS bin_interval TEXT;
       CREATE INDEX IF NOT EXISTS idx_tb_file_folder_id ON tb_file(folder_id);
     `);
 
@@ -34,7 +38,9 @@ const ensureLatLonColumnsExist = async () => {
     `);
 
     for (const row of missingColsRes.rows) {
-      await pool.query(`ALTER TABLE "${row.table_name}" ADD COLUMN IF NOT EXISTS "${row.column_name}" TEXT;`);
+      await pool.query(
+        `ALTER TABLE "${row.table_name}" ADD COLUMN IF NOT EXISTS "${row.column_name}" TEXT;`,
+      );
     }
   } catch (err) {
     console.error("Migration error ensuring columns:", err.message);

@@ -21,7 +21,8 @@
         </div>
       </div>
       <span class="folder-total-badge" title="Total Folders">{{ files_list.length || 0 }}</span>
-      <svg width="0" height="0" style="position: absolute; width: 0; height: 0; pointer-events: none;" aria-hidden="true">
+      <svg width="0" height="0" style="position: absolute; width: 0; height: 0; pointer-events: none;"
+        aria-hidden="true">
         <defs>
           <linearGradient id="folderGradOpen" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stop-color="#4194ff" />
@@ -39,19 +40,21 @@
       </svg>
     </div>
 
-    <div
-      class="folder"
-      [class.folder-expanded]="expandedFolders[i]"
-      *ngFor="let folder of files_list; let i = index"
-    >
+    <div class="folder" [class.folder-expanded]="expandedFolders[i]" *ngFor="let folder of files_list; let i = index">
       <div class="folder-header" (click)="toggleFolder(i, folder.folder_id)">
         <div class="folder-icon-wrapper" [class.folder-open]="expandedFolders[i]">
-          <svg *ngIf="expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z" fill="url(#folderGradOpen)" />
+          <svg *ngIf="expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none"
+            xmlns="http://www.w3.org/2000/svg">
+            <path
+              d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z"
+              fill="url(#folderGradOpen)" />
             <path d="M2.5 10H21.5L19.5 19H4.5L2.5 10Z" fill="url(#folderGradFront)" opacity="0.9" />
           </svg>
-          <svg *ngIf="!expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z" fill="url(#folderGradClosed)" />
+          <svg *ngIf="!expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none"
+            xmlns="http://www.w3.org/2000/svg">
+            <path
+              d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z"
+              fill="url(#folderGradClosed)" />
           </svg>
         </div>
 
@@ -75,23 +78,21 @@
       </div>
 
       <div class="file-list" *ngIf="expandedFolders[i]">
-        <div
-          *ngFor="let f of folder.files"
-          class="file-item-wrapper"
-          [ngClass]="getFileClass(f.file_name, f.file_id)"
-          (click)="toggleFileSelection(f.file_name, $event, f.file_id)"
-        >
+        <div *ngFor="let f of folder.files" class="file-item-wrapper" [ngClass]="getFileClass(f.file_name, f.file_id)"
+          (click)="toggleFileSelection(f.file_name, $event, f.file_id)">
           <div class="file-icon-box">
             <img [src]="getFileImage(f.file_name)" alt="file" class="file-type-icon" />
           </div>
-          <div class="file-details">
+          <div class="file-details" style="display: flex; flex-direction: column; min-width: 0;">
             <span class="file-name-text" [title]="f.file_name">{{ f.file_name }}</span>
+            <span style="font-size: 10.5px; opacity: 0.72;" [title]="'ADCP Orientation: ' + ((f.orientation || 'downward') | titlecase)">
+              ADCP Orientation: {{ (f.orientation || 'downward') | titlecase }}
+            </span>
+            <span style="font-size: 10px; opacity: 0.65;">
+              Blank: {{ f.blank_space ?? '—' }} | Interval: {{ f.bin_interval ?? '—' }}
+            </span>
           </div>
-          <span
-            *ngIf="f.is_processed"
-            class="processed-badge"
-            title="Processed Dataset Ready"
-          >
+          <span *ngIf="f.is_processed" class="processed-badge" title="Processed Dataset Ready">
             <i class="pi pi-bolt"></i>
           </span>
         </div>
@@ -178,169 +179,88 @@
       <div class="bod" *ngIf="main_table.length > 0">
         <div class="coordinates">
           <div class="latlong-tabs">
-            <button
-              class="latlong-tab"
-              [class.active]="latlongType === 'dd'"
-              (click)="latlongType = 'dd'"
-              type="button"
-            >
+            <button class="latlong-tab" [class.active]="latlongType === 'dd'" (click)="latlongType = 'dd'"
+              type="button">
               DD
             </button>
-            <button
-              class="latlong-tab"
-              [class.active]="latlongType === 'dms'"
-              (click)="latlongType = 'dms'"
-              type="button"
-            >
+            <button class="latlong-tab" [class.active]="latlongType === 'dms'" (click)="latlongType = 'dms'"
+              type="button">
               DMS
             </button>
           </div>
           <h4 *ngIf="latlongType === 'dms'">Lat (DMS)</h4>
           <div style="display: flex; gap: 15px" *ngIf="latlongType === 'dms'">
-            <input
-              type="number"
-              autocomplete="off"
-              data-1p-ignore="true"
-              data-lpignore="true"
-              placeholder="Deg"
-              min="0"
-              max="90"
-              [(ngModel)]="latDeg"
-            />
-            <input
-              type="number"
-              autocomplete="off"
-              data-1p-ignore="true"
-              data-lpignore="true"
-              placeholder="Min"
-              min="0"
-              max="59"
-              [(ngModel)]="latMin"
-            />
-            <input
-              type="number"
-              autocomplete="off"
-              data-1p-ignore="true"
-              data-lpignore="true"
-              placeholder="Sec"
-              min="0"
-              max="59.999"
-              step="any"
-              [(ngModel)]="latSec"
-            />
+            <input type="number" autocomplete="off" data-1p-ignore="true" data-lpignore="true" placeholder="Deg" min="0"
+              max="90" [(ngModel)]="latDeg" />
+            <input type="number" autocomplete="off" data-1p-ignore="true" data-lpignore="true" placeholder="Min" min="0"
+              max="59" [(ngModel)]="latMin" />
+            <input type="number" autocomplete="off" data-1p-ignore="true" data-lpignore="true" placeholder="Sec" min="0"
+              max="59.999" step="any" [(ngModel)]="latSec" />
           </div>
 
-          <div
-            *ngIf="latDeg! > 90 || latMin! >= 60 || latSec! >= 60"
-            class="error1"
-          >
+          <div *ngIf="latDeg! > 90 || latMin! >= 60 || latSec! >= 60" class="error1">
             Invalid Latitude DMS values.
           </div>
           <h4 *ngIf="latlongType === 'dms'">Long (DMS)</h4>
           <div style="display: flex; gap: 15px" *ngIf="latlongType === 'dms'">
-            <input
-              type="number"
-              autocomplete="off"
-              data-1p-ignore="true"
-              data-lpignore="true"
-              placeholder="Deg"
-              min="0"
-              max="180"
-              [(ngModel)]="lonDeg"
-            />
-            <input
-              type="number"
-              autocomplete="off"
-              data-1p-ignore="true"
-              data-lpignore="true"
-              placeholder="Min"
-              min="0"
-              max="59"
-              [(ngModel)]="lonMin"
-            />
-            <input
-              type="number"
-              autocomplete="off"
-              data-1p-ignore="true"
-              data-lpignore="true"
-              placeholder="Sec"
-              min="0"
-              max="59.999"
-              step="any"
-              [(ngModel)]="lonSec"
-            />
+            <input type="number" autocomplete="off" data-1p-ignore="true" data-lpignore="true" placeholder="Deg" min="0"
+              max="180" [(ngModel)]="lonDeg" />
+            <input type="number" autocomplete="off" data-1p-ignore="true" data-lpignore="true" placeholder="Min" min="0"
+              max="59" [(ngModel)]="lonMin" />
+            <input type="number" autocomplete="off" data-1p-ignore="true" data-lpignore="true" placeholder="Sec" min="0"
+              max="59.999" step="any" [(ngModel)]="lonSec" />
           </div>
 
-          <div
-            *ngIf="lonDeg! > 180 || lonMin! >= 60 || lonSec! >= 60"
-            class="error"
-          >
+          <div *ngIf="lonDeg! > 180 || lonMin! >= 60 || lonSec! >= 60" class="error">
             Invalid Longitude DMS values.
           </div>
-          <div
-            class="inputssss"
-            *ngIf="latlongType === 'dd'"
-            style="width: 100%"
-          >
+          <div class="inputssss" *ngIf="latlongType === 'dd'" style="width: 100%">
             <h4 *ngIf="latlongType === 'dd'">Lat (DD)</h4>
-            <input
-              type="number"
-              autocomplete="off"
-              data-1p-ignore="true"
-              data-lpignore="true"
-              step="any"
-              min="-90"
-              max="90"
-              placeholder="Latitude (-90 to 90)"
-              [(ngModel)]="latitude"
-              name="latitude"
-              #lat="ngModel"
-            />
+            <input type="number" autocomplete="off" data-1p-ignore="true" data-lpignore="true" step="any" min="-90"
+              max="90" placeholder="Latitude (-90 to 90)" [(ngModel)]="latitude" name="latitude" #lat="ngModel" />
             <div *ngIf="lat.invalid && latlongType === 'dd'" class="error2">
               Latitude must be between -90° and +90°.
             </div>
             <h4 *ngIf="latlongType === 'dd'">Long (DD)</h4>
-            <input
-              type="number"
-              autocomplete="off"
-              data-1p-ignore="true"
-              data-lpignore="true"
-              step="any"
-              min="-180"
-              max="180"
-              placeholder="Longitude (-180 to 180)"
-              [(ngModel)]="lon"
-              name="longitude"
-              #long="ngModel"
-            />
+            <input type="number" autocomplete="off" data-1p-ignore="true" data-lpignore="true" step="any" min="-180"
+              max="180" placeholder="Longitude (-180 to 180)" [(ngModel)]="lon" name="longitude" #long="ngModel" />
             <div *ngIf="long.invalid && latlongType === 'dd'" class="error3">
               Longitude must be between -180° and +180°.
             </div>
           </div>
-          <div style="margin-top: 15px">
-            <h4 *ngIf="!isMulti">Select High Water Time</h4>
-            <input
-              type="text"
-              autocomplete="off"
-              data-1p-ignore="true"
-              data-lpignore="true"
-              [value]="
-                high_water_level | date : 'dd-MM-yyyy HH:mm:ss' : timezone
-              "
-              *ngIf="!isMulti"
-              readonly
-            />
-            <!-- <select name="waterlevel" id="" *ngIf="!isMulti">
-                        <option value="1">-- Please Select High Water Level from Table - -></option>
-                        <option value="2">one</option>
-                        <option value="3">two</option>
-                    </select> -->
-            <!-- <div class="spacer"></div> -->
-            <button
-              class="update"
-              style="margin-left: 8%"
-              (click)="update_Values()"
-            >
+          <div style="margin-top: 15px; width: 100%;">
+            <h4 *ngIf="!isMulti">High Water Time (Optional)</h4>
+            <div style="display: flex; align-items: center; gap: 6px;" *ngIf="!isMulti">
+              <input type="text" autocomplete="off" data-1p-ignore="true" data-lpignore="true"
+                placeholder="Optional - click a row if applicable"
+                [value]="high_water_level ? (high_water_level | date : 'dd-MM-yyyy HH:mm:ss' : timezone) : ''"
+                readonly />
+              <button *ngIf="high_water_level" type="button" (click)="high_water_level = ''"
+                title="Clear High Water Time"
+                style="padding: 4px 8px; border-radius: 6px; border: 1px solid #cbd5e1; background: transparent; cursor: pointer;">
+                ×
+              </button>
+            </div>
+
+            <div style="margin-top: 12px; display: flex; flex-direction: column; gap: 8px;">
+              <div>
+                <h4 style="margin: 0 0 4px 0;">Depth</h4>
+                <input type="number" step="any" autocomplete="off" data-1p-ignore="true" data-lpignore="true"
+                  placeholder="Depth" [(ngModel)]="adcpDepth" />
+              </div>
+              <div>
+                <h4 style="margin: 0 0 4px 0;">Blank Space</h4>
+                <input type="number" step="any" autocomplete="off" data-1p-ignore="true" data-lpignore="true"
+                  placeholder="Blank Space" [(ngModel)]="adcpBlankSpace" />
+              </div>
+              <div>
+                <h4 style="margin: 0 0 4px 0;">Bin Interval</h4>
+                <input type="number" step="any" autocomplete="off" data-1p-ignore="true" data-lpignore="true"
+                  placeholder="Bin Interval" [(ngModel)]="adcpBinInterval" />
+              </div>
+            </div>
+
+            <button class="update" style="margin-top: 14px;" (click)="update_Values()">
               Update
             </button>
           </div>
@@ -358,28 +278,21 @@
                 </tr>
               </thead>
               <tbody>
-                <tr
-                  *ngFor="
+                <tr *ngFor="
                     let row of mainVisibleRows;
                     let pageIdx = index;
                     trackBy: trackByRowId
-                  "
-                  (click)="onRowClick(row, getGlobalRowIndex(pageIdx))"
-                  [class.selected]="
+                  " (click)="onRowClick(row, getGlobalRowIndex(pageIdx))" [class.selected]="
                     selectedRowIndex === getGlobalRowIndex(pageIdx)
-                  "
-                  [attr.id]="'row-' + getGlobalRowIndex(pageIdx)"
-                >
-                  <td
-                    *ngFor="
+                  " [attr.id]="'row-' + getGlobalRowIndex(pageIdx)">
+                  <td *ngFor="
                       let column of active_headers
-                    "
-                  >
+                    ">
                     {{
-                      formatMainCell(
-                        row,
-                        column
-                      )
+                    formatMainCell(
+                    row,
+                    column
+                    )
                     }}
                   </td>
                 </tr>
@@ -389,52 +302,34 @@
 
           <div class="main-table-pagination" *ngIf="main_table.length > 0">
             <div class="pagination-info">
-              Showing {{ isAllRowsShown ? 1 : ((mainCurrentPage - 1) * (mainPageSize === 'all' ? main_table.length : mainPageSize)) + 1 }} to {{ isAllRowsShown ? main_table.length : Math.min(mainCurrentPage * (mainPageSize === 'all' ? main_table.length : mainPageSize), main_table.length) }} of {{ main_table.length }} rows
+              Showing {{ isAllRowsShown ? 1 : ((mainCurrentPage - 1) * (mainPageSize === 'all' ? main_table.length :
+              mainPageSize)) + 1 }} to {{ isAllRowsShown ? main_table.length : Math.min(mainCurrentPage * (mainPageSize
+              === 'all' ? main_table.length : mainPageSize), main_table.length) }} of {{ main_table.length }} rows
             </div>
             <div class="pagination-actions" *ngIf="!isAllRowsShown">
-              <button
-                class="pagination-btn"
-                [disabled]="mainCurrentPage === 1"
-                (click)="setMainPage(1)"
-                title="First Page"
-              >
+              <button class="pagination-btn" [disabled]="mainCurrentPage === 1" (click)="setMainPage(1)"
+                title="First Page">
                 &laquo;
               </button>
-              <button
-                class="pagination-btn"
-                [disabled]="mainCurrentPage === 1"
-                (click)="previousMainPage()"
-                title="Previous Page"
-              >
+              <button class="pagination-btn" [disabled]="mainCurrentPage === 1" (click)="previousMainPage()"
+                title="Previous Page">
                 &lsaquo;
               </button>
               <span class="pagination-current">
                 Page {{ mainCurrentPage }} of {{ mainTotalPages }}
               </span>
-              <button
-                class="pagination-btn"
-                [disabled]="mainCurrentPage === mainTotalPages"
-                (click)="nextMainPage()"
-                title="Next Page"
-              >
+              <button class="pagination-btn" [disabled]="mainCurrentPage === mainTotalPages" (click)="nextMainPage()"
+                title="Next Page">
                 &rsaquo;
               </button>
-              <button
-                class="pagination-btn"
-                [disabled]="mainCurrentPage === mainTotalPages"
-                (click)="setMainPage(mainTotalPages)"
-                title="Last Page"
-              >
+              <button class="pagination-btn" [disabled]="mainCurrentPage === mainTotalPages"
+                (click)="setMainPage(mainTotalPages)" title="Last Page">
                 &raquo;
               </button>
             </div>
             <div class="pagination-right-tools">
-              <button
-                *ngIf="selectedRowIndex !== null && selectedRowIndex >= 0"
-                class="pagination-jump-btn"
-                (click)="goToSelectedRowPage()"
-                title="Scroll to High Water Level"
-              >
+              <button *ngIf="selectedRowIndex !== null && selectedRowIndex >= 0" class="pagination-jump-btn"
+                (click)="goToSelectedRowPage()" title="Scroll to High Water Level">
                 Scroll to High Water
               </button>
               <div class="pagination-size-select">
@@ -456,31 +351,17 @@
 
   <div class="home_main" *ngIf="is_show_import">
     <div class="table_container">
-      <p
-        style="color: var(--font-color); align-self: center"
-        *ngIf="historyData.length === 0"
-      >
+      <p style="color: var(--font-color); align-self: center" *ngIf="historyData.length === 0">
         No Files Selected
       </p>
       <div class="upload-top-bar" *ngIf="historyData.length > 0">
         <div class="multiDeleteBox">
-          <input
-            type="checkbox"
-            autocomplete="off"
-            data-1p-ignore="true"
-            data-lpignore="true"
-            (change)="isMultiDelete = !isMultiDelete"
-            title="Delete"
-          />
+          <input type="checkbox" autocomplete="off" data-1p-ignore="true" data-lpignore="true"
+            (change)="isMultiDelete = !isMultiDelete" title="Delete" />
           <p style="">Multi Delete</p>
         </div>
-        <button
-          *ngIf="qualityIssues && qualityIssues.length > 0"
-          class="btn-trigger-quality"
-          (click)="isDataQualityVisible = true"
-          title="Inspect Data Quality Issues"
-          type="button"
-        >
+        <button *ngIf="qualityIssues && qualityIssues.length > 0" class="btn-trigger-quality"
+          (click)="isDataQualityVisible = true" title="Inspect Data Quality Issues" type="button">
           <i class="pi pi-shield"></i>
           <span>Quality Review ({{ qualityIssues.length }})</span>
         </button>
@@ -497,205 +378,140 @@
             </tr>
           </thead>
           <tbody>
-            <tr
-              *ngFor="
+            <tr *ngFor="
                 let row of uploadVisibleRows;
                 let pageIndex = index
-              "
-              [class.selected]="
+              " [class.selected]="
                 selectedRowIndex ===
                 ((uploadCurrentPage - 1) * uploadPageSize + pageIndex)
-              "
-              [attr.id]="
+              " [attr.id]="
                 'row-' +
                 ((uploadCurrentPage - 1) * uploadPageSize + pageIndex)
-              "
-            >
-              <td
-                *ngFor="
+              ">
+              <td *ngFor="
                   let column of upload_active_headers
-                "
-              >
-                <ng-container
-                  *ngIf="
+                ">
+                <ng-container *ngIf="
                     column.name === 'Date' || (column && column['key'] === 'datetime') || (column && column['key'] === 'date');
                     else normalUploadValue
-                  "
-                >
+                  ">
                   {{
-                    getUploadCellValue(
-                      row,
-                      column
-                    )
-                    | date
-                      : "yyyy MMM dd HH:mm:ss"
-                      : timezone
+                  getUploadCellValue(
+                  row,
+                  column
+                  )
+                  | date
+                  : "yyyy MMM dd HH:mm:ss"
+                  : timezone
                   }}
                 </ng-container>
 
-                <ng-template
-                  #normalUploadValue
-                >
+                <ng-template #normalUploadValue>
                   {{
-                    getUploadCellValue(
-                      row,
-                      column
-                    )
+                  getUploadCellValue(
+                  row,
+                  column
+                  )
                   }}
                 </ng-template>
               </td>
 
               <td>
                 @if (!isMultiDelete) {
-                  <i
-                    id="trash"
-                    class="fa-solid fa-trash"
-                    title="Delete"
-                    (click)="
+                <i id="trash" class="fa-solid fa-trash" title="Delete" (click)="
                       deleteRow(
                         ((uploadCurrentPage - 1) * uploadPageSize) +
                         pageIndex
                       )
-                    "
-                    style="color: red"
-                  ></i>
+                    " style="color: red"></i>
                 } @else {
-                  <input
-                    type="checkbox"
-                    autocomplete="off"
-                    data-1p-ignore="true"
-                    data-lpignore="true"
-                    (change)="
+                <input type="checkbox" autocomplete="off" data-1p-ignore="true" data-lpignore="true" (change)="
                       addDeleteRows(
                         $event,
                         ((uploadCurrentPage - 1) * uploadPageSize) +
                         pageIndex
                       )
-                    "
-                    title="Delete"
-                  />
+                    " title="Delete" />
                 }
               </td>
             </tr>
           </tbody>
         </table>
       </div>
-      <div
-        class="upload-pagination"
-        *ngIf="filterhistorydata.length > uploadPageSize"
-      >
-        <button
-          type="button"
-          class="page-btn"
-          (click)="previousUploadPage()"
-          [disabled]="uploadCurrentPage === 1"
-        >
+      <div class="upload-pagination" *ngIf="filterhistorydata.length > uploadPageSize">
+        <button type="button" class="page-btn" (click)="previousUploadPage()" [disabled]="uploadCurrentPage === 1">
           ‹ Previous
         </button>
 
         <span class="page-info">
           Page <strong>{{ uploadCurrentPage }}</strong> of <strong>{{ uploadTotalPages }}</strong>
           <span class="page-divider">•</span>
-          Showing <strong>{{ ((uploadCurrentPage - 1) * uploadPageSize) + 1 }}–{{ Math.min(uploadCurrentPage * uploadPageSize, filterhistorydata.length) }}</strong> of <strong>{{ filterhistorydata.length }}</strong> rows
+          Showing <strong>{{ ((uploadCurrentPage - 1) * uploadPageSize) + 1 }}–{{ Math.min(uploadCurrentPage *
+            uploadPageSize, filterhistorydata.length) }}</strong> of <strong>{{ filterhistorydata.length }}</strong>
+          rows
         </span>
 
-        <button
-          type="button"
-          class="page-btn"
-          (click)="nextUploadPage()"
-          [disabled]="uploadCurrentPage === uploadTotalPages"
-        >
+        <button type="button" class="page-btn" (click)="nextUploadPage()"
+          [disabled]="uploadCurrentPage === uploadTotalPages">
           Next ›
         </button>
       </div>
-      <button
-        *ngIf="selectedRowsforDelete.length !== 0"
-        class="DeleteButton"
-        (click)="deleteMulti()"
-      >
+      <button *ngIf="selectedRowsforDelete.length !== 0" class="DeleteButton" (click)="deleteMulti()">
         Delete Selected ({{ selectedRowsforDelete.length }})
       </button>
     </div>
     <div class="file_upload_container">
-      <h1
-        (click)="on_openImport()"
-        style="color: var(--font-color); cursor: pointer"
-      >
+      <h1 (click)="on_openImport()" style="color: var(--font-color); cursor: pointer">
         X
       </h1>
 
       <!-- Toggle for allowing folder upload -->
-      <div
-        class="checkbox-container"
-        style="width: 90%"
-        *ngIf="uploaded_files.length === 0"
-      >
+      <div class="checkbox-container" style="width: 90%" *ngIf="uploaded_files.length === 0">
         <label class="lab">
-          <input type="checkbox" autocomplete="off" data-1p-ignore="true" data-lpignore="true" [(ngModel)]="allowFolderUpload" />
+          <input type="checkbox" autocomplete="off" data-1p-ignore="true" data-lpignore="true"
+            [(ngModel)]="allowFolderUpload" />
           Allow Folder Upload
         </label>
       </div>
 
       <div class="file-upload" *ngIf="uploaded_files.length === 0">
-        <input
-          type="file"
-          autocomplete="off"
-          data-1p-ignore="true"
-          data-lpignore="true"
-          style="
+        <input type="file" autocomplete="off" data-1p-ignore="true" data-lpignore="true" style="
             background-color: var(--button-bg);
             color: var(--button-text-color);
-          "
-          id="fileUpload"
-          accept=".xlsx, .xls, .csv"
-          (change)="onFilesSelected($event)"
-          multiple
-          [attr.webkitdirectory]="allowFolderUpload ? '' : null"
-        />
+          " id="fileUpload" accept=".xlsx, .xls, .csv, .nmea, .prf" (change)="onFilesSelected($event)" multiple
+          [attr.webkitdirectory]="allowFolderUpload ? '' : null" />
         <label for="fileUpload">📁 Upload File</label>
 
         <div *ngIf="FileName !== ''" class="file-name lab">{{ FileName }}</div>
       </div>
-      <span
-        *ngIf="uploaded_files.length === 0"
-        style="color: red; font-size: 12px; margin: -10px"
-        >Upload only .xlsx, .xls, .csv file format</span
-      >
+      <span *ngIf="uploaded_files.length === 0" style="color: red; font-size: 12px; margin: -10px">Upload only .xlsx,
+        .xls, .csv, .nmea, .prf file format</span>
       <div class="uploaded_files" style="margin-left: 40px">
-        <p
-          *ngFor="let file of uploaded_files"
-          [ngStyle]="{
+        <p *ngFor="let file of uploaded_files" [ngStyle]="{
             cursor: 'pointer',
             color:
               selected_filelist === file ? 'var(--circuit-color-pulse)' : ''
-          }"
-          (click)="onFileClick(file)"
-        >
+          }" (click)="onFileClick(file)">
           {{ file }}
         </p>
       </div>
-      <input
-        class="nameField"
-        type="text"
-        autocomplete="off"
-        data-1p-ignore="true"
-        data-lpignore="true"
-        placeholder="Folder Name"
-        [(ngModel)]="FileName"
-      />
-      <div
-        style="width: 90%; margin-top: 10px"
-        *ngIf="historyData.length !== 0"
-      >
-        <!-- Tabs for From Unit / To Unit -->
-        <div
-          style="display: flex; justify-content: center; margin-bottom: 10px"
+      <input class="nameField" type="text" autocomplete="off" data-1p-ignore="true" data-lpignore="true"
+        placeholder="Folder Name" [(ngModel)]="FileName" />
+      <div style="width: 90%; margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
+        <p style="margin: 0; font-size: 13px; font-weight: 600;">ADCP Orientation</p>
+        <select
+          [(ngModel)]="adcpOrientation"
+          style="width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.45); background: var(--input-bg, #ffffff); color: var(--text-color, #1e293b); font-size: 13px;"
         >
-          <button
-            [class.selected]="activeUnitTab === 'from'"
-            (click)="activeUnitTab = 'from'"
-            [style.opacity]="activeUnitTab === 'from' ? '1' : '0.7'"
-            style="
+          <option value="downward">Downward</option>
+          <option value="upward">Upward</option>
+        </select>
+      </div>
+      <div style="width: 90%; margin-top: 10px" *ngIf="historyData.length !== 0">
+        <!-- Tabs for From Unit / To Unit -->
+        <div style="display: flex; justify-content: center; margin-bottom: 10px">
+          <button [class.selected]="activeUnitTab === 'from'" (click)="activeUnitTab = 'from'"
+            [style.opacity]="activeUnitTab === 'from' ? '1' : '0.7'" style="
               margin-right: 10px;
               padding: 6px 18px;
               border-radius: 16px;
@@ -704,15 +520,11 @@
               color: var(--button-text-color);
               font-weight: bold;
               cursor: pointer;
-            "
-          >
+            ">
             From Unit
           </button>
-          <button
-            [class.selected]="activeUnitTab === 'to'"
-            (click)="activeUnitTab = 'to'"
-            [style.opacity]="activeUnitTab === 'to' ? '1' : '0.7'"
-            style="
+          <button [class.selected]="activeUnitTab === 'to'" (click)="activeUnitTab = 'to'"
+            [style.opacity]="activeUnitTab === 'to' ? '1' : '0.7'" style="
               padding: 6px 18px;
               border-radius: 16px;
               border: none;
@@ -720,8 +532,7 @@
               color: var(--button-text-color);
               font-weight: bold;
               cursor: pointer;
-            "
-          >
+            ">
             To Unit
           </button>
         </div>
@@ -730,51 +541,31 @@
           <div class="parameter-content">
             <span class="parameter-label" style="color: var(--font-color)">{{
               param.label
-            }}</span>
+              }}</span>
           </div>
           <div class="unit-selection">
-            <div
-              class="tooltip-container"
-              *ngFor="let unit of param.units; let j = index"
-            >
-              <button
-                class="unit-button"
-                [class.selected]="getSelectedUnit(param.key) === unit"
-                (click)="selectUnit(param.key, unit, activeUnitTab)"
-              >
+            <div class="tooltip-container" *ngFor="let unit of param.units; let j = index">
+              <button class="unit-button" [class.selected]="getSelectedUnit(param.key) === unit"
+                (click)="selectUnit(param.key, unit, activeUnitTab)">
                 {{ param.unitslabels[j] }}
               </button>
               <span class="tooltip-text">{{
                 getTooltip(param.key, unit)
-              }}</span>
+                }}</span>
             </div>
           </div>
         </div>
       </div>
-      <button
-        class="importtt"
-        type="submit"
-        *ngIf="historyData.length !== 0"
-        (click)="import()"
-      >
+      <button class="importtt" type="submit" *ngIf="historyData.length !== 0" (click)="import()">
         Submit
       </button>
     </div>
   </div>
 </div>
 
-<app-loader
-  *ngIf="isFilesLoading"
-  [message]="loadingMessage"
-  [subMessage]="loadingSubMessage"
-></app-loader>
+<app-loader *ngIf="isFilesLoading" [message]="loadingMessage" [subMessage]="loadingSubMessage"></app-loader>
 
 <!-- Advanced Data Quality Report & Review Modal -->
-<app-data-quality-report
-  [visible]="isDataQualityVisible"
-  [issues]="qualityIssues"
-  [summary]="qualitySummary"
-  [originalFileWiseData]="rawPristineFileWiseData"
-  (onContinue)="onQualityReviewContinue($event)"
-  (onCancel)="onQualityReviewCancel()"
-></app-data-quality-report>
+<app-data-quality-report [visible]="isDataQualityVisible" [issues]="qualityIssues" [summary]="qualitySummary"
+  [originalFileWiseData]="rawPristineFileWiseData" (onContinue)="onQualityReviewContinue($event)"
+  (onCancel)="onQualityReviewCancel()"></app-data-quality-report>

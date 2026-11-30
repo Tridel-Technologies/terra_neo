@@ -8,6 +8,9 @@ interface Files {
   id: number;
   file_name: string;
   timestamp: string;
+  orientation?: string;
+  blank_space?: string | number | null;
+  bin_interval?: string | number | null;
 }
 @Component({
   selector: 'app-processing',

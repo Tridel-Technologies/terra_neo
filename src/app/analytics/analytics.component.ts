@@ -93,6 +93,10 @@ interface fileData {
   file_id: number;
   file_name: string;
   is_processed: boolean;
+  orientation?: string;
+  depth?: string | number | null;
+  blank_space?: string | number | null;
+  bin_interval?: string | number | null;
 }
 
 @Component({
@@ -396,6 +400,66 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     this.openedFolder = folder_id;
     this.expandedFolders[index] = !this.expandedFolders[index];
   }
+  getSelectedFileMeta(): fileData | undefined {
+    const selectedId = this.selectedFiles?.[0]?.file_id;
+    if (selectedId && Array.isArray(this.files_list)) {
+      for (const folder of this.files_list) {
+        const match = folder.files?.find((f: any) => f.file_id === selectedId);
+        if (match) return match;
+      }
+    }
+    return undefined;
+  }
+
+  getSelectedFileOrientation(): string {
+    return this.getSelectedFileMeta()?.orientation || 'downward';
+  }
+
+  /**
+   * Computes a human-readable depth/height label for a bin based on
+   * ADCP orientation (upward = seabed to top; downward = top to bottom),
+   * deployment depth, blank space, and bin interval.
+   */
+  getBinDepthLabel(binNumber?: number): string {
+    if (!binNumber) return '';
+    const meta = this.getSelectedFileMeta();
+    const orientation = (meta?.orientation || 'downward').toLowerCase();
+    const blank = meta?.blank_space !== undefined && meta?.blank_space !== null && meta?.blank_space !== ''
+      ? parseFloat(String(meta.blank_space))
+      : NaN;
+    const interval = meta?.bin_interval !== undefined && meta?.bin_interval !== null && meta?.bin_interval !== ''
+      ? parseFloat(String(meta.bin_interval))
+      : NaN;
+    const metaDepth = meta?.depth !== undefined && meta?.depth !== null && meta?.depth !== ''
+      ? parseFloat(String(meta.depth))
+      : NaN;
+    const rowDepthRaw = this.fullData?.[0]?.dept ?? this.fullData?.[0]?.['depth'];
+    const rowDepth = rowDepthRaw !== undefined && rowDepthRaw !== null && rowDepthRaw !== ''
+      ? parseFloat(String(rowDepthRaw))
+      : NaN;
+    const baseDepth = !isNaN(metaDepth) ? metaDepth : rowDepth;
+
+    if (!isNaN(blank) && !isNaN(interval)) {
+      const dist = blank + (binNumber - 0.5) * interval;
+      if (orientation === 'upward') {
+        if (!isNaN(baseDepth)) {
+          const fromSurface = baseDepth - dist;
+          if (fromSurface >= 0) {
+            return `${fromSurface.toFixed(2)} m (${dist.toFixed(2)} m above seabed)`;
+          }
+        }
+        return `${dist.toFixed(2)} m above seabed`;
+      }
+      const totalDepth = !isNaN(baseDepth) ? baseDepth + dist : dist;
+      return `${totalDepth.toFixed(2)} m depth`;
+    }
+
+    if (!isNaN(baseDepth)) {
+      return `${baseDepth.toFixed(2)} m depth`;
+    }
+    return '';
+  }
+
   toggleFileSelection(
     fileName: string,
     event: MouseEvent,
@@ -3618,20 +3682,35 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const directionLabels = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
     const speedLabelUnit = speedUnit === 'knots' ? 'knots' : 'm/s';
 
-    const graphic = {
-      elements: [
-        {
-          type: 'text',
-          right: '3%',
-          top: '12%',
-          style: {
-            text: `(${speedLabelUnit})`,
-            fill: mainText,
-            font: 'bold 10px sans-serif',
-            textAlign: 'left',
-          },
+    const binDepthText = this.getBinDepthLabel(binNumber);
+    const graphicElements: any[] = [
+      {
+        type: 'text',
+        right: '3%',
+        top: '12%',
+        style: {
+          text: `(${speedLabelUnit})`,
+          fill: mainText,
+          font: 'bold 10px sans-serif',
+          textAlign: 'left',
         },
-      ],
+      },
+    ];
+    if (binDepthText) {
+      graphicElements.push({
+        type: 'text',
+        left: '3%',
+        bottom: '3%',
+        style: {
+          text: `Depth: ${binDepthText}`,
+          fill: mainText,
+          font: '11px sans-serif',
+          textAlign: 'left',
+        },
+      });
+    }
+    const graphic = {
+      elements: graphicElements,
     };
 
     const speedCategories = [

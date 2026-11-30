@@ -20,6 +20,8 @@
             </div>
             <div class="file-details" style="flex-direction: column; align-items: flex-start;">
                 <p class="file-name-text">{{file.file_name}}</p>
+                <span class="file-meta-sub" style="font-size: 10.5px; opacity: 0.75;">ADCP Orientation: {{ (file.orientation || 'downward') | titlecase }}</span>
+                <span class="file-meta-sub" style="font-size: 10px; opacity: 0.68;">Blank Space: {{ file.blank_space ?? '—' }} | Bin Interval: {{ file.bin_interval ?? '—' }}</span>
                 <span class="file-meta-sub" *ngIf="file.timestamp" style="font-size: 10.5px; opacity: 0.7;">{{file.timestamp}}</span>
             </div>
             <span class="file-view-pill" style="margin-left: auto; font-size: 11px; padding: 2px 8px; border-radius: 6px; background: rgba(0, 123, 255, 0.12); color: var(--button-bg); font-weight: 600;">view</span>

@@ -20,7 +20,7 @@ const importAll = async (req, res) => {
     const result1 = await pool.query(
       `INSERT INTO tb_files (folder_name, files, timestamp)
          VALUES ($1, $2, $3) RETURNING id`,
-      [folder_name, files, timestamp]
+      [folder_name, files, timestamp],
     );
 
     const file_id = result1.rows[0]?.id;
@@ -61,7 +61,7 @@ const importAll = async (req, res) => {
           item.battery,
           file_id,
           item.file_name,
-        ]
+        ],
       );
     }
 
@@ -88,7 +88,16 @@ const getFiles = async (req, res) => {
 };
 
 const updateValues = async (req, res) => {
-  const { file_name, lat, lon, high_water_level, unit } = req.body;
+  const {
+    file_name,
+    lat,
+    lon,
+    high_water_level,
+    unit,
+    depth,
+    blank_space,
+    bin_interval,
+  } = req.body;
 
   if (
     !file_name ||
@@ -98,7 +107,6 @@ const updateValues = async (req, res) => {
   ) {
     return res.status(400).json({ error: "file_name (array) is required" });
   }
-
 
   const client = await pool.connect();
 
@@ -135,7 +143,9 @@ const updateValues = async (req, res) => {
       const conditions = [];
 
       if (lat !== undefined) {
-        conditions.push(`lat IS DISTINCT FROM $${values.length - (lon !== undefined ? 1 : 0)}`);
+        conditions.push(
+          `lat IS DISTINCT FROM $${values.length - (lon !== undefined ? 1 : 0)}`,
+        );
       }
 
       if (lon !== undefined) {
@@ -176,7 +186,7 @@ const updateValues = async (req, res) => {
              coord_unit IS DISTINCT FROM $1
              OR coord_unit_to IS DISTINCT FROM $1
            )`,
-        [unit, file_name[0].file_id]
+        [unit, file_name[0].file_id],
       );
     }
 
@@ -188,7 +198,7 @@ const updateValues = async (req, res) => {
 
       const tables = [
         getTableName(file_name[0].file_id),
-        getTableName(file_name[0].file_id, "_processed")
+        getTableName(file_name[0].file_id, "_processed"),
       ];
 
       for (const table of tables) {
@@ -197,14 +207,41 @@ const updateValues = async (req, res) => {
           `UPDATE ${table}
            SET high_water_level = 0
            WHERE high_water_level = 1 AND (date IS DISTINCT FROM $1)`,
-          [high_water_level]
+          [high_water_level],
         );
         // Set new high_water_level = 1 on matching date
         await client.query(
           `UPDATE ${table}
            SET high_water_level = 1
            WHERE date = $1 AND (high_water_level IS DISTINCT FROM 1)`,
-          [high_water_level]
+          [high_water_level],
+        );
+      }
+    }
+
+    // STEP 4: Update ADCP depth, blank_space, and bin_interval on tb_file
+    if (
+      depth !== undefined ||
+      blank_space !== undefined ||
+      bin_interval !== undefined
+    ) {
+      for (const file of file_name) {
+        await client.query(
+          `UPDATE tb_file
+           SET depth = COALESCE($1, depth),
+               blank_space = COALESCE($2, blank_space),
+               bin_interval = COALESCE($3, bin_interval)
+           WHERE id = $4`,
+          [
+            depth !== undefined && depth !== "" ? String(depth) : null,
+            blank_space !== undefined && blank_space !== ""
+              ? String(blank_space)
+              : null,
+            bin_interval !== undefined && bin_interval !== ""
+              ? String(bin_interval)
+              : null,
+            file.file_id,
+          ],
         );
       }
     }
@@ -212,22 +249,19 @@ const updateValues = async (req, res) => {
     await client.query("COMMIT");
 
     res.json({
-      message: "Update successful"
+      message: "Update successful",
     });
-
   } catch (error) {
     await client.query("ROLLBACK");
 
     console.error("Error updating ADCP:", error);
 
     res.status(500).json({
-      error: `Database error: ${error.message}`
+      error: `Database error: ${error.message}`,
     });
-
   } finally {
     client.release();
   }
-
 };
 
 function formatToPgTimestamp(val) {
@@ -239,7 +273,9 @@ function formatToPgTimestamp(val) {
     return y >= 1970 && y <= 2100 ? val.toISOString() : null;
   }
 
-  const str = String(val).replace(/^['"]+|['"]+$/g, '').trim();
+  const str = String(val)
+    .replace(/^['"]+|['"]+$/g, "")
+    .trim();
   if (!str) return null;
 
   // Never parse pure integers (e.g. 10001, serial numbers, IDs) as dates
@@ -266,8 +302,18 @@ function formatToPgTimestamp(val) {
   if (mMatch) {
     const day = parseInt(mMatch[1], 10);
     const monthNames = {
-      jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
-      jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+      jan: 0,
+      feb: 1,
+      mar: 2,
+      apr: 3,
+      may: 4,
+      jun: 5,
+      jul: 6,
+      aug: 7,
+      sep: 8,
+      oct: 9,
+      nov: 10,
+      dec: 11,
     };
     const monthStr = mMatch[2].substring(0, 3).toLowerCase();
     const month = monthNames[monthStr];
@@ -278,7 +324,7 @@ function formatToPgTimestamp(val) {
 
     if (month !== undefined && year >= 1970 && year <= 2100) {
       const parsed = new Date(
-        Date.UTC(year, month, day, hours, minutes, seconds)
+        Date.UTC(year, month, day, hours, minutes, seconds),
       );
       if (!isNaN(parsed.getTime())) return parsed.toISOString();
     }
@@ -295,9 +341,16 @@ function formatToPgTimestamp(val) {
     const minutes = match[5] ? parseInt(match[5], 10) : 0;
     const seconds = match[6] ? parseInt(match[6], 10) : 0;
 
-    if (year >= 1970 && year <= 2100 && month >= 0 && month <= 11 && day >= 1 && day <= 31) {
+    if (
+      year >= 1970 &&
+      year <= 2100 &&
+      month >= 0 &&
+      month <= 11 &&
+      day >= 1 &&
+      day <= 31
+    ) {
       const parsed = new Date(
-        Date.UTC(year, month, day, hours, minutes, seconds)
+        Date.UTC(year, month, day, hours, minutes, seconds),
       );
       if (!isNaN(parsed.getTime())) {
         return parsed.toISOString();
@@ -316,9 +369,16 @@ function formatToPgTimestamp(val) {
     const minutes = matchYyyy[5] ? parseInt(matchYyyy[5], 10) : 0;
     const seconds = matchYyyy[6] ? parseInt(matchYyyy[6], 10) : 0;
 
-    if (year >= 1970 && year <= 2100 && month >= 0 && month <= 11 && day >= 1 && day <= 31) {
+    if (
+      year >= 1970 &&
+      year <= 2100 &&
+      month >= 0 &&
+      month <= 11 &&
+      day >= 1 &&
+      day <= 31
+    ) {
       const parsed = new Date(
-        Date.UTC(year, month, day, hours, minutes, seconds)
+        Date.UTC(year, month, day, hours, minutes, seconds),
       );
       if (!isNaN(parsed.getTime())) {
         return parsed.toISOString();
@@ -358,8 +418,169 @@ const isPlaceholderMinusNine = (val) => {
   return false;
 };
 
+const normalizeFileRows = (rows) => {
+  rows.forEach((row) => {
+    if (row && typeof row === "object") {
+      // Map coordinate variations to standard lat and lon
+      if (
+        !("lat" in row) ||
+        row.lat === undefined ||
+        row.lat === null ||
+        row.lat === ""
+      ) {
+        const latAlias = Object.keys(row).find((k) =>
+          /^(latitude|lat_deg|lat_dd|latdms)$/i.test(k.trim()),
+        );
+        if (
+          latAlias &&
+          row[latAlias] !== undefined &&
+          row[latAlias] !== null &&
+          row[latAlias] !== ""
+        ) {
+          row.lat = row[latAlias];
+        } else if (!("lat" in row)) {
+          row.lat = null;
+        }
+      }
+
+      if (
+        !("lon" in row) ||
+        row.lon === undefined ||
+        row.lon === null ||
+        row.lon === ""
+      ) {
+        const lonAlias = Object.keys(row).find((k) =>
+          /^(longitude|long|lng|lon_deg|lon_dd|londms)$/i.test(k.trim()),
+        );
+        if (
+          lonAlias &&
+          row[lonAlias] !== undefined &&
+          row[lonAlias] !== null &&
+          row[lonAlias] !== ""
+        ) {
+          row.lon = row[lonAlias];
+        } else if (!("lon" in row)) {
+          row.lon = null;
+        }
+      }
+
+      // Convert -9 in analog or bin columns to NULL
+      Object.keys(row).forEach((col) => {
+        if (isAnalogOrBinColumn(col) && isPlaceholderMinusNine(row[col])) {
+          row[col] = null;
+        }
+      });
+    }
+  });
+};
+
+const prepareRowsForInsert = (
+  rows,
+  columnsToCreate,
+  fileId,
+  fname,
+  applyPressureScaling,
+) => {
+  let minDateStr = null;
+  let maxDateStr = null;
+
+  const preparedRows = rows.map((row) => {
+    const values = columnsToCreate.map((col) => {
+      let val = row[col];
+
+      if (
+        col === "station_id" &&
+        (val === undefined || val === null || val === "")
+      ) {
+        val =
+          row.station_id ||
+          row.station ||
+          row.Station ||
+          row.Station_ID ||
+          fname;
+      }
+
+      if (val === undefined && (col === "date" || col === "datetime")) {
+        val = row.datetime || row.date;
+      }
+
+      // Default placeholder -9 to NULL for analog and bin columns
+      if (isAnalogOrBinColumn(col) && isPlaceholderMinusNine(val)) {
+        val = null;
+      }
+
+      if (val === undefined) {
+        val = null;
+      }
+
+      if ((col === "date" || col === "datetime") && val !== null) {
+        val = formatToPgTimestamp(val);
+        if (val) {
+          if (!minDateStr || val < minDateStr) minDateStr = val;
+          if (!maxDateStr || val > maxDateStr) maxDateStr = val;
+        }
+      }
+
+      if (
+        applyPressureScaling &&
+        col === "pressure" &&
+        val !== null &&
+        val !== undefined &&
+        val !== ""
+      ) {
+        const numVal = parseFloat(val);
+        if (!isNaN(numVal)) {
+          val = +(numVal * 0.9945).toFixed(4);
+        }
+      }
+
+      return val;
+    });
+
+    values.push(fileId);
+    return values;
+  });
+
+  return { preparedRows, minDateStr, maxDateStr };
+};
+
+const batchInsertRows = async (
+  client,
+  targetTable,
+  colNamesStr,
+  colCount,
+  preparedRows,
+) => {
+  if (preparedRows.length === 0) return;
+
+  const batchSize = Math.max(50, Math.min(500, Math.floor(60000 / colCount)));
+
+  for (let i = 0; i < preparedRows.length; i += batchSize) {
+    const chunk = preparedRows.slice(i, i + batchSize);
+    const valuePlaceholders = [];
+    const flatValues = [];
+
+    chunk.forEach((rowVals) => {
+      const rowPlaceholders = [];
+      for (let c = 0; c < colCount; c++) {
+        flatValues.push(rowVals[c]);
+        rowPlaceholders.push(`$${flatValues.length}`);
+      }
+      valuePlaceholders.push(`(${rowPlaceholders.join(", ")})`);
+    });
+
+    const batchInsertQuery = `
+      INSERT INTO "${targetTable}" (${colNamesStr})
+      VALUES ${valuePlaceholders.join(", ")}
+    `;
+    await client.query(batchInsertQuery, flatValues);
+  }
+};
+
 const createFolderAndFile = async (req, res) => {
-  const { folder_name, file_name, data, unitsFrom, unitsTo } = req.body;
+  const { folder_name, file_name, data, raw_data, unitsFrom, unitsTo, orientation } =
+    req.body;
+  const fileOrientation = orientation === "upward" ? "upward" : "downward";
   if (!folder_name || !Array.isArray(file_name) || typeof data !== "object") {
     return res.status(400).json({ message: "Invalid input format" });
   }
@@ -384,90 +605,59 @@ const createFolderAndFile = async (req, res) => {
 
     // 2. Loop through each file and handle insertions
     for (const fname of file_name) {
-      const fileData = data[fname];
-      if (!Array.isArray(fileData)) {
+      const hasProcessedData = Array.isArray(data[fname]);
+      const hasSeparateRawData =
+        raw_data &&
+        typeof raw_data === "object" &&
+        Array.isArray(raw_data[fname]);
+
+      if (!hasProcessedData && !hasSeparateRawData) {
         continue; // Skip invalid data for this file
       }
 
+      const fileData = hasProcessedData ? data[fname] : [];
+      const rawFileData = hasSeparateRawData ? raw_data[fname] : fileData;
+
       // Check coordinates and clean -9 on analog/bin columns for each row
-      fileData.forEach((row) => {
-        if (row && typeof row === "object") {
-          // Map coordinate variations to standard lat and lon
-          if (
-            !("lat" in row) ||
-            row.lat === undefined ||
-            row.lat === null ||
-            row.lat === ""
-          ) {
-            const latAlias = Object.keys(row).find((k) =>
-              /^(latitude|lat_deg|lat_dd|latdms)$/i.test(k.trim())
-            );
-            if (
-              latAlias &&
-              row[latAlias] !== undefined &&
-              row[latAlias] !== null &&
-              row[latAlias] !== ""
-            ) {
-              row.lat = row[latAlias];
-            } else if (!("lat" in row)) {
-              row.lat = null;
-            }
-          }
+      normalizeFileRows(fileData);
+      if (hasSeparateRawData) {
+        normalizeFileRows(rawFileData);
+      }
 
-          if (
-            !("lon" in row) ||
-            row.lon === undefined ||
-            row.lon === null ||
-            row.lon === ""
-          ) {
-            const lonAlias = Object.keys(row).find((k) =>
-              /^(longitude|long|lng|lon_deg|lon_dd|londms)$/i.test(k.trim())
-            );
-            if (
-              lonAlias &&
-              row[lonAlias] !== undefined &&
-              row[lonAlias] !== null &&
-              row[lonAlias] !== ""
-            ) {
-              row.lon = row[lonAlias];
-            } else if (!("lon" in row)) {
-              row.lon = null;
-            }
-          }
-
-          // Convert -9 in analog or bin columns to NULL
-          Object.keys(row).forEach((col) => {
-            if (isAnalogOrBinColumn(col) && isPlaceholderMinusNine(row[col])) {
-              row[col] = null;
-            }
-          });
-        }
-      });
-
-      // Collect all unique keys across rows for this file
+      // Collect all unique keys across both raw and processed rows for this file
       const allKeys = new Set();
       // Ensure lat and lon are always included for every file type
       allKeys.add("lat");
       allKeys.add("lon");
 
-      fileData.forEach((row) => {
-        if (row && typeof row === "object") {
-          Object.keys(row).forEach((key) => {
-            if (key !== "fileName" && key !== "file_id") {
-              allKeys.add(key);
-            }
-          });
-        }
-      });
+      const collectKeys = (rows) => {
+        rows.forEach((row) => {
+          if (row && typeof row === "object") {
+            Object.keys(row).forEach((key) => {
+              if (key !== "fileName" && key !== "file_id") {
+                allKeys.add(key);
+              }
+            });
+          }
+        });
+      };
+      collectKeys(rawFileData);
+      if (hasSeparateRawData) {
+        collectKeys(fileData);
+      }
+
+      const combinedSampleRows = hasSeparateRawData
+        ? [...rawFileData, ...fileData]
+        : fileData;
 
       const hasAnalogColumn =
         Array.from(allKeys).some((key) => {
           const k = key.toLowerCase();
           return k.includes("analog") || k.includes("analogue");
-        }) || fileData.some((row) => row?.type === "vrs");
+        }) || combinedSampleRows.some((row) => row?.type === "vrs");
 
       if (hasAnalogColumn) {
-        fileData.forEach((row) => {
+        combinedSampleRows.forEach((row) => {
           if (row && typeof row === "object") {
             row.type = "vrs";
           }
@@ -476,16 +666,19 @@ const createFolderAndFile = async (req, res) => {
       }
 
       let fileType = null;
-      if (hasAnalogColumn || fileData.some((r) => r?.type === "vrs")) {
+      if (
+        hasAnalogColumn ||
+        combinedSampleRows.some((r) => r?.type === "vrs")
+      ) {
         fileType = "vrs";
-      } else if (fileData.some((r) => r?.type === "awac")) {
+      } else if (combinedSampleRows.some((r) => r?.type === "awac")) {
         fileType = "awac";
-      } else if (fileData.some((r) => r?.type === "spc")) {
+      } else if (combinedSampleRows.some((r) => r?.type === "spc")) {
         fileType = "spc";
       }
 
       // Insert file record
-      const fileInsertQuery = `INSERT INTO tb_file (file_name, folder_id, water_level_unit, current_speed_unit, current_direction_unit, battery_unit, depth_unit, coord_unit, water_level_unit_to, current_speed_unit_to, current_direction_unit_to, battery_unit_to, depth_unit_to, coord_unit_to, type) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`;
+      const fileInsertQuery = `INSERT INTO tb_file (file_name, folder_id, water_level_unit, current_speed_unit, current_direction_unit, battery_unit, depth_unit, coord_unit, water_level_unit_to, current_speed_unit_to, current_direction_unit_to, battery_unit_to, depth_unit_to, coord_unit_to, type, orientation) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`;
       const fileResult = await client.query(fileInsertQuery, [
         fname,
         folderId,
@@ -502,6 +695,7 @@ const createFolderAndFile = async (req, res) => {
         unitsTo?.depth || null,
         null,
         fileType,
+        fileOrientation,
       ]);
       const fileId = fileResult.rows[0]?.id;
 
@@ -509,7 +703,7 @@ const createFolderAndFile = async (req, res) => {
         continue;
       }
 
-      if (fileData.length === 0) {
+      if (rawFileData.length === 0 && fileData.length === 0) {
         insertedFiles.push({ file_name: fname, file_id: fileId });
         continue;
       }
@@ -568,7 +762,8 @@ const createFolderAndFile = async (req, res) => {
       // Always guarantee lat, lon, and station_id exist in columnsToCreate
       if (!columnsToCreate.includes("lat")) columnsToCreate.push("lat");
       if (!columnsToCreate.includes("lon")) columnsToCreate.push("lon");
-      if (!columnsToCreate.includes("station_id")) columnsToCreate.push("station_id");
+      if (!columnsToCreate.includes("station_id"))
+        columnsToCreate.push("station_id");
 
       // Inspect existing database structure before inserting
       const tableName = `tb_${fileId}`;
@@ -576,7 +771,7 @@ const createFolderAndFile = async (req, res) => {
 
       const tableCheck = await client.query(
         `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1`,
-        [tableName]
+        [tableName],
       );
 
       if (tableCheck.rows.length === 0) {
@@ -612,10 +807,10 @@ const createFolderAndFile = async (req, res) => {
         // Table already exists: inspect existing columns and safely add any missing columns
         const existingColsRes = await client.query(
           `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
-          [tableName]
+          [tableName],
         );
         const existingCols = new Set(
-          existingColsRes.rows.map((r) => r.column_name.toLowerCase())
+          existingColsRes.rows.map((r) => r.column_name.toLowerCase()),
         );
 
         for (const col of columnsToCreate) {
@@ -627,10 +822,10 @@ const createFolderAndFile = async (req, res) => {
                   ? "INTEGER DEFAULT 0"
                   : "TEXT";
             await client.query(
-              `ALTER TABLE "${tableName}" ADD COLUMN IF NOT EXISTS "${col}" ${colType}`
+              `ALTER TABLE "${tableName}" ADD COLUMN IF NOT EXISTS "${col}" ${colType}`,
             );
             await client.query(
-              `ALTER TABLE "${processedTableName}" ADD COLUMN IF NOT EXISTS "${col}" ${colType}`
+              `ALTER TABLE "${processedTableName}" ADD COLUMN IF NOT EXISTS "${col}" ${colType}`,
             );
           }
         }
@@ -639,102 +834,87 @@ const createFolderAndFile = async (req, res) => {
       // Prepare transformed rows and capture min/max date
       const insertCols = [...columnsToCreate, "file_id"];
       const colNamesStr = insertCols.map((c) => `"${c}"`).join(", ");
+      const colCount = insertCols.length;
 
       let minDateStr = null;
       let maxDateStr = null;
 
-      const preparedRows = fileData.map((row) => {
-        const values = columnsToCreate.map((col) => {
-          let val = row[col];
+      if (hasSeparateRawData) {
+        // Raw table: save raw data (with deletions and unit conversions, without QA)
+        const rawPrep = prepareRowsForInsert(
+          rawFileData,
+          columnsToCreate,
+          fileId,
+          fname,
+          true,
+        );
+        await batchInsertRows(
+          client,
+          tableName,
+          colNamesStr,
+          colCount,
+          rawPrep.preparedRows,
+        );
 
-          if (col === "station_id" && (val === undefined || val === null || val === "")) {
-            val = row.station_id || row.station || row.Station || row.Station_ID || fname;
-          }
+        // Processed table: save the edited / after-QA data
+        const procPrep = prepareRowsForInsert(
+          fileData,
+          columnsToCreate,
+          fileId,
+          fname,
+          true,
+        );
+        await batchInsertRows(
+          client,
+          processedTableName,
+          colNamesStr,
+          colCount,
+          procPrep.preparedRows,
+        );
 
-          if (val === undefined && (col === "date" || col === "datetime")) {
-            val = row.datetime || row.date;
-          }
+        minDateStr = procPrep.minDateStr || rawPrep.minDateStr;
+        maxDateStr = procPrep.maxDateStr || rawPrep.maxDateStr;
+      } else {
+        const procPrep = prepareRowsForInsert(
+          fileData,
+          columnsToCreate,
+          fileId,
+          fname,
+          true,
+        );
+        await batchInsertRows(
+          client,
+          tableName,
+          colNamesStr,
+          colCount,
+          procPrep.preparedRows,
+        );
 
-          // Default placeholder -9 to NULL for analog and bin columns
-          if (isAnalogOrBinColumn(col) && isPlaceholderMinusNine(val)) {
-            val = null;
-          }
-
-          if (val === undefined) {
-            val = null;
-          }
-
-          if ((col === "date" || col === "datetime") && val !== null) {
-            val = formatToPgTimestamp(val);
-            if (val) {
-              if (!minDateStr || val < minDateStr) minDateStr = val;
-              if (!maxDateStr || val > maxDateStr) maxDateStr = val;
-            }
-          }
-
-          if (
-            col === "pressure" &&
-            val !== null &&
-            val !== undefined &&
-            val !== ""
-          ) {
-            const numVal = parseFloat(val);
-            if (!isNaN(numVal)) {
-              val = +(numVal * 0.9945).toFixed(4);
-            }
-          }
-
-          return val;
-        });
-
-        values.push(fileId);
-        return values;
-      });
-
-      // Optimized multi-row batch insert into raw table
-      if (preparedRows.length > 0) {
-        const colCount = insertCols.length;
-        const batchSize = Math.max(50, Math.min(500, Math.floor(60000 / colCount)));
-
-        for (let i = 0; i < preparedRows.length; i += batchSize) {
-          const chunk = preparedRows.slice(i, i + batchSize);
-          const valuePlaceholders = [];
-          const flatValues = [];
-
-          chunk.forEach((rowVals) => {
-            const rowPlaceholders = [];
-            for (let c = 0; c < colCount; c++) {
-              flatValues.push(rowVals[c]);
-              rowPlaceholders.push(`$${flatValues.length}`);
-            }
-            valuePlaceholders.push(`(${rowPlaceholders.join(", ")})`);
-          });
-
-          const batchInsertQuery = `
-            INSERT INTO "${tableName}" (${colNamesStr})
-            VALUES ${valuePlaceholders.join(", ")}
-          `;
-          await client.query(batchInsertQuery, flatValues);
+        if (procPrep.preparedRows.length > 0) {
+          // Fast C-speed clone directly into processed table in PostgreSQL
+          await client.query(
+            `INSERT INTO "${processedTableName}" (${colNamesStr}) SELECT ${colNamesStr} FROM "${tableName}"`,
+          );
         }
 
-        // Fast C-speed clone directly into processed table in PostgreSQL
-        await client.query(
-          `INSERT INTO "${processedTableName}" (${colNamesStr}) SELECT ${colNamesStr} FROM "${tableName}"`
-        );
+        minDateStr = procPrep.minDateStr;
+        maxDateStr = procPrep.maxDateStr;
+      }
 
+      if (rawFileData.length > 0 || fileData.length > 0) {
         // Create indexes on date for ultra-fast range queries
         await client.query(
-          `CREATE INDEX IF NOT EXISTS "idx_${tableName}_date" ON "${tableName}" ("date")`
+          `CREATE INDEX IF NOT EXISTS "idx_${tableName}_date" ON "${tableName}" ("date")`,
         );
         await client.query(
-          `CREATE INDEX IF NOT EXISTS "idx_${processedTableName}_date" ON "${processedTableName}" ("date")`
+          `CREATE INDEX IF NOT EXISTS "idx_${processedTableName}_date" ON "${processedTableName}" ("date")`,
         );
 
         // Cache min_date and max_date on tb_file
         if (minDateStr || maxDateStr) {
           await client.query(
             `UPDATE tb_file SET min_date = $1, max_date = $2 WHERE id = $3`,
-            [minDateStr, maxDateStr, fileId]
+            [minDateStr, maxDateStr, fileId],
           );
         }
       }
@@ -779,11 +959,11 @@ const checkusername = async (req, res) => {
   try {
     const result = await pool.query(
       "SELECT COUNT(*) AS count FROM user_tb WHERE user_name = $1",
-      [user_name]
+      [user_name],
     );
     const email_result = await pool.query(
       "SELECT COUNT(*) AS count FROM user_tb WHERE email_id = $1",
-      [email_id]
+      [email_id],
     );
     res.json({
       usernameExists: result.rows[0].count > 0,
@@ -804,7 +984,7 @@ const signup = async (req, res) => {
   try {
     await pool.query(
       "INSERT INTO user_tb (user_name,password,email_id) VALUES ($1, $2, $3)",
-      [user_name, encrypt_password, email_id]
+      [user_name, encrypt_password, email_id],
     );
     res.status(201).send("User added");
   } catch (err) {
@@ -820,7 +1000,7 @@ const loginUser = async (req, res) => {
   try {
     const result = await pool.query(
       "SELECT * FROM user_tb WHERE user_name = $1",
-      [user_name]
+      [user_name],
     );
 
     if (result.rows.length === 0) {
@@ -853,7 +1033,7 @@ const forget_password = async (req, res) => {
     // Check if username exists
     const userResult = await pool.query(
       "SELECT * FROM user_tb WHERE user_name = $1",
-      [user_name]
+      [user_name],
     );
 
     if (userResult.rows.length === 0) {
@@ -892,10 +1072,13 @@ const change_password = async (req, res) => {
 };
 
 const addNewRow = async (req, res) => {
-  const { speed, direction, tide, pressure, timestamp, file_id, bin_number } = req.body;
+  const { speed, direction, tide, pressure, timestamp, file_id, bin_number } =
+    req.body;
   const rawDate = timestamp || req.body.date || req.body.datetime;
   if (!file_id || !rawDate) {
-    return res.status(400).json({ success: false, message: "file_id and timestamp are required" });
+    return res
+      .status(400)
+      .json({ success: false, message: "file_id and timestamp are required" });
   }
 
   const client = await pool.connect();
@@ -905,17 +1088,21 @@ const addNewRow = async (req, res) => {
     // 1. Fetch columns of tb_${file_id}_processed
     const colsRes = await client.query(
       `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
-      [procTable]
+      [procTable],
     );
     if (!colsRes.rows.length) {
       client.release();
-      return res.status(404).json({ success: false, message: `Table ${procTable} not found` });
+      return res
+        .status(404)
+        .json({ success: false, message: `Table ${procTable} not found` });
     }
-    const existingCols = new Set(colsRes.rows.map((r) => r.column_name.toLowerCase()));
+    const existingCols = new Set(
+      colsRes.rows.map((r) => r.column_name.toLowerCase()),
+    );
 
     // 2. Fetch sample row to copy defaults from (station_id, battery, lat, lon, depth, etc.)
     const sampleRes = await client.query(
-      `SELECT * FROM "${procTable}" ORDER BY id DESC LIMIT 1`
+      `SELECT * FROM "${procTable}" ORDER BY id DESC LIMIT 1`,
     );
     const sample = sampleRes.rows[0] || {};
 
@@ -923,7 +1110,8 @@ const addNewRow = async (req, res) => {
     const insertObj = {};
 
     // Station ID
-    if (existingCols.has("station_id")) insertObj["station_id"] = sample.station_id || "";
+    if (existingCols.has("station_id"))
+      insertObj["station_id"] = sample.station_id || "";
 
     // Date / Datetime / Timestamp
     const formattedDate = formatToPgTimestamp(rawDate);
@@ -931,7 +1119,9 @@ const addNewRow = async (req, res) => {
     if (existingCols.has("datetime")) insertObj["datetime"] = formattedDate;
     if (existingCols.has("timestamp")) insertObj["timestamp"] = formattedDate;
     if (existingCols.has("time")) {
-      insertObj["time"] = req.body.time || (formattedDate ? formattedDate.split("T")[1]?.split(".")[0] : "");
+      insertObj["time"] =
+        req.body.time ||
+        (formattedDate ? formattedDate.split("T")[1]?.split(".")[0] : "");
     }
 
     // File ID
@@ -940,7 +1130,8 @@ const addNewRow = async (req, res) => {
     if (existingCols.has("lat")) insertObj["lat"] = sample.lat ?? null;
     if (existingCols.has("lon")) insertObj["lon"] = sample.lon ?? null;
     // Battery
-    if (existingCols.has("battery")) insertObj["battery"] = sample.battery ?? null;
+    if (existingCols.has("battery"))
+      insertObj["battery"] = sample.battery ?? null;
     // Depth
     if (existingCols.has("depth")) insertObj["depth"] = sample.depth ?? null;
     // High water level
@@ -951,7 +1142,7 @@ const addNewRow = async (req, res) => {
     try {
       const fileRes = await client.query(
         `SELECT type FROM tb_file WHERE id = $1`,
-        [file_id]
+        [file_id],
       );
       fileType = fileRes.rows[0]?.type || null;
     } catch (e) {
@@ -963,26 +1154,48 @@ const addNewRow = async (req, res) => {
     }
 
     // Tide / Pressure
-    const tideVal = (tide !== undefined && tide !== null && tide !== "" && !isNaN(tide))
-      ? parseFloat(tide)
-      : (pressure !== undefined && pressure !== null && pressure !== "" && !isNaN(pressure) ? parseFloat(pressure) : null);
+    const tideVal =
+      tide !== undefined && tide !== null && tide !== "" && !isNaN(tide)
+        ? parseFloat(tide)
+        : pressure !== undefined &&
+            pressure !== null &&
+            pressure !== "" &&
+            !isNaN(pressure)
+          ? parseFloat(pressure)
+          : null;
 
     if (tideVal !== null) {
       if (existingCols.has("pressure")) insertObj["pressure"] = tideVal;
       else if (existingCols.has("tide")) insertObj["tide"] = tideVal;
-      else if (existingCols.has("water_level")) insertObj["water_level"] = tideVal;
+      else if (existingCols.has("water_level"))
+        insertObj["water_level"] = tideVal;
     }
 
     const binSpeedKey = `bin_${targetBin}_speed`;
     const binDirKey = `bin_${targetBin}_direction`;
 
-    const rawSpeed = (speed !== undefined && speed !== null && speed !== "" && !isNaN(speed))
-      ? parseFloat(speed)
-      : (req.body[binSpeedKey] !== undefined && req.body[binSpeedKey] !== null && req.body[binSpeedKey] !== "" && !isNaN(req.body[binSpeedKey]) ? parseFloat(req.body[binSpeedKey]) : null);
+    const rawSpeed =
+      speed !== undefined && speed !== null && speed !== "" && !isNaN(speed)
+        ? parseFloat(speed)
+        : req.body[binSpeedKey] !== undefined &&
+            req.body[binSpeedKey] !== null &&
+            req.body[binSpeedKey] !== "" &&
+            !isNaN(req.body[binSpeedKey])
+          ? parseFloat(req.body[binSpeedKey])
+          : null;
 
-    const rawDir = (direction !== undefined && direction !== null && direction !== "" && !isNaN(direction))
-      ? parseFloat(direction)
-      : (req.body[binDirKey] !== undefined && req.body[binDirKey] !== null && req.body[binDirKey] !== "" && !isNaN(req.body[binDirKey]) ? parseFloat(req.body[binDirKey]) : null);
+    const rawDir =
+      direction !== undefined &&
+      direction !== null &&
+      direction !== "" &&
+      !isNaN(direction)
+        ? parseFloat(direction)
+        : req.body[binDirKey] !== undefined &&
+            req.body[binDirKey] !== null &&
+            req.body[binDirKey] !== "" &&
+            !isNaN(req.body[binDirKey])
+          ? parseFloat(req.body[binDirKey])
+          : null;
 
     if (rawSpeed !== null) {
       if (existingCols.has(binSpeedKey.toLowerCase())) {
@@ -1002,11 +1215,14 @@ const addNewRow = async (req, res) => {
 
     // If row-based bin column exists, set bin
     if (existingCols.has("bin")) insertObj["bin"] = targetBin;
-    else if (existingCols.has("bin_number")) insertObj["bin_number"] = targetBin;
+    else if (existingCols.has("bin_number"))
+      insertObj["bin_number"] = targetBin;
 
     // CRITICAL REQUIREMENT: Set all other bin columns in the database table to NULL
     for (const c of existingCols) {
-      const match = c.match(/^bin_(\d+)_(speed|direction|spd|dir)$/i) || c.match(/^(speed|direction)_bin_?(\d+)$/i);
+      const match =
+        c.match(/^bin_(\d+)_(speed|direction|spd|dir)$/i) ||
+        c.match(/^(speed|direction)_bin_?(\d+)$/i);
       if (match) {
         const b = parseInt(match[1] || match[2], 10);
         if (b !== targetBin) {
@@ -1025,7 +1241,10 @@ const addNewRow = async (req, res) => {
     const cols = Object.keys(insertObj);
     const placeholders = cols.map((_, i) => `$${i + 1}`);
     const values = cols.map((c) => {
-      if ((c === 'date' || c === 'datetime' || c === 'timestamp') && insertObj[c]) {
+      if (
+        (c === "date" || c === "datetime" || c === "timestamp") &&
+        insertObj[c]
+      ) {
         return formatToPgTimestamp(insertObj[c]);
       }
       return insertObj[c] != null ? String(insertObj[c]) : null;
@@ -1035,7 +1254,9 @@ const addNewRow = async (req, res) => {
     const insertRes = await client.query(insertQuery, values);
     const createdRow = insertRes.rows[0];
 
-    await client.query(`UPDATE tb_file SET is_processed = true WHERE id = $1`, [file_id]);
+    await client.query(`UPDATE tb_file SET is_processed = true WHERE id = $1`, [
+      file_id,
+    ]);
     client.release();
 
     return res.status(200).json({
@@ -1046,7 +1267,9 @@ const addNewRow = async (req, res) => {
   } catch (error) {
     client.release();
     console.error("Error in addNewRow:", error);
-    return res.status(500).json({ success: false, message: `Error: ${error.message}` });
+    return res
+      .status(500)
+      .json({ success: false, message: `Error: ${error.message}` });
   }
 };
 
@@ -1064,7 +1287,9 @@ const updateData = async (req, res) => {
 
     const file_id = updatePayload[0]?.file_id;
     if (!file_id) {
-      return res.status(400).json({ success: false, message: "file_id is required" });
+      return res
+        .status(400)
+        .json({ success: false, message: "file_id is required" });
     }
 
     const client = await pool.connect();
@@ -1074,13 +1299,17 @@ const updateData = async (req, res) => {
       // 1. Fetch all columns of tb_${file_id}_processed
       const colsRes = await client.query(
         `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
-        [procTable]
+        [procTable],
       );
       if (!colsRes.rows.length) {
         client.release();
-        return res.status(404).json({ success: false, message: `Table ${procTable} not found` });
+        return res
+          .status(404)
+          .json({ success: false, message: `Table ${procTable} not found` });
       }
-      const existingCols = new Set(colsRes.rows.map((r) => r.column_name.toLowerCase()));
+      const existingCols = new Set(
+        colsRes.rows.map((r) => r.column_name.toLowerCase()),
+      );
 
       let totalUpdated = 0;
       const updatedRows = [];
@@ -1089,28 +1318,56 @@ const updateData = async (req, res) => {
         const { id } = item;
         if (!id) continue;
 
-        const targetBin = item.bin_number ? parseInt(item.bin_number, 10) : (item.bin ? parseInt(item.bin, 10) : 1);
+        const targetBin = item.bin_number
+          ? parseInt(item.bin_number, 10)
+          : item.bin
+            ? parseInt(item.bin, 10)
+            : 1;
         const updateObj = {};
 
         // 1. Pressure / Tide / Water level (only if provided and valid)
-        if (item.pressure !== undefined && item.pressure !== null && item.pressure !== "" && !isNaN(item.pressure)) {
+        if (
+          item.pressure !== undefined &&
+          item.pressure !== null &&
+          item.pressure !== "" &&
+          !isNaN(item.pressure)
+        ) {
           const prs = parseFloat(item.pressure);
           if (existingCols.has("pressure")) updateObj["pressure"] = prs;
           else if (existingCols.has("tide")) updateObj["tide"] = prs;
-          else if (existingCols.has("water_level")) updateObj["water_level"] = prs;
+          else if (existingCols.has("water_level"))
+            updateObj["water_level"] = prs;
         }
 
         // 2. Bin-specific Speed & Direction mapping (only for targetBin)
         const binSpeedKey = `bin_${targetBin}_speed`;
         const binDirKey = `bin_${targetBin}_direction`;
 
-        const speedVal = (item.speed !== undefined && item.speed !== null && item.speed !== "" && !isNaN(item.speed))
-          ? parseFloat(item.speed)
-          : (item[binSpeedKey] !== undefined && item[binSpeedKey] !== null && item[binSpeedKey] !== "" && !isNaN(item[binSpeedKey]) ? parseFloat(item[binSpeedKey]) : null);
+        const speedVal =
+          item.speed !== undefined &&
+          item.speed !== null &&
+          item.speed !== "" &&
+          !isNaN(item.speed)
+            ? parseFloat(item.speed)
+            : item[binSpeedKey] !== undefined &&
+                item[binSpeedKey] !== null &&
+                item[binSpeedKey] !== "" &&
+                !isNaN(item[binSpeedKey])
+              ? parseFloat(item[binSpeedKey])
+              : null;
 
-        const dirVal = (item.direction !== undefined && item.direction !== null && item.direction !== "" && !isNaN(item.direction))
-          ? parseFloat(item.direction)
-          : (item[binDirKey] !== undefined && item[binDirKey] !== null && item[binDirKey] !== "" && !isNaN(item[binDirKey]) ? parseFloat(item[binDirKey]) : null);
+        const dirVal =
+          item.direction !== undefined &&
+          item.direction !== null &&
+          item.direction !== "" &&
+          !isNaN(item.direction)
+            ? parseFloat(item.direction)
+            : item[binDirKey] !== undefined &&
+                item[binDirKey] !== null &&
+                item[binDirKey] !== "" &&
+                !isNaN(item[binDirKey])
+              ? parseFloat(item[binDirKey])
+              : null;
 
         if (speedVal !== null) {
           if (existingCols.has(binSpeedKey.toLowerCase())) {
@@ -1134,14 +1391,18 @@ const updateData = async (req, res) => {
           const formattedDt = formatToPgTimestamp(dtVal);
           if (formattedDt) {
             if (existingCols.has("date")) updateObj["date"] = formattedDt;
-            if (existingCols.has("datetime")) updateObj["datetime"] = formattedDt;
-            if (existingCols.has("timestamp")) updateObj["timestamp"] = formattedDt;
+            if (existingCols.has("datetime"))
+              updateObj["datetime"] = formattedDt;
+            if (existingCols.has("timestamp"))
+              updateObj["timestamp"] = formattedDt;
           }
         }
 
         // STRICT SAFETY: Do NOT allow ANY other bin columns in updateObj!
         for (const col of Object.keys(updateObj)) {
-          const m = col.match(/^bin_(\d+)_(speed|direction|spd|dir)$/i) || col.match(/^(speed|direction)_bin_?(\d+)$/i);
+          const m =
+            col.match(/^bin_(\d+)_(speed|direction|spd|dir)$/i) ||
+            col.match(/^(speed|direction)_bin_?(\d+)$/i);
           if (m) {
             const bNum = parseInt(m[1] || m[2], 10);
             if (bNum !== targetBin) {
@@ -1178,7 +1439,10 @@ const updateData = async (req, res) => {
         }
       }
 
-      await client.query(`UPDATE tb_file SET is_processed = true WHERE id = $1`, [file_id]);
+      await client.query(
+        `UPDATE tb_file SET is_processed = true WHERE id = $1`,
+        [file_id],
+      );
       client.release();
 
       return res.status(200).json({
@@ -1208,7 +1472,7 @@ const getTableOrderCol = async (tableName) => {
   }
   const tblCheck = await pool.query(
     `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
-    [tableName]
+    [tableName],
   );
 
   if (tblCheck.rows.length === 0) {
@@ -1251,7 +1515,7 @@ const getDataByFolderIdAndFileName = async (req, res) => {
        JOIN
          tb_file tf ON tf.id = tp.file_id
        ORDER BY
-         ${orderCol} ASC`
+         ${orderCol} ASC`,
     );
     res.status(200).json(result.rows);
   } catch (err) {
@@ -1286,7 +1550,7 @@ const getProcessedDataByFileId = async (req, res) => {
        JOIN
          tb_file tf ON tf.id = tp.file_id
        ORDER BY
-         ${orderCol} ASC`
+         ${orderCol} ASC`,
     );
     res.status(200).json(result.rows);
   } catch (err) {
@@ -1392,6 +1656,10 @@ const getFoldersWithFiles = async (req, res) => {
         fi.depth_unit_to,
         fi.coord_unit_to,
         fi.type,
+        fi.orientation,
+        fi.depth,
+        fi.blank_space,
+        fi.bin_interval,
         fi.min_date,
         fi.max_date
       FROM tb_folders f
@@ -1432,6 +1700,10 @@ const getFoldersWithFiles = async (req, res) => {
         depth_unit_to: row.depth_unit_to,
         coord_unit_to: row.coord_unit_to,
         type: row.type,
+        orientation: row.orientation || "downward",
+        depth: row.depth || null,
+        blank_space: row.blank_space || null,
+        bin_interval: row.bin_interval || null,
         min_date: row.min_date,
         max_date: row.max_date,
       };
@@ -1455,7 +1727,7 @@ const getFoldersWithFiles = async (req, res) => {
               fileObj.max_date = dateRes.rows[0].max_date;
               await pool.query(
                 `UPDATE tb_file SET min_date = $1, max_date = $2 WHERE id = $3`,
-                [fileObj.min_date, fileObj.max_date, row.file_id]
+                [fileObj.min_date, fileObj.max_date, row.file_id],
               );
             }
           } catch (err) {
@@ -1470,7 +1742,7 @@ const getFoldersWithFiles = async (req, res) => {
     }
 
     const foldersWithFiles = Object.values(foldersMap).sort(
-      (a, b) => b.folder_id - a.folder_id
+      (a, b) => b.folder_id - a.folder_id,
     );
 
     res.status(200).json({ data: foldersWithFiles });
@@ -1502,6 +1774,10 @@ const getAllFoldersWithFiles = async (req, res) => {
         fi.depth_unit_to,
         fi.coord_unit_to,
         fi.type,
+        fi.orientation,
+        fi.depth,
+        fi.blank_space,
+        fi.bin_interval,
         fi.min_date,
         fi.max_date
       FROM
@@ -1539,13 +1815,17 @@ const getAllFoldersWithFiles = async (req, res) => {
           depth_unit_to: row.depth_unit_to,
           coord_unit_to: row.coord_unit_to,
           type: row.type,
+          orientation: row.orientation || "downward",
+          depth: row.depth || null,
+          blank_space: row.blank_space || null,
+          bin_interval: row.bin_interval || null,
           min_date: row.min_date,
           max_date: row.max_date,
         });
       }
     });
     const foldersWithFiles = Object.values(foldersMap).sort(
-      (a, b) => b.folder_id - a.folder_id
+      (a, b) => b.folder_id - a.folder_id,
     );
     res.status(200).json({ data: foldersWithFiles });
   } catch (error) {
@@ -1606,7 +1886,7 @@ const createFolder = async (req, res) => {
 };
 
 const checkLicenseValidity = async (
-  filePath = "C:/Apache24/conf/license.json"
+  filePath = "C:/Apache24/conf/license.json",
 ) => {
   try {
     // Check if file exists
@@ -1632,7 +1912,7 @@ const checkLicenseValidity = async (
     const pendingTime = validTill.getTime() - currentTime.getTime();
     const pendingDays = Math.max(
       0,
-      Math.ceil(pendingTime / (1000 * 60 * 60 * 24))
+      Math.ceil(pendingTime / (1000 * 60 * 60 * 24)),
     );
 
     return {
@@ -1713,14 +1993,13 @@ const updateToUnits = async (req, res) => {
   }
 };
 
-
 const getFileBinsHandler = async (req, res) => {
   const { file_id } = req.params;
   try {
     const rawTable = `tb_${file_id}`;
     const tableCheck = await pool.query(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1`,
-      [rawTable]
+      [rawTable],
     );
     if (tableCheck.rows.length === 0) {
       return res.status(404).json({ error: "File data not found", bins: [] });
@@ -1728,7 +2007,7 @@ const getFileBinsHandler = async (req, res) => {
 
     const colsRes = await pool.query(
       `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
-      [rawTable]
+      [rawTable],
     );
     const cols = colsRes.rows.map((r) => r.column_name.toLowerCase());
     const binSet = new Set();
@@ -1736,7 +2015,7 @@ const getFileBinsHandler = async (req, res) => {
     // Check for column-based bins
     for (const c of cols) {
       const match = c.match(
-        /^(?:bin_?(\d+)(?:_(?:speed|direction|spd|dir))?|(?:speed|direction|spd|dir)_?bin_?(\d+)|(?:speed|direction)#(\d+)|(?:speed|direction)_(\d+))$/i
+        /^(?:bin_?(\d+)(?:_(?:speed|direction|spd|dir))?|(?:speed|direction|spd|dir)_?bin_?(\d+)|(?:speed|direction)#(\d+)|(?:speed|direction)_(\d+))$/i,
       );
       if (match) {
         const n = parseInt(match[1] || match[2] || match[3] || match[4], 10);
@@ -1748,7 +2027,7 @@ const getFileBinsHandler = async (req, res) => {
     if (cols.includes("bin") || cols.includes("bin_number")) {
       const binCol = cols.includes("bin") ? "bin" : "bin_number";
       const binRows = await pool.query(
-        `SELECT DISTINCT "${binCol}"::integer AS bin_num FROM "${rawTable}" WHERE "${binCol}" IS NOT NULL AND "${binCol}"::text ~ '^[0-9]+$' ORDER BY bin_num ASC`
+        `SELECT DISTINCT "${binCol}"::integer AS bin_num FROM "${rawTable}" WHERE "${binCol}" IS NOT NULL AND "${binCol}"::text ~ '^[0-9]+$' ORDER BY bin_num ASC`,
       );
       for (const r of binRows.rows) {
         if (r.bin_num > 0) binSet.add(r.bin_num);
@@ -1756,7 +2035,10 @@ const getFileBinsHandler = async (req, res) => {
     }
 
     // Fallback: if table has speed or direction, bin 1 exists
-    if (binSet.size === 0 && (cols.includes("speed") || cols.includes("direction"))) {
+    if (
+      binSet.size === 0 &&
+      (cols.includes("speed") || cols.includes("direction"))
+    ) {
       binSet.add(1);
     }
 
@@ -1785,27 +2067,33 @@ const processFileHandler = async (req, res) => {
     // 1. Verify raw table exists
     const tableCheck = await client.query(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1`,
-      [rawTable]
+      [rawTable],
     );
     if (tableCheck.rows.length === 0) {
       await client.query("ROLLBACK");
-      return res.status(404).json({ error: `Raw data table ${rawTable} not found` });
+      return res
+        .status(404)
+        .json({ error: `Raw data table ${rawTable} not found` });
     }
 
     // 2. Ensure processed table exists
     const procCheck = await client.query(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1`,
-      [procTable]
+      [procTable],
     );
     if (procCheck.rows.length === 0) {
-      await client.query(`CREATE TABLE "${procTable}" (LIKE "${rawTable}" INCLUDING ALL)`);
-      await client.query(`INSERT INTO "${procTable}" SELECT * FROM "${rawTable}"`);
+      await client.query(
+        `CREATE TABLE "${procTable}" (LIKE "${rawTable}" INCLUDING ALL)`,
+      );
+      await client.query(
+        `INSERT INTO "${procTable}" SELECT * FROM "${rawTable}"`,
+      );
     }
 
     // 3. Inspect columns of raw and proc table in ONE single query
     const colsRes = await client.query(
       `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN ($1, $2)`,
-      [rawTable, procTable]
+      [rawTable, procTable],
     );
     const existingCols = new Set();
     const procCols = new Set();
@@ -1818,20 +2106,30 @@ const processFileHandler = async (req, res) => {
     // 4. Ensure any columns from raw exist in processed (only alter if truly missing)
     for (const c of existingCols) {
       if (!procCols.has(c)) {
-        await client.query(`ALTER TABLE "${procTable}" ADD COLUMN IF NOT EXISTS "${c}" TEXT`);
+        await client.query(
+          `ALTER TABLE "${procTable}" ADD COLUMN IF NOT EXISTS "${c}" TEXT`,
+        );
       }
     }
 
     // 5. Normalize selected bins
-    const binsToProcess = Array.isArray(selected_bins) && selected_bins.length > 0
-      ? selected_bins.map((b) => parseInt(b, 10)).filter((b) => !isNaN(b) && b > 0)
-      : [];
+    const binsToProcess =
+      Array.isArray(selected_bins) && selected_bins.length > 0
+        ? selected_bins
+            .map((b) => parseInt(b, 10))
+            .filter((b) => !isNaN(b) && b > 0)
+        : [];
 
-    const isRowBased = existingCols.has("bin") || existingCols.has("bin_number");
+    const isRowBased =
+      existingCols.has("bin") || existingCols.has("bin_number");
 
     // Percentage flow factor: default 100% (1.0)
     let flowPercent = 100;
-    if (percentage_flow !== undefined && percentage_flow !== null && percentage_flow !== '') {
+    if (
+      percentage_flow !== undefined &&
+      percentage_flow !== null &&
+      percentage_flow !== ""
+    ) {
       const parsed = parseFloat(percentage_flow);
       if (!isNaN(parsed) && parsed > 0) {
         flowPercent = parsed;
@@ -1845,11 +2143,11 @@ const processFileHandler = async (req, res) => {
         // Re-copy raw data for the target bins
         await client.query(
           `DELETE FROM "${procTable}" WHERE "${binCol}"::integer = ANY($1::int[])`,
-          [binsToProcess]
+          [binsToProcess],
         );
         await client.query(
           `INSERT INTO "${procTable}" SELECT * FROM "${rawTable}" WHERE "${binCol}"::integer = ANY($1::int[])`,
-          [binsToProcess]
+          [binsToProcess],
         );
 
         if (flowFactor !== 1.0 && existingCols.has("speed")) {
@@ -1861,14 +2159,21 @@ const processFileHandler = async (req, res) => {
                ELSE "speed"
              END
              WHERE "${binCol}"::integer = ANY($2::int[])`,
-            [flowFactor, binsToProcess]
+            [flowFactor, binsToProcess],
           );
         }
       } else {
         // Column-based: update selected bin speed columns scaled from raw
         const updateSets = [];
         for (const b of binsToProcess) {
-          const speedCols = [`bin_${b}_speed`, `bin_${b}_spd`, `speed_bin${b}`, `speed_bin_${b}`, `speed#${b}`, `speed_${b}`];
+          const speedCols = [
+            `bin_${b}_speed`,
+            `bin_${b}_spd`,
+            `speed_bin${b}`,
+            `speed_bin_${b}`,
+            `speed#${b}`,
+            `speed_${b}`,
+          ];
           for (const col of speedCols) {
             if (existingCols.has(col)) {
               if (flowFactor !== 1.0) {
@@ -1884,7 +2189,14 @@ const processFileHandler = async (req, res) => {
           }
 
           // Directions should match raw
-          const dirCols = [`bin_${b}_direction`, `bin_${b}_dir`, `direction_bin${b}`, `direction_bin_${b}`, `direction#${b}`, `direction_${b}`];
+          const dirCols = [
+            `bin_${b}_direction`,
+            `bin_${b}_dir`,
+            `direction_bin${b}`,
+            `direction_bin_${b}`,
+            `direction#${b}`,
+            `direction_${b}`,
+          ];
           for (const col of dirCols) {
             if (existingCols.has(col)) {
               updateSets.push(`"${col}" = r."${col}"`);
@@ -1922,7 +2234,9 @@ const processFileHandler = async (req, res) => {
     } else {
       // Process all
       await client.query(`DELETE FROM "${procTable}"`);
-      await client.query(`INSERT INTO "${procTable}" SELECT * FROM "${rawTable}"`);
+      await client.query(
+        `INSERT INTO "${procTable}" SELECT * FROM "${rawTable}"`,
+      );
       if (flowFactor !== 1.0) {
         const speedUpdateSets = [];
         for (const col of existingCols) {
@@ -1935,19 +2249,23 @@ const processFileHandler = async (req, res) => {
           }
         }
         if (speedUpdateSets.length > 0) {
-          await client.query(`UPDATE "${procTable}" SET ${speedUpdateSets.join(", ")}`);
+          await client.query(
+            `UPDATE "${procTable}" SET ${speedUpdateSets.join(", ")}`,
+          );
         }
       }
     }
 
     // 6. Update is_processed in tb_file
-    await client.query(`UPDATE tb_file SET is_processed = true WHERE id = $1`, [file_id]);
+    await client.query(`UPDATE tb_file SET is_processed = true WHERE id = $1`, [
+      file_id,
+    ]);
 
     await client.query("COMMIT");
 
     return res.status(200).json({
       success: true,
-      message: `Percentage flow (${flowPercent}%) processed successfully for ${binsToProcess.length ? 'bins ' + binsToProcess.join(', ') : 'all bins'}`,
+      message: `Percentage flow (${flowPercent}%) processed successfully for ${binsToProcess.length ? "bins " + binsToProcess.join(", ") : "all bins"}`,
       file_id,
       processed_bins: binsToProcess,
       percentage_flow: flowPercent,
@@ -1955,7 +2273,9 @@ const processFileHandler = async (req, res) => {
   } catch (error) {
     await client.query("ROLLBACK");
     console.error("Processing error:", error);
-    return res.status(500).json({ error: `Processing error: ${error.message}` });
+    return res
+      .status(500)
+      .json({ error: `Processing error: ${error.message}` });
   } finally {
     client.release();
   }

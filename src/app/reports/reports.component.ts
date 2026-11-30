@@ -101,6 +101,9 @@ interface fileData {
   file_id: number;
   file_name: string;
   is_processed: boolean;
+  orientation?: string;
+  blank_space?: string | number | null;
+  bin_interval?: string | number | null;
 }
 
 export interface HighWaterTime {
@@ -827,6 +830,21 @@ export class ReportsComponent implements OnInit, OnChanges {
     this.openedFolder = folder_id;
     this.expandedFolders[index] = !this.expandedFolders[index];
   }
+  getSelectedFileMeta(): fileData | undefined {
+    const selectedId = this.selectedFiles?.[0]?.file_id;
+    if (selectedId && Array.isArray(this.files_list)) {
+      for (const folder of this.files_list) {
+        const match = folder.files?.find((f: any) => f.file_id === selectedId);
+        if (match) return match;
+      }
+    }
+    return undefined;
+  }
+
+  getSelectedFileOrientation(): string {
+    return this.getSelectedFileMeta()?.orientation || 'downward';
+  }
+
   toggleFileSelection(
     fileName: string,
     event: MouseEvent,
