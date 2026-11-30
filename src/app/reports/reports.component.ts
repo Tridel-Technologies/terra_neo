@@ -574,9 +574,8 @@ export class ReportsComponent implements OnInit, OnChanges {
       if (!addedKeys.has(dirField)) {
         cols.push({
           field: dirField,
-          header: `Bin ${b} Direction (${
-            this.units.currentDirection || '°'
-          })`,
+          header: `Bin ${b} Direction (${this.units.currentDirection || '°'
+            })`,
           type: 'text',
         });
         addedKeys.add(dirField);
@@ -970,10 +969,9 @@ export class ReportsComponent implements OnInit, OnChanges {
 
     this.http
       .get(
-        `${this.baseUrl}${
-          this.selectedData.value === 'processed'
-            ? 'get_processed_data'
-            : 'fetch_data_by_file'
+        `${this.baseUrl}${this.selectedData.value === 'processed'
+          ? 'get_processed_data'
+          : 'fetch_data_by_file'
         }/${file_id}`
       )
       .subscribe({
@@ -1919,8 +1917,8 @@ export class ReportsComponent implements OnInit, OnChanges {
     const baseCols = this.showToggleTable
       ? this.summaryColumns
       : this.selectedColumns && this.selectedColumns.length > 0
-      ? this.selectedColumns
-      : availableCols;
+        ? this.selectedColumns
+        : availableCols;
     this.customReportSelectedFields = baseCols.map((c) => c.field);
     const cleanName = (this.nameOffile || 'terra_neo').replace(/\.[^/.]+$/, '');
     this.customReportFileName = `${cleanName}_custom_report`;
@@ -2097,8 +2095,8 @@ export class ReportsComponent implements OnInit, OnChanges {
       customColumns && customColumns.length > 0
         ? customColumns
         : this.showToggleTable
-        ? this.summaryColumns
-        : this.selectedColumns;
+          ? this.summaryColumns
+          : this.selectedColumns;
     this.scientificExport.exportNetCDF(filteredData, activeColumns, {
       fileName: customFileName || this.nameOffile || 'terra_neo_report',
       dataType: this.selectedData?.name || (this.showToggleTable ? 'Tidal Summary' : 'Raw'),
@@ -2118,8 +2116,8 @@ export class ReportsComponent implements OnInit, OnChanges {
       customColumns && customColumns.length > 0
         ? customColumns
         : this.showToggleTable
-        ? this.summaryColumns
-        : this.selectedColumns;
+          ? this.summaryColumns
+          : this.selectedColumns;
     this.scientificExport.exportMATLAB(filteredData, activeColumns, {
       fileName: customFileName || this.nameOffile || 'terra_neo_report',
       dataType: this.selectedData?.name || (this.showToggleTable ? 'Tidal Summary' : 'Raw'),
@@ -2161,8 +2159,8 @@ export class ReportsComponent implements OnInit, OnChanges {
       customColumns && customColumns.length > 0
         ? customColumns
         : this.showToggleTable
-        ? this.summaryColumns
-        : this.selectedColumns;
+          ? this.summaryColumns
+          : this.selectedColumns;
 
     const dynamicHeaders = activeColumns.map((col) => col.header);
     const dynamicFields = activeColumns.map((col) => col.field);
@@ -2212,8 +2210,8 @@ export class ReportsComponent implements OnInit, OnChanges {
         customColumns && customColumns.length > 0
           ? customColumns
           : this.showToggleTable
-          ? this.summaryColumns
-          : this.selectedColumns;
+            ? this.summaryColumns
+            : this.selectedColumns;
 
       const fixedHeaders = includeSerial ? ['S No'] : [];
 
@@ -2294,8 +2292,8 @@ export class ReportsComponent implements OnInit, OnChanges {
         customColumns && customColumns.length > 0
           ? customColumns
           : this.showToggleTable
-          ? this.summaryColumns
-          : this.selectedColumns;
+            ? this.summaryColumns
+            : this.selectedColumns;
 
       const fixedHeaders = includeSerial ? ['S No'] : [];
 
@@ -2387,8 +2385,8 @@ export class ReportsComponent implements OnInit, OnChanges {
         },
         columnStyles: includeSerial
           ? {
-              0: { cellWidth: headers.length > 20 ? 10 : 15 },
-            }
+            0: { cellWidth: headers.length > 20 ? 10 : 15 },
+          }
           : {},
         didParseCell: (data) => {
           if (data.section === 'body') {

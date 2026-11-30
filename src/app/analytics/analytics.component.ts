@@ -93,6 +93,10 @@ interface fileData {
   file_id: number;
   file_name: string;
   is_processed: boolean;
+  orientation?: string;
+  depth?: string | number | null;
+  blank_space?: string | number | null;
+  bin_interval?: string | number | null;
 }
 
 export interface PvdDataPoint {
@@ -241,121 +245,6 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
   plot: any;
   viewModes: any;
-
-  // Spectrogram State
-  spectrogramInstance?: EChartsType;
-  availableSpectrogramParams: { label: string; value: string; unit: string }[] = [];
-  selectedSpectrogramParam: string = 'speed';
-  spectrogramDateRange: Date[] = [];
-  selectedSpectrogramBins: number[] = [];
-  spectrogramYAxisMode: 'bin' | 'depth' = 'bin';
-  hasPhysicalDepth: boolean = false;
-  binDepthsMap: Map<number, number> = new Map();
-  spectrogramInvertY: boolean = false;
-  spectrogramAutoColor: boolean = true;
-  spectrogramMinColor: number | null = null;
-  spectrogramMaxColor: number | null = null;
-  spectrogramAppliedMinColor: number | null = null;
-  spectrogramAppliedMaxColor: number | null = null;
-  spectrogramStats: {
-    timeCount: number;
-    binCount: number;
-    minVal: number | null;
-    maxVal: number | null;
-    unit: string;
-    depthRange?: string;
-  } | null = null;
-
-  // Progressive Vector Diagram (PVD) State
-  pvdChartInstance?: EChartsType;
-  selectedPvdBin: number = 1;
-  pvdDirectionConvention: 'TO' | 'FROM' = 'TO';
-  pvdColorMode: 'speed' | 'uniform' = 'speed';
-  pvdUnit: 'km' | 'm' = 'km';
-  pvdShowArrows: boolean = true;
-  pvdShowNetVector: boolean = true;
-  pvdGapThresholdHours: number = 4;
-  pvdDateRange: Date[] = [];
-  pvdPrecomputedPoints: PvdDataPoint[] = [];
-  pvdSummary: PvdSummary | null = null;
-  pvdGapOptions = [
-    { label: '1 Hour', value: 1 },
-    { label: '2 Hours', value: 2 },
-    { label: '4 Hours', value: 4 },
-    { label: '6 Hours', value: 6 },
-    { label: '12 Hours', value: 12 },
-    { label: '24 Hours', value: 24 },
-    { label: 'No Limit', value: 0 },
-  ];
-
-  // PVD Animation State
-  pvdIsPlaying: boolean = false;
-  pvdAnimIndex: number = 0;
-  pvdAnimSpeed: number = 1; // 0.5, 1, 2, 5
-  pvdAnimTimer: any = null;
-  pvdCurrentPoint: PvdDataPoint | null = null;
-
-  private readonly SPECTROGRAM_PARAM_CONFIG: Record<string, {
-    name: string;
-    defaultUnit: string;
-    type: 'speed' | 'direction' | 'velocity' | 'amplitude' | 'correlation' | 'percent_good';
-    palette: string[];
-    defaultMin?: number;
-    defaultMax?: number;
-  }> = {
-      speed: {
-        name: 'Current Speed',
-        defaultUnit: 'm/s',
-        type: 'speed',
-        palette: ['#03071e', '#0047ba', '#00b4d8', '#52b788', '#fee440', '#f77f00', '#d62828', '#6a040f'],
-      },
-      direction: {
-        name: 'Current Direction',
-        defaultUnit: '°',
-        type: 'direction',
-        palette: ['#dc2626', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899', '#dc2626'],
-        defaultMin: 0,
-        defaultMax: 360,
-      },
-      u: {
-        name: 'East Velocity (U)',
-        defaultUnit: 'm/s',
-        type: 'velocity',
-        palette: ['#08306b', '#2171b5', '#6baed6', '#c6dbef', '#f8fafc', '#fed976', '#feb24c', '#f03b20', '#bd0026'],
-      },
-      v: {
-        name: 'North Velocity (V)',
-        defaultUnit: 'm/s',
-        type: 'velocity',
-        palette: ['#08306b', '#2171b5', '#6baed6', '#c6dbef', '#f8fafc', '#fed976', '#feb24c', '#f03b20', '#bd0026'],
-      },
-      w: {
-        name: 'Vertical Velocity (W)',
-        defaultUnit: 'm/s',
-        type: 'velocity',
-        palette: ['#08306b', '#2171b5', '#6baed6', '#c6dbef', '#f8fafc', '#fed976', '#feb24c', '#f03b20', '#bd0026'],
-      },
-      amplitude: {
-        name: 'Amplitude / Echo Intensity',
-        defaultUnit: 'counts',
-        type: 'amplitude',
-        palette: ['#0b0f19', '#1e3a8a', '#0d9488', '#ca8a04', '#dc2626', '#fef08a'],
-      },
-      correlation: {
-        name: 'Correlation',
-        defaultUnit: 'counts',
-        type: 'correlation',
-        palette: ['#1e1b4b', '#4338ca', '#6366f1', '#a5b4fc', '#e0e7ff'],
-      },
-      percent_good: {
-        name: 'Percent Good',
-        defaultUnit: '%',
-        type: 'percent_good',
-        palette: ['#450a0a', '#991b1b', '#d97706', '#ca8a04', '#65a30d', '#16a34a'],
-        defaultMin: 0,
-        defaultMax: 100,
-      },
-    };
 
   // Spectrogram State
   spectrogramInstance?: EChartsType;

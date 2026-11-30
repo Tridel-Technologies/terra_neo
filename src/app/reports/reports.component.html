@@ -11,7 +11,8 @@
         </div>
       </div>
       <span class="folder-total-badge" title="Total Folders">{{ files_list.length || 0 }}</span>
-      <svg width="0" height="0" style="position: absolute; width: 0; height: 0; pointer-events: none;" aria-hidden="true">
+      <svg width="0" height="0" style="position: absolute; width: 0; height: 0; pointer-events: none;"
+        aria-hidden="true">
         <defs>
           <linearGradient id="repFolderGradOpen" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stop-color="#4194ff" />
@@ -29,19 +30,21 @@
       </svg>
     </div>
 
-    <div
-      class="folder"
-      [class.folder-expanded]="expandedFolders[i]"
-      *ngFor="let folder of files_list; let i = index"
-    >
+    <div class="folder" [class.folder-expanded]="expandedFolders[i]" *ngFor="let folder of files_list; let i = index">
       <div class="folder-header" (click)="toggleFolder(i, folder.folder_id)">
         <div class="folder-icon-wrapper" [class.folder-open]="expandedFolders[i]">
-          <svg *ngIf="expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z" fill="url(#repFolderGradOpen)" />
+          <svg *ngIf="expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none"
+            xmlns="http://www.w3.org/2000/svg">
+            <path
+              d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z"
+              fill="url(#repFolderGradOpen)" />
             <path d="M2.5 10H21.5L19.5 19H4.5L2.5 10Z" fill="url(#repFolderGradFront)" opacity="0.9" />
           </svg>
-          <svg *ngIf="!expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z" fill="url(#repFolderGradClosed)" />
+          <svg *ngIf="!expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none"
+            xmlns="http://www.w3.org/2000/svg">
+            <path
+              d="M3 7V17C3 18.1046 3.89543 19 5 19H19C20.1046 19 21 18.1046 21 17V9C21 7.89543 20.1046 7 19 7H11L9.41421 5.41421C9.03914 5.03914 8.53043 4.82843 8 4.82843H5C3.89543 4.82843 3 5.72386 3 6.82843V7Z"
+              fill="url(#repFolderGradClosed)" />
           </svg>
         </div>
 
@@ -65,10 +68,7 @@
       </div>
 
       <div class="file-list" *ngIf="expandedFolders[i]">
-        <div
-          *ngFor="let f of folder.files"
-          class="file-item-wrapper"
-          [ngClass]="getFileClass(f.file_name, f.file_id)"
+        <div *ngFor="let f of folder.files" class="file-item-wrapper" [ngClass]="getFileClass(f.file_name, f.file_id)"
           (click)="
             toggleFileSelection(
               f.file_name,
@@ -76,25 +76,21 @@
               f.file_id,
               folder.folder_name
             )
-          "
-        >
+          ">
           <div class="file-icon-box">
             <img [src]="getFileImage(f.file_name)" alt="file" class="file-type-icon" />
           </div>
           <div class="file-details" style="display: flex; flex-direction: column; min-width: 0;">
             <span class="file-name-text" [title]="f.file_name">{{ f.file_name }}</span>
-            <span style="font-size: 10.5px; opacity: 0.72;" [title]="'ADCP Orientation: ' + ((f.orientation || 'downward') | titlecase)">
+            <span style="font-size: 10.5px; opacity: 0.72;"
+              [title]="'ADCP Orientation: ' + ((f.orientation || 'downward') | titlecase)">
               ADCP Orientation: {{ (f.orientation || 'downward') | titlecase }}
             </span>
             <span style="font-size: 10px; opacity: 0.65;">
               Blank: {{ f.blank_space ?? '—' }} | Interval: {{ f.bin_interval ?? '—' }}
             </span>
           </div>
-          <span
-            *ngIf="f.is_processed"
-            class="processed-badge"
-            title="Processed Dataset Ready"
-          >
+          <span *ngIf="f.is_processed" class="processed-badge" title="Processed Dataset Ready">
             <i class="pi pi-bolt"></i>
           </span>
         </div>
@@ -106,122 +102,66 @@
   </div>
 
   <div class="tablecontainer">
-    <p-table
-      #dt
-      [value]="showToggleTable ? toggleTableData : main_table"
-      [columns]="showToggleTable ? summaryColumns : selectedColumns"
-      [tableStyle]="{ 'min-width': tableMinWidth }"
-      [globalFilterFields]="globalFilterFields"
-      [paginator]="true"
-      [rows]="15"
-      responsiveLayout="scroll"
-      [rowsPerPageOptions]="[10, 15, 20]"
-      [scrollable]="true"
-      [resizableColumns]="true"
-      columnResizeMode="expand"
-      [exportHeader]="'exportHeader'"
-      selectionMode="multiple"
-      currentPageReportTemplate="Showing {first} to {last} of {totalRecords} Entries"
-      [filterDelay]="0"
-      stripedRows="tr"
-      rowHover="true"
-      showCurrentPageReport="true"
-    >
+    <p-table #dt [value]="showToggleTable ? toggleTableData : main_table"
+      [columns]="showToggleTable ? summaryColumns : selectedColumns" [tableStyle]="{ 'min-width': tableMinWidth }"
+      [globalFilterFields]="globalFilterFields" [paginator]="true" [rows]="15" responsiveLayout="scroll"
+      [rowsPerPageOptions]="[10, 15, 20]" [scrollable]="true" [resizableColumns]="true" columnResizeMode="expand"
+      [exportHeader]="'exportHeader'" selectionMode="multiple"
+      currentPageReportTemplate="Showing {first} to {last} of {totalRecords} Entries" [filterDelay]="0" stripedRows="tr"
+      rowHover="true" showCurrentPageReport="true">
       <ng-template #caption>
         <div class="caption">
           <div class="captionrow">
             <div id="search">
               <i class="pi pi-search search-icon"></i>
-              <input
-                type="search"
-                placeholder="Search"
-                (input)="onSearch($any($event).target.value, dt)"
-              />
+              <input type="search" placeholder="Search" (input)="onSearch($any($event).target.value, dt)" />
             </div>
             <div class="filter">
-              <p-multiselect
-                *ngIf="!showToggleTable"
-                display="chip"
-                [options]="cols"
-                [(ngModel)]="selectedColumns"
-                optionLabel="header"
-                selectedItemsLabel="{0} columns selected"
-                [style]="{ 'min-width': '200px', 'max-width': '400px' }"
-                placeholder="Choose Columns"
-                [filter]="true"
-                [showToggleAll]="true"
-                [maxSelectedLabels]="3"
-                (onSelectAllChange)="onColumnsSelectAllChange($event)"
-              />
+              <p-multiselect *ngIf="!showToggleTable" display="chip" [options]="cols" [(ngModel)]="selectedColumns"
+                optionLabel="header" selectedItemsLabel="{0} columns selected"
+                [style]="{ 'min-width': '200px', 'max-width': '400px' }" placeholder="Choose Columns" [filter]="true"
+                [showToggleAll]="true" [maxSelectedLabels]="3" (onSelectAllChange)="onColumnsSelectAllChange($event)" />
             </div>
           </div>
 
           <div class="captionrow">
             <div class="export-actions-group">
-              <p-select
-                class="export"
-                [(ngModel)]="exportSelectedOption"
-                [options]="exportOptions"
-                placeholder="Export"
-                (ngModelChange)="onExportOptionSelect($event, dt)"
-              >
+              <p-select class="export" [(ngModel)]="exportSelectedOption" [options]="exportOptions" placeholder="Export"
+                (ngModelChange)="onExportOptionSelect($event, dt)">
                 <ng-template let-option pTemplate="selectedItem">
                   <span>{{ option.label }}</span>
                 </ng-template>
               </p-select>
-              <button
-                type="button"
-                class="custom-report-trigger-btn"
-                (click)="openCustomReportModal()"
-                title="Configure Custom Report Fields, Format & Templates"
-              >
+              <button type="button" class="custom-report-trigger-btn" (click)="openCustomReportModal()"
+                title="Configure Custom Report Fields, Format & Templates">
                 <i class="pi pi-sliders-h"></i>
                 <span>Custom Report</span>
               </button>
             </div>
             <div class="captionrowinrow">
-              <div
-                *ngIf="selectedFiles.length > 0"
-                style="display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; margin-right: 16px; border-radius: 8px; background: rgba(59, 130, 246, 0.12); font-size: 12.5px; font-weight: 600; flex-wrap: wrap;"
-              >
+              <div *ngIf="selectedFiles.length > 0"
+                style="display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; margin-right: 16px; border-radius: 8px; background: rgba(59, 130, 246, 0.12); font-size: 12.5px; font-weight: 600; flex-wrap: wrap;">
                 <span>ADCP Orientation: {{ getSelectedFileOrientation() | titlecase }}</span>
                 <span>| Blank Space: {{ getSelectedFileMeta()?.blank_space ?? '—' }}</span>
                 <span>| Bin Interval: {{ getSelectedFileMeta()?.bin_interval ?? '—' }}</span>
               </div>
               <div style="margin-right: 30px" *ngIf="!showToggleTable">
-                <p-select
-                  [options]="dataTypeOptions"
-                  [(ngModel)]="selectedData"
-                  optionLabel="name"
-                  placeholder="Select Data"
-                  (onChange)="onDataTypeChange()"
-                />
+                <p-select [options]="dataTypeOptions" [(ngModel)]="selectedData" optionLabel="name"
+                  placeholder="Select Data" (onChange)="onDataTypeChange()" />
               </div>
               <div style="margin-right: 30px" *ngIf="showToggleTable">
-                <p-select
-                  [options]="highWaterLevelOptions"
-                  [(ngModel)]="selectedHighWaterLevel"
-                  optionLabel="name"
-                  placeholder="Select Data"
-                  (onChange)="
+                <p-select [options]="highWaterLevelOptions" [(ngModel)]="selectedHighWaterLevel" optionLabel="name"
+                  placeholder="Select Data" (onChange)="
                     onHighWaterLevelChange(selectedHighWaterLevel.value)
-                  "
-                />
+                  " />
               </div>
-              <label
-                style="margin-right: 10px; margin-top: 10px; font-weight: bold"
-              >
+              <label style="margin-right: 10px; margin-top: 10px; font-weight: bold">
                 Records
               </label>
-              <p-toggleswitch
-                class="custom-toggle"
-                [(ngModel)]="showToggleTable"
-                (ngModelChange)="toggle_tap(selectedHighWaterLevel.value)"
-              >
+              <p-toggleswitch class="custom-toggle" [(ngModel)]="showToggleTable"
+                (ngModelChange)="toggle_tap(selectedHighWaterLevel.value)">
               </p-toggleswitch>
-              <label
-                style="margin-left: 10px; margin-top: 10px; font-weight: bold"
-              >
+              <label style="margin-left: 10px; margin-top: 10px; font-weight: bold">
                 -/+ 6 hours
               </label>
             </div>
@@ -235,27 +175,15 @@
             Serial No
           </th>
 
-          <th
-            *ngFor="let col of columns"
-            [pSortableColumn]="!showToggleTable ? col.field : null"
-            class="centered-cell"
-            style="color: var(--tooltip-text)"
-          >
+          <th *ngFor="let col of columns" [pSortableColumn]="!showToggleTable ? col.field : null" class="centered-cell"
+            style="color: var(--tooltip-text)">
             {{ col.header }}
-            <p-sortIcon
-              *ngIf="!showToggleTable"
-              [field]="col.field"
-            ></p-sortIcon>
+            <p-sortIcon *ngIf="!showToggleTable" [field]="col.field"></p-sortIcon>
           </th>
         </tr>
       </ng-template>
 
-      <ng-template
-        pTemplate="body"
-        let-row
-        let-columns="columns"
-        let-i="rowIndex"
-      >
+      <ng-template pTemplate="body" let-row let-columns="columns" let-i="rowIndex">
         <!-- <tr [ngClass]="[getRowClass(row), rowMatchesSearch(row, columns) ? 'highlight-row' : '']"> -->
         <tr [ngClass]="getRowClass(row)" [ngStyle]="getRowStyle(row)">
           <!-- <tr [ngClass]="{ 'highlight-row': rowMatchesSearch(row, columns) }" [ngStyle]="getRowStyle(row)"> -->
@@ -265,10 +193,7 @@
             <ng-container [ngSwitch]="col.type">
               <!-- <span *ngSwitchCase="'shortDate'">{{ row[col.field] | date:`${this.dateFormat}` }}</span>
                             <span *ngSwitchCase="'date'">{{ row[col.field] | date:`${this.dateFormat}` }}</span> -->
-              <span
-                *ngSwitchDefault
-                [innerHTML]="highlightSearchText(row[col.field])"
-              >
+              <span *ngSwitchDefault [innerHTML]="highlightSearchText(row[col.field])">
               </span>
             </ng-container>
           </td>
@@ -278,62 +203,34 @@
   </div>
 </div>
 
-<app-loader
-  *ngIf="loading || isFilesLoading"
+<app-loader *ngIf="loading || isFilesLoading"
   [message]="isFilesLoading ? 'Loading Survey Files...' : 'Loading Report Data...'"
-  [subMessage]="isFilesLoading ? 'Retrieving survey files from server...' : 'Processing acoustic ensembles & telemetry data...'"
-></app-loader>
+  [subMessage]="isFilesLoading ? 'Retrieving survey files from server...' : 'Processing acoustic ensembles & telemetry data...'"></app-loader>
 
 <!-- Custom Report Template Builder Dialog -->
-<p-dialog
-  [(visible)]="showCustomReportDialog"
-  [modal]="true"
-  [draggable]="false"
-  [resizable]="false"
-  [style]="{ width: '740px', maxWidth: '95vw' }"
-  header="Custom Report Builder"
->
+<p-dialog [(visible)]="showCustomReportDialog" [modal]="true" [draggable]="false" [resizable]="false"
+  [style]="{ width: '740px', maxWidth: '95vw' }" header="Custom Report Builder">
   <div class="custom-report-body">
     <!-- Saved Templates Section -->
     <div class="cr-section cr-template-bar">
       <div class="cr-template-load">
         <label class="cr-label"><i class="pi pi-bookmark"></i> Saved Templates:</label>
         <div class="cr-template-select-row">
-          <p-select
-            [options]="customReportTemplates"
-            [(ngModel)]="selectedTemplateName"
-            optionLabel="name"
-            optionValue="name"
-            placeholder="Load a saved template..."
-            [style]="{ minWidth: '210px', flex: '1' }"
-            (onChange)="applyCustomTemplate($event.value)"
-          ></p-select>
-          <button
-            type="button"
-            class="cr-icon-btn danger"
-            *ngIf="selectedTemplateName"
-            (click)="deleteCustomTemplate(selectedTemplateName)"
-            title="Delete selected template"
-          >
+          <p-select [options]="customReportTemplates" [(ngModel)]="selectedTemplateName" optionLabel="name"
+            optionValue="name" placeholder="Load a saved template..." [style]="{ minWidth: '210px', flex: '1' }"
+            (onChange)="applyCustomTemplate($event.value)"></p-select>
+          <button type="button" class="cr-icon-btn danger" *ngIf="selectedTemplateName"
+            (click)="deleteCustomTemplate(selectedTemplateName)" title="Delete selected template">
             <i class="pi pi-trash"></i>
           </button>
         </div>
       </div>
 
       <div class="cr-template-save">
-        <input
-          type="text"
-          pInputText
-          [(ngModel)]="newTemplateName"
-          placeholder="New template name..."
-          class="cr-input"
-        />
-        <button
-          type="button"
-          class="cr-btn secondary"
-          (click)="saveCustomTemplate()"
-          title="Save current fields & format as reusable template"
-        >
+        <input type="text" pInputText [(ngModel)]="newTemplateName" placeholder="New template name..."
+          class="cr-input" />
+        <button type="button" class="cr-btn secondary" (click)="saveCustomTemplate()"
+          title="Save current fields & format as reusable template">
           <i class="pi pi-save"></i> Save Template
         </button>
       </div>
@@ -343,36 +240,21 @@
     <div class="cr-section cr-config-grid">
       <div class="cr-field-block">
         <label class="cr-label"><i class="pi pi-file"></i> Output File Name</label>
-        <input
-          type="text"
-          pInputText
-          [(ngModel)]="customReportFileName"
-          placeholder="e.g. station_adcp_report"
-          class="cr-input full-width"
-        />
+        <input type="text" pInputText [(ngModel)]="customReportFileName" placeholder="e.g. station_adcp_report"
+          class="cr-input full-width" />
       </div>
 
       <div class="cr-field-block" *ngIf="customReportFormat === 'pdf'">
         <label class="cr-label"><i class="pi pi-align-left"></i> PDF Report Header Title</label>
-        <input
-          type="text"
-          pInputText
-          [(ngModel)]="customReportTitle"
-          placeholder="e.g. ADCP Deployment Summary"
-          class="cr-input full-width"
-        />
+        <input type="text" pInputText [(ngModel)]="customReportTitle" placeholder="e.g. ADCP Deployment Summary"
+          class="cr-input full-width" />
       </div>
 
       <div class="cr-field-block full-span">
         <label class="cr-label"><i class="pi pi-download"></i> Export File Format</label>
         <div class="cr-format-grid">
-          <button
-            type="button"
-            *ngFor="let fmt of customReportFormats"
-            class="cr-format-card"
-            [class.active]="customReportFormat === fmt.value"
-            (click)="customReportFormat = fmt.value"
-          >
+          <button type="button" *ngFor="let fmt of customReportFormats" class="cr-format-card"
+            [class.active]="customReportFormat === fmt.value" (click)="customReportFormat = fmt.value">
             <i [class]="fmt.icon"></i>
             <span class="fmt-name">{{ fmt.label }}</span>
             <span class="fmt-ext">{{ fmt.ext }}</span>
@@ -401,33 +283,19 @@
       </div>
 
       <div class="cr-fields-toolbar">
-        <input
-          type="text"
-          pInputText
-          [(ngModel)]="customReportFieldSearch"
-          placeholder="Filter fields (e.g. speed, direction, bin_1, pressure)..."
-          class="cr-input full-width"
-        />
-        <label
-          class="cr-checkbox-inline"
-          *ngIf="customReportFormat === 'csv' || customReportFormat === 'excel' || customReportFormat === 'pdf'"
-        >
+        <input type="text" pInputText [(ngModel)]="customReportFieldSearch"
+          placeholder="Filter fields (e.g. speed, direction, bin_1, pressure)..." class="cr-input full-width" />
+        <label class="cr-checkbox-inline"
+          *ngIf="customReportFormat === 'csv' || customReportFormat === 'excel' || customReportFormat === 'pdf'">
           <input type="checkbox" [(ngModel)]="customReportIncludeSerial" />
           <span>Include S No</span>
         </label>
       </div>
 
       <div class="cr-fields-grid">
-        <label
-          *ngFor="let col of getFilteredCustomReportColumns()"
-          class="cr-field-item"
-          [class.selected]="isCustomFieldSelected(col.field)"
-        >
-          <input
-            type="checkbox"
-            [checked]="isCustomFieldSelected(col.field)"
-            (change)="toggleCustomField(col.field)"
-          />
+        <label *ngFor="let col of getFilteredCustomReportColumns()" class="cr-field-item"
+          [class.selected]="isCustomFieldSelected(col.field)">
+          <input type="checkbox" [checked]="isCustomFieldSelected(col.field)" (change)="toggleCustomField(col.field)" />
           <div class="cr-field-text">
             <span class="cr-field-header">{{ col.header }}</span>
             <span class="cr-field-key">{{ col.field }}</span>
@@ -439,19 +307,11 @@
 
   <ng-template pTemplate="footer">
     <div class="cr-footer">
-      <button
-        type="button"
-        class="cr-btn secondary"
-        (click)="showCustomReportDialog = false"
-      >
+      <button type="button" class="cr-btn secondary" (click)="showCustomReportDialog = false">
         Cancel
       </button>
-      <button
-        type="button"
-        class="cr-btn primary"
-        [disabled]="customReportSelectedFields.length === 0"
-        (click)="generateCustomReport(dt)"
-      >
+      <button type="button" class="cr-btn primary" [disabled]="customReportSelectedFields.length === 0"
+        (click)="generateCustomReport(dt)">
         <i class="pi pi-download"></i>
         Generate {{ customReportFormat.toUpperCase() }} Report
       </button>
