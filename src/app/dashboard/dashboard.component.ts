@@ -93,8 +93,15 @@ export class DashboardComponent implements OnInit {
   opened_file!: string;
   openedFolder!: number;
   selectedFiles: any[] = [];
-  isMulti: boolean = true;
+  isMulti: boolean = false;
   main_table: any[] = [];
+  uniqueTimestamps: any[] = [];
+  visibleTimestamps: any[] = [];
+  private timestampPageSize: number = 150;
+  private rowByDateMap = new Map<string, any>();
+  private fileDataCache = new Map<number, any[]>();
+  private waveDataCache = new Map<number, any>();
+  cachedFileMeta: fileData | undefined = undefined;
   current_hours_data: any[] = [];
   files_list: Files[] = [];
   selected_folder_name!: string;
@@ -818,17 +825,12 @@ export class DashboardComponent implements OnInit {
     this.selectedWaveBurst = best;
   }
 
-  tap_date(date: string, time: string) {
-    let filter = this.main_table.filter(
-      (item) => item.date === date && (time ? item.time === time : true)
-    );
-    if (!filter || filter.length === 0) {
-      filter = this.main_table.filter((item) => item.date === date);
-    }
-    if (!filter || filter.length === 0) {
-      filter = this.main_table;
-    }
-    const row = filter && filter.length > 0 ? filter[0] : ({} as any);
+  tap_date(date: string, time: string, directRow?: any) {
+    const row =
+      directRow ||
+      this.rowByDateMap.get(date) ||
+      this.main_table[0] ||
+      ({} as any);
 
     if (this.isVrs || this.getAvailableBins().length > 0) {
       this.current_bins = this.extractBinsFromRow(row);
@@ -859,13 +861,10 @@ export class DashboardComponent implements OnInit {
     this.selected_data = data;
     this.latutude = this.selected_data.lat;
     this.longitude = this.selected_data.lon;
-    this.dir = false;
+    this.dir = true;
     this.directionTo = this.directionValue(
       parseFloat(this.selected_data.current_direction) || 0
     );
-    setTimeout(() => {
-      this.dir = true;
-    }, 100);
   }
 
   directionTo!: string;
@@ -982,15 +981,25 @@ export class DashboardComponent implements OnInit {
     this.expandedFolders[index] = !this.expandedFolders[index];
   }
 
-  getSelectedFileMeta(): fileData | undefined {
+  private refreshSelectedFileMeta(): void {
     const selectedId = this.selectedFiles?.[0]?.file_id;
     if (selectedId && Array.isArray(this.files_list)) {
       for (const folder of this.files_list) {
         const match = folder.files?.find((f: any) => f.file_id === selectedId);
-        if (match) return match;
+        if (match) {
+          this.cachedFileMeta = match;
+          return;
+        }
       }
     }
-    return undefined;
+    this.cachedFileMeta = undefined;
+  }
+
+  getSelectedFileMeta(): fileData | undefined {
+    if (!this.cachedFileMeta) {
+      this.refreshSelectedFileMeta();
+    }
+    return this.cachedFileMeta;
   }
 
   getSelectedFileOrientation(): string {
@@ -1143,37 +1152,39 @@ export class DashboardComponent implements OnInit {
   directtion_unit!: string;
   awacData: AwacDataModel[] = [];
   open_file(file_name: string, file_id: number) {
-    this.loading = true;
     this.opened_file = file_name;
+    this.refreshSelectedFileMeta();
     this.waveDataList = [];
     this.selectedWaveBurst = null;
-    const data = {
-      folder_id: file_id,
-      file_name: file_name,
-    };
-    let unitstts: UnitSettings;
-
     const meta = this.getSelectedFileMeta();
+
     if (meta?.has_wave_data) {
-      this.http.get(`${this.baseUrl}get_wave_data/${file_id}`).subscribe({
-        next: (waveRes: any) => {
-          this.waveDataList = Array.isArray(waveRes?.data) ? waveRes.data : [];
-          if (waveRes?.meta) {
-            this.waveUnitMeta = {
-              height: waveRes.meta.wave_height_unit_to || 'm',
-              period: waveRes.meta.wave_period_unit_to || 's',
-              direction: waveRes.meta.wave_direction_unit_to || '°',
-            };
-          }
-          this.syncClosestWaveBurst(this.selected_data?.dateTime);
-        },
-        error: () => {
-          this.waveDataList = [];
-          this.selectedWaveBurst = null;
-        },
-      });
+      const cachedWave = this.waveDataCache.get(file_id);
+      if (cachedWave) {
+        this.applyWaveResponse(cachedWave);
+      } else {
+        this.http.get(`${this.baseUrl}get_wave_data/${file_id}`).subscribe({
+          next: (waveRes: any) => {
+            this.waveDataCache.set(file_id, waveRes);
+            this.applyWaveResponse(waveRes);
+          },
+          error: () => {
+            this.waveDataList = [];
+            this.selectedWaveBurst = null;
+          },
+        });
+      }
     }
 
+    const cachedRows = this.fileDataCache.get(file_id);
+    if (cachedRows) {
+      this.isFilesLoading = false;
+      this.loading = false;
+      this.applyLoadedFileData(cachedRows);
+      return;
+    }
+
+    this.loading = true;
     this.http
       .get(`${this.baseUrl}fetch_data_by_file/${file_id}`)
       .subscribe({
@@ -1181,70 +1192,104 @@ export class DashboardComponent implements OnInit {
           this.isFilesLoading = false;
           this.loading = false;
           if (!response || !response.length) return;
+          this.fileDataCache.set(file_id, response);
+          this.applyLoadedFileData(response);
+        },
+        error: (err) => {
+          console.error('Error fetching file data:', err);
+          this.isFilesLoading = false;
+          this.loading = false;
+        },
+      });
+  }
 
-        const rowType = (response[0].type || this.fileType || '').toLowerCase();
-        if (rowType) {
-          this.fileType = rowType;
-          this.isVrs = rowType === 'vrs' || this.getAvailableBins().length > 1;
-          this.isAwac = rowType === 'awac';
-        } else {
-          const keys = Object.keys(response[0]);
-          const hasVrsBin = keys.some((k) => /^bin_\d+_speed$/i.test(k) || /^speed#\d+/i.test(k));
-          const hasAnalog = keys.some((k) => k.toLowerCase().includes('analog'));
-          if (hasAnalog || (hasVrsBin && keys.length > 30)) {
-            this.isVrs = true;
-            this.fileType = 'vrs';
-            this.isAwac = false;
-          }
-        }
+  private applyWaveResponse(waveRes: any): void {
+    this.waveDataList = Array.isArray(waveRes?.data) ? waveRes.data : [];
+    if (waveRes?.meta) {
+      this.waveUnitMeta = {
+        height: waveRes.meta.wave_height_unit_to || 'm',
+        period: waveRes.meta.wave_period_unit_to || 's',
+        direction: waveRes.meta.wave_direction_unit_to || '°',
+      };
+    }
+    this.syncClosestWaveBurst(this.selected_data?.dateTime);
+  }
 
-        this.awacData = response;
-        const first = response[0];
-        this.latutude = first.lat != null && first.lat !== '' ? String(first.lat) : '';
-        this.longitude = first.lon != null && first.lon !== '' ? String(first.lon) : '';
+  private applyLoadedFileData(response: any[]): void {
+    const first = response[0];
+    const rowType = (first.type || this.fileType || '').toLowerCase();
+    if (rowType) {
+      this.fileType = rowType;
+      this.isVrs = rowType === 'vrs' || this.getAvailableBins().length > 1;
+      this.isAwac = rowType === 'awac';
+    } else {
+      const keys = Object.keys(first);
+      const hasVrsBin = keys.some((k) => /^bin_\d+_speed$/i.test(k) || /^speed#\d+/i.test(k));
+      const hasAnalog = keys.some((k) => k.toLowerCase().includes('analog'));
+      if (hasAnalog || (hasVrsBin && keys.length > 30)) {
+        this.isVrs = true;
+        this.fileType = 'vrs';
+        this.isAwac = false;
+      }
+    }
 
-        this.bet_unit = first.battery_unit || 'volts';
-        this.wat_unit = (first.water_level_unit as string) || 'm';
-        this.coor_unit = (first.coord_unit as string) || 'dd';
-        this.depth_unit = (first.depth_unit as string) || 'm';
-        this.speed_unit = (first.current_speed_unit as string) || 'm/s';
-        this.directtion_unit = (first.current_direction_unit as string) || '°';
+    this.awacData = response;
+    this.latutude = first.lat != null && first.lat !== '' ? String(first.lat) : '';
+    this.longitude = first.lon != null && first.lon !== '' ? String(first.lon) : '';
 
-        unitstts = {
-          battery: first.battery_unit_to || '',
-          currentDirection: first.current_direction_unit_to || '',
-          currentSpeed: first.current_speed_unit_to || '',
-          depth: first.depth_unit_to || '',
-          latandlong: first.coord_unit_to || '',
-          waterLevel: first.water_level_unit_to || '',
-          datetime: this.dateFormat,
-        };
-        this.unitssTo = unitstts;
+    this.bet_unit = first.battery_unit || 'volts';
+    this.wat_unit = (first.water_level_unit as string) || 'm';
+    this.coor_unit = (first.coord_unit as string) || 'dd';
+    this.depth_unit = (first.depth_unit as string) || 'm';
+    this.speed_unit = (first.current_speed_unit as string) || 'm/s';
+    this.directtion_unit = (first.current_direction_unit as string) || '°';
 
-        if (this.isMulti) {
-          let data = this.main_table;
-          this.main_table = [];
-          setTimeout(() => {
-            this.main_table = data;
-            for (let index = 0; index < response.length; index++) {
-              this.main_table.push(response[index]);
-            }
-            this.tap_date(this.main_table[0].date, this.main_table[0].time);
-          }, 100);
-        } else {
-          this.main_table = [];
-          setTimeout(() => {
-            this.main_table = response;
-            this.tap_date(this.main_table[0].date, this.main_table[0].time);
-          }, 100);
-        }
-      },
-      error: (err) => {
-        console.error('Error fetching file data:', err);
-        this.isFilesLoading = false;
-        this.loading = false;
-      },
-    });
+    this.unitssTo = {
+      battery: first.battery_unit_to || '',
+      currentDirection: first.current_direction_unit_to || '',
+      currentSpeed: first.current_speed_unit_to || '',
+      depth: first.depth_unit_to || '',
+      latandlong: first.coord_unit_to || '',
+      waterLevel: first.water_level_unit_to || '',
+      datetime: this.dateFormat,
+    };
+
+    this.main_table = response;
+    this.buildTimestampIndex(response);
+    this.tap_date(first.date, first.time, first);
+  }
+
+  private buildTimestampIndex(rows: any[]): void {
+    this.rowByDateMap.clear();
+    const unique: any[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const dKey = r.date;
+      if (dKey && !this.rowByDateMap.has(dKey)) {
+        this.rowByDateMap.set(dKey, r);
+        unique.push(r);
+      }
+    }
+    this.uniqueTimestamps = unique;
+    this.visibleTimestamps = unique.slice(0, this.timestampPageSize);
+  }
+
+  onTimestampScroll(event: Event): void {
+    const el = event.target as HTMLElement;
+    if (!el) return;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 80) {
+      const currLen = this.visibleTimestamps.length;
+      if (currLen < this.uniqueTimestamps.length) {
+        this.visibleTimestamps = this.uniqueTimestamps.slice(
+          0,
+          currLen + this.timestampPageSize
+        );
+      }
+    }
+  }
+
+  trackByDate(index: number, item: any): string {
+    return item?.date || String(index);
   }
 
   getFileClass(fileName: string, file_id: number): string {

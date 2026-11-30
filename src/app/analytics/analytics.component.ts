@@ -133,6 +133,7 @@ export interface PvdSummary {
   startTime: string;
   endTime: string;
   durationStr: string;
+  minSpeed: number;
   meanSpeed: number;
   maxSpeed: number;
   netX: number;
@@ -4003,14 +4004,6 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const legendItemHeight = isSingle ? 12 : (isDouble ? 10 : 9);
     const legendItemGap = isSingle ? 8 : (isDouble ? 7 : 6);
 
-    const speedCategories = [
-      '<0.5',
-      '0.5-2',
-      '2-4',
-      '4-6',
-      '6-8',
-      '>8',
-    ] as const;
     const speedColors = [
       '#0000FF',
       '#3399FF',
@@ -4020,29 +4013,52 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       '#FF3300',
     ];
 
-    type SpeedCategory = (typeof speedCategories)[number];
+    const validSpeeds = averagedPolarData
+      .filter((d) => d.speed != null && !isNaN(d.speed) && d.direction != null && !isNaN(d.direction))
+      .map((d) => d.speed);
+
+    const rawMinSpeed = validSpeeds.length > 0 ? Math.min(...validSpeeds) : 0;
+    const rawMaxSpeed = validSpeeds.length > 0 ? Math.max(...validSpeeds) : 1;
+
+    let speedCategories: string[] = [];
+    let categorizeSpeed: (speed: number) => string;
+
+    if (validSpeeds.length > 0 && rawMinSpeed === rawMaxSpeed) {
+      const decimals = rawMinSpeed < 1 ? 3 : 2;
+      const label = `${rawMinSpeed.toFixed(decimals)}`;
+      speedCategories = [label];
+      categorizeSpeed = () => label;
+    } else {
+      const numBins = speedColors.length;
+      const minSpd = rawMinSpeed;
+      const maxSpd = rawMaxSpeed > rawMinSpeed ? rawMaxSpeed : rawMinSpeed + 1;
+      const step = (maxSpd - minSpd) / numBins;
+      const decimals = step < 0.01 ? 3 : step < 1 ? 2 : 1;
+
+      speedCategories = Array.from({ length: numBins }, (_, i) => {
+        const low = minSpd + i * step;
+        const high = i === numBins - 1 ? maxSpd : minSpd + (i + 1) * step;
+        return `${low.toFixed(decimals)}-${high.toFixed(decimals)}`;
+      });
+
+      categorizeSpeed = (speed: number): string => {
+        const idx = Math.min(numBins - 1, Math.max(0, Math.floor((speed - minSpd) / step)));
+        return speedCategories[idx];
+      };
+    }
+
     type DirectionBin = Record<
-      SpeedCategory,
+      string,
       { count: number; averageSpeed: number; totalSpeed: number }
     >;
 
-    const categorizeSpeed = (speed: number): SpeedCategory => {
-      if (speed < 0.5) return '<0.5';
-      if (speed < 2) return '0.5-2';
-      if (speed < 4) return '2-4';
-      if (speed < 6) return '4-6';
-      if (speed < 8) return '6-8';
-      return '>8';
-    };
-
-    const dataBins: DirectionBin[] = directionLabels.map(() => ({
-      '<0.5': { count: 0, averageSpeed: 0, totalSpeed: 0 },
-      '0.5-2': { count: 0, averageSpeed: 0, totalSpeed: 0 },
-      '2-4': { count: 0, averageSpeed: 0, totalSpeed: 0 },
-      '4-6': { count: 0, averageSpeed: 0, totalSpeed: 0 },
-      '6-8': { count: 0, averageSpeed: 0, totalSpeed: 0 },
-      '>8': { count: 0, averageSpeed: 0, totalSpeed: 0 },
-    }));
+    const dataBins: DirectionBin[] = directionLabels.map(() => {
+      const binObj: DirectionBin = {};
+      for (const cat of speedCategories) {
+        binObj[cat] = { count: 0, averageSpeed: 0, totalSpeed: 0 };
+      }
+      return binObj;
+    });
 
     // Calculate Resultant Vector (u = East, v = North)
     let sumU = 0;
@@ -5087,19 +5103,19 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     ) {
       colorMin = this.spectrogramAppliedMinColor;
       colorMax = this.spectrogramAppliedMaxColor;
+    } else if (minVal != null && maxVal != null) {
+      colorMin = Math.floor((minVal as number) * 1000) / 1000;
+      colorMax = Math.ceil((maxVal as number) * 1000) / 1000;
+      if (colorMin === colorMax) {
+        const delta = Math.abs(colorMin) > 0 ? +(Math.abs(colorMin) * 0.1).toFixed(3) || 0.01 : 1;
+        colorMax = colorMin + delta;
+      }
     } else if (paramCfg.defaultMin != null && paramCfg.defaultMax != null) {
       colorMin = paramCfg.defaultMin;
       colorMax = paramCfg.defaultMax;
-    } else if (paramCfg.type === 'velocity') {
-      const vMin = minVal != null ? (minVal as number) : 0;
-      const vMax = maxVal != null ? (maxVal as number) : 0;
-      const absMax = Math.max(Math.abs(vMin), Math.abs(vMax), 0.1);
-      colorMin = -parseFloat(absMax.toFixed(2));
-      colorMax = parseFloat(absMax.toFixed(2));
     } else {
-      colorMin = minVal != null ? parseFloat((minVal as number).toFixed(2)) : 0;
-      colorMax = maxVal != null ? parseFloat((maxVal as number).toFixed(2)) : 1;
-      if (colorMin === colorMax) colorMax = colorMin + 1;
+      colorMin = 0;
+      colorMax = 1;
     }
 
     let depthRangeStr = '';
@@ -5263,6 +5279,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       visualMap: {
         min: colorMin,
         max: colorMax,
+        precision: Math.abs(colorMax - colorMin) < 0.1 ? 3 : 2,
         calculable: true,
         orient: 'vertical',
         right: 15,
@@ -5561,6 +5578,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       const last = points[points.length - 1];
       const speeds = points.map((p) => p.speed);
       const sumSpeed = speeds.reduce((acc, s) => acc + s, 0);
+      const minSpeed = Math.min(...speeds);
       const meanSpeed = sumSpeed / speeds.length;
       const maxSpeed = Math.max(...speeds);
 
@@ -5569,6 +5587,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         startTime: first.dateStr,
         endTime: last.dateStr,
         durationStr: this.formatPvdDuration(last.timeMs - first.timeMs),
+        minSpeed: +(minSpeed.toFixed(3)),
         meanSpeed: +(meanSpeed.toFixed(3)),
         maxSpeed: +(maxSpeed.toFixed(3)),
         netX: +(last.cumX.toFixed(3)),
@@ -5606,6 +5625,45 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       result.push([p.cumX, p.cumY, p.u, p.v, p.speed]);
     }
     return result;
+  }
+
+  private buildPvdTrajectoryData(points: PvdDataPoint[]): number[][] {
+    return points.map((p, idx) => {
+      const prev = idx > 0 ? points[idx - 1] : p;
+      return [p.cumX, p.cumY, p.speed, p.index, prev.cumX, prev.cumY];
+    });
+  }
+
+  private interpolatePaletteColor(
+    value: number,
+    min: number,
+    max: number,
+    palette: string[]
+  ): string {
+    if (!palette || palette.length === 0) return '#0ea5e9';
+    if (palette.length === 1 || max <= min) return palette[0];
+
+    const t = Math.max(0, Math.min(1, (value - min) / (max - min)));
+    const scaled = t * (palette.length - 1);
+    const idx = Math.floor(scaled);
+    if (idx >= palette.length - 1) return palette[palette.length - 1];
+
+    const frac = scaled - idx;
+    const parseHex = (hex: string) => {
+      const clean = hex.replace('#', '');
+      return [
+        parseInt(clean.substring(0, 2), 16),
+        parseInt(clean.substring(2, 4), 16),
+        parseInt(clean.substring(4, 6), 16),
+      ];
+    };
+
+    const [r1, g1, b1] = parseHex(palette[idx]);
+    const [r2, g2, b2] = parseHex(palette[idx + 1]);
+    const r = Math.round(r1 + (r2 - r1) * frac);
+    const g = Math.round(g1 + (g2 - g1) * frac);
+    const b = Math.round(b1 + (b2 - b1) * frac);
+    return `rgb(${r}, ${g}, ${b})`;
   }
 
   renderProgressiveVector(): void {
@@ -5659,12 +5717,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const yBoundMax = +(midY + maxSpan / 2).toFixed(2);
 
     const currentSlice = points.slice(0, this.pvdAnimIndex + 1);
-    const trajectoryData = currentSlice.map((p) => [
-      p.cumX,
-      p.cumY,
-      p.speed,
-      p.index,
-    ]);
+    const trajectoryData = this.buildPvdTrajectoryData(currentSlice);
     const arrowData = this.samplePvdArrows(currentSlice);
     const headPoint = this.pvdCurrentPoint;
     const headData = headPoint
@@ -5685,12 +5738,25 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         : [];
 
     const minSpd = this.pvdSummary
-      ? +(this.pvdSummary.meanSpeed * 0.1).toFixed(2)
+      ? Math.floor(this.pvdSummary.minSpeed * 1000) / 1000
       : 0;
-    const maxSpd = this.pvdSummary
-      ? Math.max(0.1, +(this.pvdSummary.maxSpeed).toFixed(2))
+    let maxSpd = this.pvdSummary
+      ? Math.ceil(this.pvdSummary.maxSpeed * 1000) / 1000
       : 1;
+    if (minSpd >= maxSpd) {
+      const delta = minSpd > 0 ? +(minSpd * 0.1).toFixed(3) || 0.01 : 0.1;
+      maxSpd = minSpd + delta;
+    }
     const speedUnit = this.units?.currentSpeed || 'm/s';
+    const pvdPalette = [
+      '#059669',
+      '#65a30d',
+      '#eab308',
+      '#f97316',
+      '#dc2626',
+      '#db2777',
+      '#7e22ce',
+    ];
 
     const option: any = {
       backgroundColor: 'transparent',
@@ -5858,27 +5924,17 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         this.pvdColorMode === 'speed'
           ? {
             show: true,
+            seriesIndex: [0],
             min: minSpd,
             max: maxSpd,
+            precision: (maxSpd - minSpd) < 0.1 ? 3 : 2,
             dimension: 2,
             orient: 'vertical',
             right: 15,
             top: 'center',
             calculable: true,
             inRange: {
-              color: [
-                '#313695',
-                '#4575b4',
-                '#74add1',
-                '#abd9e9',
-                '#e0f3f8',
-                '#ffffbf',
-                '#fee090',
-                '#fdae61',
-                '#f46d43',
-                '#d73027',
-                '#a50026',
-              ],
+              color: pvdPalette,
             },
             text: [`Speed\n(${speedUnit})`, ''],
             textGap: 10,
@@ -5972,13 +6028,41 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         {
           id: 'pvd-trajectory',
           name: 'Progressive Trajectory',
-          type: 'line',
-          showSymbol: false,
-          data: trajectoryData,
-          lineStyle: {
-            width: 2.8,
-            color: this.pvdColorMode === 'uniform' ? '#0ea5e9' : undefined,
+          type: 'custom',
+          renderItem: (params: any, api: any) => {
+            const pt = api.coord([api.value(0), api.value(1)]);
+            const prevPt = api.coord([api.value(4), api.value(5)]);
+            const spd = api.value(2);
+            const idx = api.value(3);
+            const segColor =
+              this.pvdColorMode === 'uniform'
+                ? '#9333ea'
+                : this.interpolatePaletteColor(spd, minSpd, maxSpd, pvdPalette);
+
+            if (idx === 0) {
+              return {
+                type: 'circle',
+                shape: { cx: pt[0], cy: pt[1], r: 2 },
+                style: { fill: segColor },
+              };
+            }
+
+            return {
+              type: 'line',
+              shape: {
+                x1: prevPt[0],
+                y1: prevPt[1],
+                x2: pt[0],
+                y2: pt[1],
+              },
+              style: {
+                stroke: segColor,
+                lineWidth: 2.8,
+                lineCap: 'round',
+              },
+            };
           },
+          data: trajectoryData,
           z: 5,
         },
         {
@@ -5989,6 +6073,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             const pt = api.coord([api.value(0), api.value(1)]);
             const u = api.value(2);
             const v = api.value(3);
+            const arrowSpeed = api.value(4);
             const spd = Math.sqrt(u * u + v * v);
             if (spd < 0.005) return null;
 
@@ -6010,8 +6095,13 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             const arrowColor =
               this.pvdColorMode === 'uniform'
                 ? '#f59e0b'
-                : 'rgba(255, 255, 255, 0.95)';
-            const arrowStroke = 'rgba(0, 0, 0, 0.6)';
+                : this.interpolatePaletteColor(
+                  arrowSpeed,
+                  minSpd,
+                  maxSpd,
+                  pvdPalette
+                );
+            const arrowStroke = 'rgba(0, 0, 0, 0.55)';
 
             return {
               type: 'group',
@@ -6136,12 +6226,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     this.pvdCurrentPoint = this.pvdPrecomputedPoints[this.pvdAnimIndex] || null;
 
     if (this.pvdChartInstance && !this.pvdChartInstance.isDisposed()) {
-      const trajectoryData = currentSlice.map((p) => [
-        p.cumX,
-        p.cumY,
-        p.speed,
-        p.index,
-      ]);
+      const trajectoryData = this.buildPvdTrajectoryData(currentSlice);
       const arrowData = this.samplePvdArrows(currentSlice);
       const headData = this.pvdCurrentPoint
         ? [

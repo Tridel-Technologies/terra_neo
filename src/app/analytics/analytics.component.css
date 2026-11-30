@@ -33,9 +33,25 @@
 }
 
 
+/* Align CascadeSelect submenu (e.g., Wave Analysis) beside/below its parent item */
+::ng-deep .p-cascadeselect-option {
+    position: relative !important;
+}
 
+::ng-deep .p-cascadeselect-option>.p-cascadeselect-sublist {
+    top: 0 !important;
+    left: 100% !important;
+}
 
+/* Align CascadeSelect submenu (e.g., Wave Analysis) beside/below its parent item */
+::ng-deep .p-cascadeselect-option {
+    position: relative !important;
+}
 
+::ng-deep .p-cascadeselect-option>.p-cascadeselect-sublist {
+    top: 0 !important;
+    left: 100% !important;
+}
 
 .view {
     display: flex;

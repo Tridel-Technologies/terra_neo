@@ -112,7 +112,7 @@
 
       <!-- Dynamic Bin Multiselect Dropdown & Select All / Clear All -->
       <div class="bin-select-wrapper"
-        *ngIf="availableBinOptions.length > 0 && plot.cname !== 'Rose Plot' && plot.cname !== 'Spectrogram' && plot.cname !== 'Progressive Vector'">
+        *ngIf="availableBinOptions.length > 0 && plot.cname !== 'Rose Plot' && plot.cname !== 'Spectrogram' && plot.cname !== 'Progressive Vector' && plot.cname !== 'Wave Height & Period' && plot.cname !== 'Wave Direction & Spread' && plot.cname !== 'Wave Energy Spectrum'">
         <label class="bin-label">Bins:</label>
         <p-multiselect [options]="availableBinOptions" [(ngModel)]="selectedBins" optionLabel="label"
           optionValue="value" placeholder="Select Bins" [maxSelectedLabels]="3" selectedItemsLabel="{0} bins"
@@ -476,7 +476,7 @@
               <button type="button" class="pvd-toggle-btn" [class.active]="pvdColorMode === 'speed'"
                 (click)="setPvdColorMode('speed')" title="Color-code trajectory by current speed">Speed</button>
               <button type="button" class="pvd-toggle-btn" [class.active]="pvdColorMode === 'uniform'"
-                (click)="setPvdColorMode('uniform')" title="Uniform blue trajectory">Uniform</button>
+                (click)="setPvdColorMode('uniform')" title="Uniform trajectory color">Uniform</button>
             </div>
           </div>
 
