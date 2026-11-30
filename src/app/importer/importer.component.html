@@ -92,6 +92,9 @@
             <span style="font-size: 10px; opacity: 0.65;">
               Blank: {{ f.blank_space ?? '—' }} | Interval: {{ f.bin_interval ?? '—' }}
             </span>
+            <span *ngIf="f.has_wave_data" style="font-size: 10px; color: #0284c7; font-weight: 600;">
+              🌊 Wave Data ({{ f.wave_burst_count || 0 }} bursts)
+            </span>
           </div>
           <span *ngIf="f.is_processed" class="processed-badge" title="Processed Dataset Ready">
             <i class="pi pi-bolt"></i>
@@ -355,11 +358,33 @@
       <p style="color: var(--font-color); align-self: center" *ngIf="historyData.length === 0">
         No Files Selected
       </p>
-      <div class="upload-top-bar" *ngIf="historyData.length > 0">
-        <div class="multiDeleteBox">
+      <div class="upload-top-bar" *ngIf="historyData.length > 0" style="flex-wrap: wrap; gap: 10px;">
+        <div class="multiDeleteBox" *ngIf="uploadViewMode === 'current'">
           <input type="checkbox" autocomplete="off" data-1p-ignore="true" data-lpignore="true"
             (change)="isMultiDelete = !isMultiDelete" title="Delete" />
           <p style="">Multi Delete</p>
+        </div>
+        <div *ngIf="activePrfMetadata as meta"
+          style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; padding: 6px 12px; border-radius: 8px; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.25);">
+          <span><strong>{{ meta.serialNumber || 'ADCP' }}</strong> ({{ meta.headFrequencyKhz }} kHz · {{ meta.coordSystem }})</span>
+          <span>| Bins: {{ meta.nBins }} × {{ meta.binInterval }}m (Blank {{ meta.blankSpace }}m)</span>
+          <span>| Profiles: {{ meta.currentRecordCount }}</span>
+          <span *ngIf="meta.hasWaveData" style="color: #0284c7; font-weight: 600;">
+            | 🌊 Wave Bursts: {{ meta.waveBurstCount }} ({{ meta.waveSamplingRateHz }} Hz)
+          </span>
+          <span *ngIf="!meta.hasWaveData" style="opacity: 0.7;">| No Wave Bursts</span>
+        </div>
+        <div *ngIf="hasWaveData" style="display: inline-flex; gap: 6px; margin-left: auto;">
+          <button type="button" (click)="uploadViewMode = 'current'"
+            [style.opacity]="uploadViewMode === 'current' ? '1' : '0.65'"
+            style="padding: 5px 12px; border-radius: 8px; border: 1px solid rgba(59,130,246,0.35); background: var(--button-bg); color: var(--button-text-color); font-size: 12px; font-weight: 600; cursor: pointer;">
+            Current Profiles ({{ filterhistorydata.length }})
+          </button>
+          <button type="button" (click)="uploadViewMode = 'wave'"
+            [style.opacity]="uploadViewMode === 'wave' ? '1' : '0.65'"
+            style="padding: 5px 12px; border-radius: 8px; border: 1px solid rgba(14,165,233,0.4); background: #0284c7; color: #fff; font-size: 12px; font-weight: 600; cursor: pointer;">
+            🌊 Wave Data ({{ activeUploadWaveRows.length }})
+          </button>
         </div>
         <button *ngIf="qualityIssues && qualityIssues.length > 0" class="btn-trigger-quality"
           (click)="isDataQualityVisible = true" title="Inspect Data Quality Issues" type="button">
@@ -367,7 +392,43 @@
           <span>Quality Review ({{ qualityIssues.length }})</span>
         </button>
       </div>
-      <div class="bod" *ngIf="historyData.length > 0">
+      <div class="bod" *ngIf="historyData.length > 0 && uploadViewMode === 'wave'">
+        <table class="styled-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Hm0 ({{ selectedUnitsTo['waveHeight'] || 'm' }})</th>
+              <th>Hmax ({{ selectedUnitsTo['waveHeight'] || 'm' }})</th>
+              <th>Tp ({{ selectedUnitsTo['wavePeriod'] || 's' }})</th>
+              <th>Tm02 ({{ selectedUnitsTo['wavePeriod'] || 's' }})</th>
+              <th>Peak Dir ({{ selectedUnitsTo['waveDirection'] || '°' }})</th>
+              <th>Mean Dir ({{ selectedUnitsTo['waveDirection'] || '°' }})</th>
+              <th>Spread ({{ selectedUnitsTo['waveDirection'] || '°' }})</th>
+              <th>Mean Pressure (dbar)</th>
+              <th>Water Depth ({{ selectedUnitsTo['waveHeight'] || 'm' }})</th>
+              <th>Samples</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let w of activeUploadWaveRows">
+              <td>{{ w.datetime | date : 'yyyy MMM dd HH:mm:ss' : timezone }}</td>
+              <td>{{ w.hm0 ?? '—' }}</td>
+              <td>{{ w.hmax ?? '—' }}</td>
+              <td>{{ w.tp ?? '—' }}</td>
+              <td>{{ w.tm02 ?? '—' }}</td>
+              <td>{{ w.peak_direction ?? '—' }}</td>
+              <td>{{ w.mean_direction ?? '—' }}</td>
+              <td>{{ w.directional_spread ?? '—' }}</td>
+              <td>{{ w.mean_pressure ?? '—' }}</td>
+              <td>{{ w.water_depth ?? '—' }}</td>
+              <td>{{ w.sample_count }}</td>
+              <td>{{ w.is_valid ? 'Valid' : 'Dry/Incomplete' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="bod" *ngIf="historyData.length > 0 && uploadViewMode === 'current'">
         <table class="styled-table">
           <thead>
             <tr>

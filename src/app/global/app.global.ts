@@ -5,6 +5,8 @@ export class GlobalConfig {
     if (fromUnit === toUnit) return value;
 
     const maxVolt = 32; // for battery conversion
+    const dbarToMeters = (p: number) => (Number(p) * 10000) / (1025.0 * 9.81);
+    const metersToDbar = (h: number) => (Number(h) * 1025.0 * 9.81) / 10000;
 
     const conversions: { [key: string]: (v: any) => number | string } = {
       'm-ft': (v) => v * 3.28084,
@@ -13,10 +15,20 @@ export class GlobalConfig {
       'cm-m': (v) => v / 100,
       'ft-cm': (v) => (v / 3.28084) * 100,
       'cm-ft': (v) => (v / 100) * 3.28084,
+      'dbar-m': (v) => dbarToMeters(v),
+      'm-dbar': (v) => metersToDbar(v),
+      'dbar-ft': (v) => dbarToMeters(v) * 3.28084,
+      'ft-dbar': (v) => metersToDbar(Number(v) / 3.28084),
+      'dbar-cm': (v) => dbarToMeters(v) * 100,
+      'cm-dbar': (v) => metersToDbar(Number(v) / 100),
       'm/s-knots': (v) => v * 1.94384,
       'knots-m/s': (v) => v / 1.94384,
       'radians-°': (v) => v * (180 / Math.PI),
       '°-radians': (v) => v * (Math.PI / 180),
+      's-Hz': (v) => (Number(v) > 0 ? 1 / Number(v) : 0),
+      'Hz-s': (v) => (Number(v) > 0 ? 1 / Number(v) : 0),
+      's-ms': (v) => Number(v) * 1000,
+      'ms-s': (v) => Number(v) / 1000,
       'volts-%': (v) => (v / maxVolt) * 100,
       '%-volts': (v) => (v * maxVolt) / 100,
       'dd-dms': (v) => {

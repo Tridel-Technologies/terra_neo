@@ -97,6 +97,12 @@ interface fileData {
   depth?: string | number | null;
   blank_space?: string | number | null;
   bin_interval?: string | number | null;
+  has_wave_data?: boolean;
+  wave_burst_count?: number;
+  wave_height_unit_to?: string;
+  wave_period_unit_to?: string;
+  wave_direction_unit_to?: string;
+  instrument_meta?: any;
 }
 
 export interface PvdDataPoint {
@@ -367,6 +373,10 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     rows: 20,
   };
   private fullData: ApiData[] = [];
+  waveData: any[] = [];
+  waveMeta: any = null;
+  waveBurstOptions: { label: string; value: number }[] = [];
+  selectedWaveBurstIndex: number = 0;
 
   tideChartColor: string = localStorage.getItem('tideChartColor') ?? '#39b5f7';
   currentSpeedColor: string =
@@ -525,6 +535,24 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       {
         cname: 'Progressive Vector',
         code: 'PV',
+      },
+      {
+        name: 'Wave Analysis',
+        code: 'WV',
+        states: [
+          {
+            cname: 'Wave Height & Period',
+            code: 'WV-HP',
+          },
+          {
+            cname: 'Wave Direction & Spread',
+            code: 'WV-DS',
+          },
+          {
+            cname: 'Wave Energy Spectrum',
+            code: 'WV-SP',
+          },
+        ],
       },
     ];
     this.plot = this.viewModes[0].states[0];
@@ -1251,6 +1279,10 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
     // Clear all data and state before fetching
     this.fullData = [];
+    this.waveData = [];
+    this.waveMeta = null;
+    this.waveBurstOptions = [];
+    this.selectedWaveBurstIndex = 0;
     this.main_table = [];
     this.totalRecords = 0;
     this.selectedPointId = null;
@@ -1276,6 +1308,48 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     // Reset chart instances
     this.tideChartInstance = undefined;
     this.midChartInstance = undefined;
+
+    const selectedMeta = this.getSelectedFileMeta();
+    if (selectedMeta?.has_wave_data) {
+      this.http.get(`${this.baseUrl}get_wave_data/${file_id}`).subscribe({
+        next: (waveRes: any) => {
+          this.waveMeta = waveRes?.meta || null;
+          this.waveData = Array.isArray(waveRes?.data) ? waveRes.data : [];
+          this.waveBurstOptions = this.waveData
+            .map((w, idx) => ({ w, idx }))
+            .filter(({ w }) => Array.isArray(w?.frequency_bins) && w.frequency_bins.length > 0)
+            .map(({ w, idx }) => {
+              let dtLabel = String(w.datetime || `Burst #${idx + 1}`);
+              try {
+                dtLabel = formatDate(
+                  new Date(w.datetime),
+                  this.dateFormat || 'yyyy-MM-dd HH:mm:ss',
+                  'en-US',
+                  this.timezone,
+                );
+              } catch {}
+              return {
+                label: `${dtLabel} (Hm0: ${w.hm0 ?? '—'})`,
+                value: idx,
+              };
+            });
+          if (this.waveBurstOptions.length > 0) {
+            this.selectedWaveBurstIndex = this.waveBurstOptions[0].value;
+          }
+          if (
+            this.plot?.cname === 'Wave Height & Period' ||
+            this.plot?.cname === 'Wave Direction & Spread' ||
+            this.plot?.cname === 'Wave Energy Spectrum'
+          ) {
+            this.loadChart();
+          }
+        },
+        error: () => {
+          this.waveData = [];
+          this.waveBurstOptions = [];
+        },
+      });
+    }
 
     this.http
       .get(
@@ -1384,6 +1458,15 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         case 'Progressive Vector':
           this.initProgressiveVector();
           this.renderProgressiveVector();
+          break;
+        case 'Wave Height & Period':
+          this.renderWaveHeightPeriodChart();
+          break;
+        case 'Wave Direction & Spread':
+          this.renderWaveDirectionChart();
+          break;
+        case 'Wave Energy Spectrum':
+          this.renderWaveSpectrumChart();
           break;
       }
       this.loading = false;
@@ -6357,5 +6440,137 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     ];
     const index = Math.round(((deg % 360 + 360) % 360) / 22.5) % 16;
     return directions[index];
+  }
+
+  onWaveBurstChange(): void {
+    this.renderWaveSpectrumChart();
+  }
+
+  renderWaveHeightPeriodChart(): void {
+    const el = document.getElementById('waveHeightPeriodChart');
+    if (!el || this.waveData.length === 0) return;
+
+    const existing = echarts.getInstanceByDom(el);
+    if (existing) existing.dispose();
+    const chart = echarts.init(el);
+    this.addChartInstance(chart, el);
+
+    const style = getComputedStyle(document.body);
+    const mainText = style.getPropertyValue('--text-color').trim() || '#334155';
+    const hUnit = this.waveMeta?.wave_height_unit_to || 'm';
+    const pUnit = this.waveMeta?.wave_period_unit_to || 's';
+
+    const valid = this.waveData.filter((w) => w && w.is_valid !== false);
+    const hm0Data = valid.map((w) => [w.datetime, w.hm0]);
+    const hmaxData = valid.map((w) => [w.datetime, w.hmax]);
+    const tpData = valid.map((w) => [w.datetime, w.tp]);
+    const tm02Data = valid.map((w) => [w.datetime, w.tm02]);
+
+    chart.setOption({
+      tooltip: { trigger: 'axis' },
+      legend: {
+        data: [`Hm0 (${hUnit})`, `Hmax (${hUnit})`, `Tp (${pUnit})`, `Tm02 (${pUnit})`],
+        textStyle: { color: mainText },
+      },
+      grid: { left: '6%', right: '6%', top: '14%', bottom: '15%', containLabel: true },
+      dataZoom: [{ type: 'inside' }, { type: 'slider' }],
+      xAxis: { type: 'time', axisLabel: { color: mainText } },
+      yAxis: [
+        { type: 'value', name: `Height (${hUnit})`, axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
+        { type: 'value', name: `Period (${pUnit})`, axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
+      ],
+      series: [
+        { name: `Hm0 (${hUnit})`, type: 'line', yAxisIndex: 0, data: hm0Data, smooth: true, itemStyle: { color: '#0284c7' } },
+        { name: `Hmax (${hUnit})`, type: 'line', yAxisIndex: 0, data: hmaxData, smooth: true, itemStyle: { color: '#0ea5e9' }, lineStyle: { type: 'dashed' } },
+        { name: `Tp (${pUnit})`, type: 'line', yAxisIndex: 1, data: tpData, smooth: true, itemStyle: { color: '#f97316' } },
+        { name: `Tm02 (${pUnit})`, type: 'line', yAxisIndex: 1, data: tm02Data, smooth: true, itemStyle: { color: '#eab308' } },
+      ],
+    });
+  }
+
+  renderWaveDirectionChart(): void {
+    const el = document.getElementById('waveDirectionChart');
+    if (!el || this.waveData.length === 0) return;
+
+    const existing = echarts.getInstanceByDom(el);
+    if (existing) existing.dispose();
+    const chart = echarts.init(el);
+    this.addChartInstance(chart, el);
+
+    const style = getComputedStyle(document.body);
+    const mainText = style.getPropertyValue('--text-color').trim() || '#334155';
+    const dUnit = this.waveMeta?.wave_direction_unit_to || '°';
+
+    const valid = this.waveData.filter((w) => w && w.is_valid !== false);
+    const peakDir = valid.map((w) => [w.datetime, w.peak_direction]);
+    const meanDir = valid.map((w) => [w.datetime, w.mean_direction]);
+    const spread = valid.map((w) => [w.datetime, w.directional_spread]);
+
+    chart.setOption({
+      tooltip: { trigger: 'axis' },
+      legend: {
+        data: [`Peak Dir (${dUnit})`, `Mean Dir (${dUnit})`, `Spread (${dUnit})`],
+        textStyle: { color: mainText },
+      },
+      grid: { left: '6%', right: '6%', top: '14%', bottom: '15%', containLabel: true },
+      dataZoom: [{ type: 'inside' }, { type: 'slider' }],
+      xAxis: { type: 'time', axisLabel: { color: mainText } },
+      yAxis: [
+        { type: 'value', name: `Direction (${dUnit})`, min: 0, max: dUnit === '°' ? 360 : undefined, axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
+        { type: 'value', name: `Spread (${dUnit})`, axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
+      ],
+      series: [
+        { name: `Peak Dir (${dUnit})`, type: 'scatter', yAxisIndex: 0, data: peakDir, itemStyle: { color: '#10b981' } },
+        { name: `Mean Dir (${dUnit})`, type: 'line', yAxisIndex: 0, data: meanDir, smooth: true, itemStyle: { color: '#3b82f6' } },
+        { name: `Spread (${dUnit})`, type: 'line', yAxisIndex: 1, data: spread, smooth: true, itemStyle: { color: '#a855f7' }, lineStyle: { type: 'dashed' } },
+      ],
+    });
+  }
+
+  renderWaveSpectrumChart(): void {
+    const el = document.getElementById('waveSpectrumChart');
+    if (!el || this.waveData.length === 0) return;
+
+    const burst =
+      this.waveData[this.selectedWaveBurstIndex] ||
+      this.waveData.find((w) => Array.isArray(w?.frequency_bins) && w.frequency_bins.length > 0);
+    if (!burst || !Array.isArray(burst.frequency_bins)) return;
+
+    const existing = echarts.getInstanceByDom(el);
+    if (existing) existing.dispose();
+    const chart = echarts.init(el);
+    this.addChartInstance(chart, el);
+
+    const style = getComputedStyle(document.body);
+    const mainText = style.getPropertyValue('--text-color').trim() || '#334155';
+
+    const pairs = burst.frequency_bins.map((f: number, idx: number) => [
+      f,
+      burst.energy_spectrum?.[idx] ?? 0,
+    ]);
+
+    chart.setOption({
+      tooltip: {
+        trigger: 'axis',
+        formatter: (params: any) => {
+          const pt = params?.[0];
+          if (!pt?.data) return '';
+          return `Freq: <b>${pt.data[0]} Hz</b><br/>Energy: <b>${Number(pt.data[1]).toFixed(4)} m²/Hz</b>`;
+        },
+      },
+      grid: { left: '7%', right: '5%', top: '12%', bottom: '14%', containLabel: true },
+      xAxis: { type: 'value', name: 'Frequency (Hz)', axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
+      yAxis: { type: 'value', name: 'Energy Density (m²/Hz)', axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
+      series: [
+        {
+          name: 'Wave Energy Spectrum',
+          type: 'line',
+          smooth: true,
+          areaStyle: { opacity: 0.25 },
+          data: pairs,
+          itemStyle: { color: '#0284c7' },
+        },
+      ],
+    });
   }
 }

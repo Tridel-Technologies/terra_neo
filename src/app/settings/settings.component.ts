@@ -42,6 +42,10 @@ interface fileData {
   orientation?: string;
   blank_space?: string | number | null;
   bin_interval?: string | number | null;
+  has_wave_data?: boolean;
+  wave_height_unit_to?: string;
+  wave_period_unit_to?: string;
+  wave_direction_unit_to?: string;
 }
 
 @Component({
@@ -280,6 +284,9 @@ export class SettingsComponent {
       currentDirection: file.current_direction_unit_to,
       battery: file.battery_unit_to,
       depth: file.depth_unit_to,
+      waveHeight: file.wave_height_unit_to || 'm',
+      wavePeriod: file.wave_period_unit_to || 's',
+      waveDirection: file.wave_direction_unit_to || '°',
       latandlong: file.coord_unit_to,
       datetime:
         JSON.parse(localStorage.getItem('unitSettings') ?? '{}').datetime ||
@@ -296,8 +303,8 @@ export class SettingsComponent {
       key: 'waterLevel',
       label: 'Water Level',
       iconClass: 'fas fa-droplet', // or use another icon library
-      units: ['m', 'ft', 'cm'],
-      unitslabels: ['m', 'ft', 'cm'],
+      units: ['m', 'ft', 'cm', 'dbar'],
+      unitslabels: ['m', 'ft', 'cm', 'dbar'],
     },
     {
       key: 'currentSpeed',
@@ -351,6 +358,38 @@ export class SettingsComponent {
     },
   ];
 
+  waveUnitSettings = [
+    {
+      key: 'waveHeight',
+      label: 'Wave Height',
+      iconClass: 'fas fa-water',
+      units: ['m', 'ft', 'cm'],
+      unitslabels: ['m', 'ft', 'cm'],
+    },
+    {
+      key: 'wavePeriod',
+      label: 'Wave Period',
+      iconClass: 'fas fa-clock',
+      units: ['s', 'Hz'],
+      unitslabels: ['s', 'Hz'],
+    },
+    {
+      key: 'waveDirection',
+      label: 'Wave Direction',
+      iconClass: 'fas fa-compass',
+      units: ['°', 'radians'],
+      unitslabels: ['deg', 'rad'],
+    },
+  ];
+
+  get activeUnitSettings() {
+    const activeFile = this.selectedFile?.[0];
+    if (activeFile?.has_wave_data) {
+      return [...this.unitSettings, ...this.waveUnitSettings];
+    }
+    return this.unitSettings;
+  }
+
   getFileImage(fileName: string): string {
     const extension = fileName.split('.').pop()?.toLowerCase();
 
@@ -369,6 +408,7 @@ export class SettingsComponent {
         m: 'Meter',
         ft: 'Feet',
         cm: 'Centimeter',
+        dbar: 'Decibar',
       },
       currentSpeed: {
         'm/s': 'Meter per second',
@@ -385,6 +425,19 @@ export class SettingsComponent {
       depth: {
         m: 'Meter',
         ft: 'Feet',
+      },
+      waveHeight: {
+        m: 'Meter',
+        ft: 'Feet',
+        cm: 'Centimeter',
+      },
+      wavePeriod: {
+        s: 'Seconds',
+        Hz: 'Hertz',
+      },
+      waveDirection: {
+        '°': 'Degree',
+        radians: 'Radian',
       },
       latandlong: {
         dd: 'Decimal Degree',

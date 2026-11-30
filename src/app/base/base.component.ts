@@ -38,6 +38,7 @@ export class BaseComponent {
   chartFont: string = 'light';
   fileId: number | undefined;
   licenseExpired: boolean = false;
+  justLoggedIn: boolean = false;
   remainingDays: number = 0;
   baseUrl: string;
   timezone: string = 'UTC';
@@ -54,6 +55,11 @@ export class BaseComponent {
   }
 
   ngOnInit() {
+    if (sessionStorage.getItem('terraNeoJustLoggedIn') === 'true') {
+      this.justLoggedIn = true;
+      sessionStorage.removeItem('terraNeoJustLoggedIn');
+    }
+
     this.http.get(`${this.baseUrl}check`).subscribe((response: any) => {
       this.remainingDays = response.result.pendingDays;
       if (this.remainingDays == 0) {

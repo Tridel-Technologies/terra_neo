@@ -71,6 +71,8 @@ export class LoginComponent implements OnInit {
   password_forget_invalid: boolean | null = null;
   licenseExpired: boolean = false;
   baseUrl: string;
+  isAuthenticatingSuccess: boolean = false;
+  authenticatedUserName: string = '';
 
   //For remember me functionality
 
@@ -247,7 +249,12 @@ export class LoginComponent implements OnInit {
           const loginTime = new Date().getTime();
           localStorage.setItem('loginTime', loginTime.toString());
           this.unitService.setDefaultUnits();
-          this.router.navigate(['/base']);
+          this.authenticatedUserName = res.user?.user_name || user_name;
+          this.isAuthenticatingSuccess = true;
+          sessionStorage.setItem('terraNeoJustLoggedIn', 'true');
+          setTimeout(() => {
+            this.router.navigate(['/base']);
+          }, 1450);
         },
         error: (error) => {
           if (error.status === 401) {

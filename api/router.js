@@ -1,7 +1,7 @@
 const express = require('express')
 
 const { importAll, getFiles, getDataByFolderIdAndFileName,getProcessedDataByFileId, updateValues, addNewRow, updateData, createFolderAndFile, getFoldersWithFiles, getUser, loginUser, signup, checkusername, forget_password,
-  change_password, changeFolder, createFolder, checkLicenseValidityHandler, updateToUnits, getAllFoldersWithFiles, getFileBinsHandler, processFileHandler } = require('./controller')
+  change_password, changeFolder, createFolder, checkLicenseValidityHandler, updateToUnits, getAllFoldersWithFiles, getFileBinsHandler, processFileHandler, saveWaveData, getWaveDataByFileId } = require('./controller')
 
 const router = express.Router();
 
@@ -31,5 +31,7 @@ router.get('/check', checkLicenseValidityHandler);
 
 router.get('/file_bins/:file_id', getFileBinsHandler);
 router.post('/process_file', processFileHandler);
+router.post('/save_wave_data', saveWaveData);
+router.get('/get_wave_data/:file_id', getWaveDataByFileId);
 
 module.exports = router;

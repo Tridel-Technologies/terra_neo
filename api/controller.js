@@ -530,7 +530,7 @@ const prepareRowsForInsert = (
       ) {
         const numVal = parseFloat(val);
         if (!isNaN(numVal)) {
-          val = +(numVal * 0.9945).toFixed(4);
+          val = +((numVal * 10000) / (1025.0 * 9.81)).toFixed(4);
         }
       }
 
@@ -578,8 +578,19 @@ const batchInsertRows = async (
 };
 
 const createFolderAndFile = async (req, res) => {
-  const { folder_name, file_name, data, raw_data, unitsFrom, unitsTo, orientation } =
-    req.body;
+  const {
+    folder_name,
+    file_name,
+    data,
+    raw_data,
+    unitsFrom,
+    unitsTo,
+    orientation,
+    depth,
+    blank_space,
+    bin_interval,
+    metadata,
+  } = req.body;
   const fileOrientation = orientation === "upward" ? "upward" : "downward";
   if (!folder_name || !Array.isArray(file_name) || typeof data !== "object") {
     return res.status(400).json({ message: "Invalid input format" });
@@ -677,8 +688,29 @@ const createFolderAndFile = async (req, res) => {
         fileType = "spc";
       }
 
+      const fileMeta =
+        metadata && typeof metadata === "object" ? metadata[fname] : null;
+      const resolvedBlankSpace =
+        fileMeta?.blankSpace !== undefined && fileMeta?.blankSpace !== null && fileMeta?.blankSpace !== ""
+          ? String(fileMeta.blankSpace)
+          : blank_space !== undefined && blank_space !== null && blank_space !== ""
+            ? String(blank_space)
+            : null;
+      const resolvedBinInterval =
+        fileMeta?.binInterval !== undefined && fileMeta?.binInterval !== null && fileMeta?.binInterval !== ""
+          ? String(fileMeta.binInterval)
+          : bin_interval !== undefined && bin_interval !== null && bin_interval !== ""
+            ? String(bin_interval)
+            : null;
+      const resolvedDepth =
+        depth !== undefined && depth !== null && depth !== ""
+          ? String(depth)
+          : null;
+      const hasWaveData = Boolean(fileMeta?.hasWaveData);
+      const waveBurstCount = Number(fileMeta?.waveBurstCount || 0);
+
       // Insert file record
-      const fileInsertQuery = `INSERT INTO tb_file (file_name, folder_id, water_level_unit, current_speed_unit, current_direction_unit, battery_unit, depth_unit, coord_unit, water_level_unit_to, current_speed_unit_to, current_direction_unit_to, battery_unit_to, depth_unit_to, coord_unit_to, type, orientation) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`;
+      const fileInsertQuery = `INSERT INTO tb_file (file_name, folder_id, water_level_unit, current_speed_unit, current_direction_unit, battery_unit, depth_unit, coord_unit, water_level_unit_to, current_speed_unit_to, current_direction_unit_to, battery_unit_to, depth_unit_to, coord_unit_to, type, orientation, depth, blank_space, bin_interval, has_wave_data, wave_burst_count, wave_height_unit, wave_period_unit, wave_direction_unit, wave_height_unit_to, wave_period_unit_to, wave_direction_unit_to, instrument_meta) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28) RETURNING id`;
       const fileResult = await client.query(fileInsertQuery, [
         fname,
         folderId,
@@ -696,6 +728,18 @@ const createFolderAndFile = async (req, res) => {
         null,
         fileType,
         fileOrientation,
+        resolvedDepth,
+        resolvedBlankSpace,
+        resolvedBinInterval,
+        hasWaveData,
+        waveBurstCount,
+        unitsTo?.waveHeight || "m",
+        unitsTo?.wavePeriod || "s",
+        unitsTo?.waveDirection || "°",
+        unitsTo?.waveHeight || "m",
+        unitsTo?.wavePeriod || "s",
+        unitsTo?.waveDirection || "°",
+        fileMeta ? JSON.stringify(fileMeta) : null,
       ]);
       const fileId = fileResult.rows[0]?.id;
 
@@ -839,6 +883,9 @@ const createFolderAndFile = async (req, res) => {
       let minDateStr = null;
       let maxDateStr = null;
 
+      // Only apply legacy pressure->m fallback when frontend did not specify unitsFrom.waterLevel
+      const shouldScalePressure = !unitsFrom?.waterLevel;
+
       if (hasSeparateRawData) {
         // Raw table: save raw data (with deletions and unit conversions, without QA)
         const rawPrep = prepareRowsForInsert(
@@ -846,7 +893,7 @@ const createFolderAndFile = async (req, res) => {
           columnsToCreate,
           fileId,
           fname,
-          true,
+          shouldScalePressure,
         );
         await batchInsertRows(
           client,
@@ -862,7 +909,7 @@ const createFolderAndFile = async (req, res) => {
           columnsToCreate,
           fileId,
           fname,
-          true,
+          shouldScalePressure,
         );
         await batchInsertRows(
           client,
@@ -880,7 +927,7 @@ const createFolderAndFile = async (req, res) => {
           columnsToCreate,
           fileId,
           fname,
-          true,
+          shouldScalePressure,
         );
         await batchInsertRows(
           client,
@@ -1660,6 +1707,15 @@ const getFoldersWithFiles = async (req, res) => {
         fi.depth,
         fi.blank_space,
         fi.bin_interval,
+        fi.has_wave_data,
+        fi.wave_burst_count,
+        fi.wave_height_unit,
+        fi.wave_period_unit,
+        fi.wave_direction_unit,
+        fi.wave_height_unit_to,
+        fi.wave_period_unit_to,
+        fi.wave_direction_unit_to,
+        fi.instrument_meta,
         fi.min_date,
         fi.max_date
       FROM tb_folders f
@@ -1704,6 +1760,15 @@ const getFoldersWithFiles = async (req, res) => {
         depth: row.depth || null,
         blank_space: row.blank_space || null,
         bin_interval: row.bin_interval || null,
+        has_wave_data: Boolean(row.has_wave_data),
+        wave_burst_count: row.wave_burst_count || 0,
+        wave_height_unit: row.wave_height_unit || "m",
+        wave_period_unit: row.wave_period_unit || "s",
+        wave_direction_unit: row.wave_direction_unit || "°",
+        wave_height_unit_to: row.wave_height_unit_to || "m",
+        wave_period_unit_to: row.wave_period_unit_to || "s",
+        wave_direction_unit_to: row.wave_direction_unit_to || "°",
+        instrument_meta: row.instrument_meta || null,
         min_date: row.min_date,
         max_date: row.max_date,
       };
@@ -1778,6 +1843,15 @@ const getAllFoldersWithFiles = async (req, res) => {
         fi.depth,
         fi.blank_space,
         fi.bin_interval,
+        fi.has_wave_data,
+        fi.wave_burst_count,
+        fi.wave_height_unit,
+        fi.wave_period_unit,
+        fi.wave_direction_unit,
+        fi.wave_height_unit_to,
+        fi.wave_period_unit_to,
+        fi.wave_direction_unit_to,
+        fi.instrument_meta,
         fi.min_date,
         fi.max_date
       FROM
@@ -1819,6 +1893,15 @@ const getAllFoldersWithFiles = async (req, res) => {
           depth: row.depth || null,
           blank_space: row.blank_space || null,
           bin_interval: row.bin_interval || null,
+          has_wave_data: Boolean(row.has_wave_data),
+          wave_burst_count: row.wave_burst_count || 0,
+          wave_height_unit: row.wave_height_unit || "m",
+          wave_period_unit: row.wave_period_unit || "s",
+          wave_direction_unit: row.wave_direction_unit || "°",
+          wave_height_unit_to: row.wave_height_unit_to || "m",
+          wave_period_unit_to: row.wave_period_unit_to || "s",
+          wave_direction_unit_to: row.wave_direction_unit_to || "°",
+          instrument_meta: row.instrument_meta || null,
           min_date: row.min_date,
           max_date: row.max_date,
         });
@@ -1954,6 +2037,9 @@ const updateToUnits = async (req, res) => {
     battery: "battery_unit_to",
     depth: "depth_unit_to",
     latandlong: "coord_unit_to",
+    waveHeight: "wave_height_unit_to",
+    wavePeriod: "wave_period_unit_to",
+    waveDirection: "wave_direction_unit_to",
   };
 
   const dbColumn = UNIT_KEY_TO_COLUMN[unitKey];
@@ -2281,6 +2367,154 @@ const processFileHandler = async (req, res) => {
   }
 };
 
+const saveWaveData = async (req, res) => {
+  const payload = Array.isArray(req.body?.files)
+    ? req.body.files
+    : req.body?.file_id
+      ? [req.body]
+      : [];
+
+  if (payload.length === 0) {
+    return res.status(400).json({ message: "files or file_id with wave_data is required" });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const cols = [
+      "file_id",
+      "datetime",
+      "hm0",
+      "h3",
+      "h10",
+      "hmax",
+      "hmean",
+      "tp",
+      "tm01",
+      "tm02",
+      "tz",
+      "peak_frequency",
+      "peak_direction",
+      "mean_direction",
+      "directional_spread",
+      "mean_pressure",
+      "water_depth",
+      "current_speed",
+      "current_direction",
+      "temperature",
+      "battery",
+      "heading",
+      "pitch",
+      "roll",
+      "sample_count",
+      "is_valid",
+      "error_code",
+      "frequency_bins",
+      "energy_spectrum",
+      "direction_spectrum",
+    ];
+    const colNamesStr = cols.map((c) => `"${c}"`).join(", ");
+
+    for (const item of payload) {
+      const fileId = Number(item.file_id);
+      const rows = Array.isArray(item.wave_data) ? item.wave_data : [];
+      if (!fileId || rows.length === 0) continue;
+
+      await client.query(`DELETE FROM tb_wave_data WHERE file_id = $1`, [fileId]);
+
+      const prepared = rows.map((r) => [
+        fileId,
+        formatToPgTimestamp(r.datetime || r.date),
+        r.hm0 ?? null,
+        r.h3 ?? null,
+        r.h10 ?? null,
+        r.hmax ?? null,
+        r.hmean ?? null,
+        r.tp ?? null,
+        r.tm01 ?? null,
+        r.tm02 ?? null,
+        r.tz ?? null,
+        r.peak_frequency ?? null,
+        r.peak_direction ?? null,
+        r.mean_direction ?? null,
+        r.directional_spread ?? null,
+        r.mean_pressure ?? null,
+        r.water_depth ?? null,
+        r.current_speed ?? null,
+        r.current_direction ?? null,
+        r.temperature ?? null,
+        r.battery ?? null,
+        r.heading ?? null,
+        r.pitch ?? null,
+        r.roll ?? null,
+        r.sample_count ?? 0,
+        r.is_valid !== false,
+        r.error_code ?? 0,
+        r.frequency_bins ? JSON.stringify(r.frequency_bins) : null,
+        r.energy_spectrum ? JSON.stringify(r.energy_spectrum) : null,
+        r.direction_spectrum ? JSON.stringify(r.direction_spectrum) : null,
+      ]);
+
+      await batchInsertRows(
+        client,
+        "tb_wave_data",
+        colNamesStr,
+        cols.length,
+        prepared,
+      );
+
+      await client.query(
+        `UPDATE tb_file SET has_wave_data = true, wave_burst_count = $1 WHERE id = $2`,
+        [rows.length, fileId],
+      );
+    }
+
+    await client.query("COMMIT");
+    return res.status(200).json({
+      success: true,
+      message: "Wave data saved successfully",
+    });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("saveWaveData error:", error);
+    return res.status(500).json({ message: `Error saving wave data: ${error.message}` });
+  } finally {
+    client.release();
+  }
+};
+
+const getWaveDataByFileId = async (req, res) => {
+  const fileId = Number(req.params.file_id);
+  if (!fileId) {
+    return res.status(400).json({ message: "Valid file_id is required" });
+  }
+
+  try {
+    const fileRes = await pool.query(
+      `SELECT id, file_name, has_wave_data, wave_burst_count, wave_height_unit, wave_period_unit, wave_direction_unit, wave_height_unit_to, wave_period_unit_to, wave_direction_unit_to, instrument_meta, orientation, depth, blank_space, bin_interval FROM tb_file WHERE id = $1`,
+      [fileId],
+    );
+    if (fileRes.rows.length === 0) {
+      return res.status(404).json({ message: "File not found" });
+    }
+
+    const waveRes = await pool.query(
+      `SELECT * FROM tb_wave_data WHERE file_id = $1 ORDER BY datetime ASC, id ASC`,
+      [fileId],
+    );
+
+    return res.status(200).json({
+      success: true,
+      meta: fileRes.rows[0],
+      data: waveRes.rows,
+    });
+  } catch (error) {
+    console.error("getWaveDataByFileId error:", error);
+    return res.status(500).json({ message: `Error fetching wave data: ${error.message}` });
+  }
+};
+
 module.exports = {
   importAll,
   getFiles,
@@ -2306,4 +2540,6 @@ module.exports = {
   getAllFoldersWithFiles,
   getFileBinsHandler,
   processFileHandler,
+  saveWaveData,
+  getWaveDataByFileId,
 };

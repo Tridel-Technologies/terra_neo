@@ -89,6 +89,9 @@
             <span style="font-size: 10px; opacity: 0.65;">
               Blank: {{ f.blank_space ?? '—' }} | Interval: {{ f.bin_interval ?? '—' }}
             </span>
+            <span *ngIf="f.has_wave_data" style="font-size: 10px; color: #0284c7; font-weight: 600;">
+              🌊 Wave Data ({{ f.wave_burst_count || 0 }})
+            </span>
           </div>
           <span *ngIf="f.is_processed" class="processed-badge" title="Processed Dataset Ready">
             <i class="pi pi-bolt"></i>
@@ -102,8 +105,9 @@
   </div>
 
   <div class="tablecontainer">
-    <p-table #dt [value]="showToggleTable ? toggleTableData : main_table"
-      [columns]="showToggleTable ? summaryColumns : selectedColumns" [tableStyle]="{ 'min-width': tableMinWidth }"
+    <p-table #dt [value]="showWaveTable ? waveDataRows : (showToggleTable ? toggleTableData : main_table)"
+      [columns]="showWaveTable ? waveColumns : (showToggleTable ? summaryColumns : selectedColumns)"
+      [tableStyle]="{ 'min-width': showWaveTable ? '100rem' : tableMinWidth }"
       [globalFilterFields]="globalFilterFields" [paginator]="true" [rows]="15" responsiveLayout="scroll"
       [rowsPerPageOptions]="[10, 15, 20]" [scrollable]="true" [resizableColumns]="true" columnResizeMode="expand"
       [exportHeader]="'exportHeader'" selectionMode="multiple"
@@ -139,13 +143,23 @@
               </button>
             </div>
             <div class="captionrowinrow">
+              <button
+                *ngIf="waveDataRows.length > 0"
+                type="button"
+                (click)="toggleWaveTable()"
+                [style.background]="showWaveTable ? '#0284c7' : 'rgba(14, 165, 233, 0.14)'"
+                [style.color]="showWaveTable ? '#ffffff' : '#0284c7'"
+                style="padding: 6px 12px; margin-right: 12px; border-radius: 8px; border: 1px solid rgba(14, 165, 233, 0.35); font-size: 12.5px; font-weight: 600; cursor: pointer;"
+              >
+                🌊 {{ showWaveTable ? 'Back to Current Table' : 'Wave Data (' + waveDataRows.length + ')' }}
+              </button>
               <div *ngIf="selectedFiles.length > 0"
                 style="display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; margin-right: 16px; border-radius: 8px; background: rgba(59, 130, 246, 0.12); font-size: 12.5px; font-weight: 600; flex-wrap: wrap;">
                 <span>ADCP Orientation: {{ getSelectedFileOrientation() | titlecase }}</span>
                 <span>| Blank Space: {{ getSelectedFileMeta()?.blank_space ?? '—' }}</span>
                 <span>| Bin Interval: {{ getSelectedFileMeta()?.bin_interval ?? '—' }}</span>
               </div>
-              <div style="margin-right: 30px" *ngIf="!showToggleTable">
+              <div style="margin-right: 30px" *ngIf="!showToggleTable && !showWaveTable">
                 <p-select [options]="dataTypeOptions" [(ngModel)]="selectedData" optionLabel="name"
                   placeholder="Select Data" (onChange)="onDataTypeChange()" />
               </div>

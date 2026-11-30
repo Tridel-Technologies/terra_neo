@@ -90,6 +90,9 @@
             <span style="font-size: 10px; opacity: 0.65;">
               Blank: {{ f.blank_space ?? '—' }} | Interval: {{ f.bin_interval ?? '—' }}
             </span>
+            <span *ngIf="f.has_wave_data" style="font-size: 10px; color: #0284c7; font-weight: 600;">
+              🌊 Wave Data ({{ f.wave_burst_count || 0 }})
+            </span>
           </div>
           <span
             *ngIf="f.is_processed"
@@ -188,6 +191,9 @@
           </p>
           <span style="font-size: 11.5px; opacity: 0.78; margin-top: 4px;">
             Blank Space: {{ getSelectedFileMeta()?.blank_space ?? '—' }} · Bin Interval: {{ getSelectedFileMeta()?.bin_interval ?? '—' }}
+            <ng-container *ngIf="getSelectedFileMeta()?.instrument_meta as im">
+              · {{ im.headFrequencyKhz }} kHz · {{ im.coordSystem }}
+            </ng-container>
           </span>
         </div>
         <div class="date-time">
@@ -507,6 +513,14 @@
             )
             }}
             {{ unitssTo!.depth }}
+          </p>
+        </div>
+        <div class="bin-depth-card" *ngIf="selectedWaveBurst" style="padding: 8px 16px;">
+          <h5 class="title">🌊 Wave Summary ({{ waveDataList.length }} bursts)</h5>
+          <p class="sub-title" style="font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 10px;">
+            <span><b>Hm0:</b> {{ selectedWaveBurst.hm0 ?? '—' }} {{ waveUnitMeta.height }}</span>
+            <span><b>Tp:</b> {{ selectedWaveBurst.tp ?? '—' }} {{ waveUnitMeta.period }}</span>
+            <span><b>Dir:</b> {{ selectedWaveBurst.mean_direction ?? '—' }} {{ waveUnitMeta.direction }}</span>
           </p>
         </div>
       </div>

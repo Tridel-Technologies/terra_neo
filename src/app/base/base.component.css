@@ -1,15 +1,15 @@
-.base-main{
-    height: 100%;
-    width: 100%;
-    background-color: var(--background-color);
-    overflow: hidden;
-    position: relative;
+.base-main {
+  height: 100%;
+  width: 100%;
+  background-color: var(--background-color);
+  overflow: hidden;
+  position: relative;
 }
 
-.bodyy{
-    height: 93%;
-    width: 100%;
-    /* background-color: ; */
+.bodyy {
+  height: 93%;
+  width: 100%;
+  /* background-color: ; */
 }
 
 .license-card-container {
@@ -28,4 +28,55 @@
 
 ::ng-deep .p-message-warn {
   color: var(--font-color);
+}
+
+
+/* Smooth entrance transition when arriving from Login */
+.base-main.workspace-enter {
+  animation: workspaceReveal 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.base-main.workspace-enter app-header {
+  display: block;
+  animation: headerSlideDown 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.base-main.workspace-enter .bodyy {
+  animation: bodyFadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
+@keyframes workspaceReveal {
+  0% {
+    opacity: 0;
+    filter: brightness(0.85);
+  }
+
+  100% {
+    opacity: 1;
+    filter: brightness(1);
+  }
+}
+
+@keyframes headerSlideDown {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes bodyFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }

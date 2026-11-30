@@ -1,3 +1,28 @@
+/* === Login Box === */
+.login-box {
+  width: 420px;
+  height: 420px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 50%;
+  padding: 40px 20px;
+  text-align: center;
+  color: white;
+  position: relative;
+  /* box-shadow: 0 8px 25px 0 rgb(0, 0, 0); */
+  backdrop-filter: blur(6.5px);
+  -webkit-backdrop-filter: blur(6.5px);
+  margin-top: 50px;
+  /* border: 2px solid #00f0ff; */
+  box-shadow: 0 0 15px #00f0ff;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease;
+}
+
+.login-box.login-box-exiting {
+  transform: scale(0.88);
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* === Page Background and Layout === */
 .login-page {
   height: 100vh;
@@ -133,16 +158,21 @@ a:hover {
 }
 
 /* === Avatar === */
-.avatar img {
-  width: 90px;
-  height: 90px;
-  border-radius: 50%;
-  margin-top: -30px;
-  /* padding: 5px; */
-  border-radius: 50%;
-  border: 2px solid #00f0ff;
-  box-shadow: 0 0 15px #00f0ff;
+.avatar {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  margin: -32px auto 4px auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 0 10px #00f0ff) drop-shadow(0 0 3px #00f0ff);
 }
 
 h2 {
@@ -314,4 +344,434 @@ h2 {
   font-weight: 500;
   color: #333;
   line-height: 1.6;
+}
+
+
+
+/* ========================================================
+
+   ACCESS GRANTED HYDROGRAPHIC TRANSITION OVERLAY
+
+   ======================================================== */
+
+.access-transition-overlay {
+
+  position: fixed;
+
+  inset: 0;
+
+  z-index: 10000;
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: center;
+
+  background: radial-gradient(circle at 50% 42%, rgba(8, 35, 62, 0.92), rgba(3, 12, 24, 0.97));
+
+  backdrop-filter: blur(14px);
+
+  -webkit-backdrop-filter: blur(14px);
+
+  overflow: hidden;
+
+  animation: overlayFadeIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+
+}
+
+.access-grid-bg {
+
+  position: absolute;
+
+  inset: 0;
+
+  background-image:
+
+    linear-gradient(rgba(0, 240, 255, 0.06) 1px, transparent 1px),
+
+    linear-gradient(90deg, rgba(0, 240, 255, 0.06) 1px, transparent 1px);
+
+  background-size: 42px 42px;
+
+  mask-image: radial-gradient(circle at center, black 25%, transparent 80%);
+
+  -webkit-mask-image: radial-gradient(circle at center, black 25%, transparent 80%);
+
+  pointer-events: none;
+
+}
+
+.access-center-stage {
+
+  position: relative;
+
+  z-index: 2;
+
+  display: flex;
+
+  flex-direction: column;
+
+  align-items: center;
+
+  text-align: center;
+
+  color: #ffffff;
+
+  padding: 24px;
+
+}
+
+.sonar-rings {
+
+  position: relative;
+
+  width: 170px;
+
+  height: 170px;
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: center;
+
+  margin-bottom: 22px;
+
+}
+
+.sonar-ring {
+
+  position: absolute;
+
+  inset: 0;
+
+  border-radius: 50%;
+
+  border: 1.5px solid rgba(0, 240, 255, 0.55);
+
+  opacity: 0;
+
+  animation: sonarRingExpand 1.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+
+}
+
+.sonar-ring.ring-2 {
+
+  animation-delay: 0.4s;
+
+}
+
+.sonar-ring.ring-3 {
+
+  animation-delay: 0.8s;
+
+}
+
+.radar-sweep {
+
+  position: absolute;
+
+  inset: 12px;
+
+  border-radius: 50%;
+
+  background: conic-gradient(from 0deg,
+
+      rgba(0, 240, 255, 0.32) 0deg,
+
+      rgba(0, 240, 255, 0) 65deg,
+
+      transparent 360deg);
+
+  animation: radarRotate 1.2s linear infinite;
+
+}
+
+.access-emblem {
+
+  position: relative;
+
+  z-index: 2;
+
+  width: 96px;
+
+  height: 96px;
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: center;
+
+  animation: emblemPop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+
+}
+
+.access-emblem img {
+
+  width: 100%;
+
+  height: 100%;
+
+  object-fit: contain;
+
+  filter: drop-shadow(0 0 14px #00f0ff) drop-shadow(0 0 4px #10b981);
+
+}
+
+.access-badge {
+
+  display: inline-flex;
+
+  align-items: center;
+
+  gap: 8px;
+
+  padding: 6px 16px;
+
+  border-radius: 999px;
+
+  background: rgba(16, 185, 129, 0.16);
+
+  border: 1px solid rgba(16, 185, 129, 0.55);
+
+  color: #34d399;
+
+  font-size: 12.5px;
+
+  font-weight: 700;
+
+  letter-spacing: 0.14em;
+
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.28);
+
+  animation: badgeSlideUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+
+}
+
+.access-title {
+
+  margin: 14px 0 4px 0;
+
+  font-size: 28px;
+
+  font-weight: 700;
+
+  letter-spacing: 0.04em;
+
+  color: #ffffff;
+
+  text-shadow: 0 0 16px rgba(0, 240, 255, 0.35);
+
+  animation: badgeSlideUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.18s both;
+
+}
+
+.access-subtitle {
+
+  margin: 0 0 20px 0;
+
+  font-size: 14px;
+
+  color: rgba(226, 232, 240, 0.85);
+
+  animation: badgeSlideUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.25s both;
+
+}
+
+.access-subtitle strong {
+
+  color: #00f0ff;
+
+}
+
+.access-progress-track {
+
+  width: 260px;
+
+  height: 4px;
+
+  border-radius: 999px;
+
+  background: rgba(148, 163, 184, 0.22);
+
+  overflow: hidden;
+
+  animation: badgeSlideUp 0.4s ease 0.25s both;
+
+}
+
+.access-progress-fill {
+
+  height: 100%;
+
+  width: 0%;
+
+  border-radius: 999px;
+
+  background: linear-gradient(90deg, #00f0ff, #10b981);
+
+  box-shadow: 0 0 10px #00f0ff;
+
+  animation: progressSweep 1.25s cubic-bezier(0.4, 0, 0.2, 1) 0.12s forwards;
+
+}
+
+.access-ocean-waves {
+
+  position: absolute;
+
+  bottom: 0;
+
+  left: 0;
+
+  width: 100%;
+
+  height: 110px;
+
+  pointer-events: none;
+
+  z-index: 1;
+
+}
+
+.wave-layer.wave-back {
+
+  fill: rgba(0, 240, 255, 0.08);
+
+  animation: waveDrift 3s ease-in-out infinite alternate;
+
+}
+
+.wave-layer.wave-front {
+
+  fill: rgba(16, 185, 129, 0.09);
+
+  animation: waveDrift 2.4s ease-in-out infinite alternate-reverse;
+
+}
+
+@keyframes overlayFadeIn {
+
+  from {
+
+    opacity: 0;
+
+  }
+
+  to {
+
+    opacity: 1;
+
+  }
+
+}
+
+@keyframes sonarRingExpand {
+
+  0% {
+
+    transform: scale(0.55);
+
+    opacity: 0.85;
+
+  }
+
+  100% {
+
+    transform: scale(1.45);
+
+    opacity: 0;
+
+  }
+
+}
+
+@keyframes radarRotate {
+
+  from {
+
+    transform: rotate(0deg);
+
+  }
+
+  to {
+
+    transform: rotate(360deg);
+
+  }
+
+}
+
+@keyframes emblemPop {
+
+  0% {
+
+    transform: scale(0.6);
+
+    opacity: 0;
+
+  }
+
+  100% {
+
+    transform: scale(1);
+
+    opacity: 1;
+
+  }
+
+}
+
+@keyframes badgeSlideUp {
+
+  0% {
+
+    transform: translateY(12px);
+
+    opacity: 0;
+
+  }
+
+  100% {
+
+    transform: translateY(0);
+
+    opacity: 1;
+
+  }
+
+}
+
+@keyframes progressSweep {
+
+  0% {
+
+    width: 0%;
+
+  }
+
+  100% {
+
+    width: 100%;
+
+  }
+
+}
+
+@keyframes waveDrift {
+
+  0% {
+
+    transform: translateX(-18px);
+
+  }
+
+  100% {
+
+    transform: translateX(18px);
+
+  }
+
 }

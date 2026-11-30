@@ -115,6 +115,11 @@ interface fileData {
   orientation?: string;
   blank_space?: string | number | null;
   bin_interval?: string | number | null;
+  has_wave_data?: boolean;
+  wave_burst_count?: number;
+  wave_height_unit_to?: string;
+  wave_period_unit_to?: string;
+  wave_direction_unit_to?: string;
 }
 
 export interface HighWaterTime {
@@ -168,6 +173,27 @@ export class ReportsComponent implements OnInit, OnChanges {
 
   showToggleTable: boolean = false;
   toggleTableData: any[] = [];
+  showWaveTable: boolean = false;
+  waveDataRows: any[] = [];
+  waveColumns: Column[] = [
+    { field: 'datetime', header: 'Time Stamp', type: 'text' },
+    { field: 'hm0', header: 'Hm0', type: 'text' },
+    { field: 'h3', header: 'H1/3', type: 'text' },
+    { field: 'h10', header: 'H1/10', type: 'text' },
+    { field: 'hmax', header: 'Hmax', type: 'text' },
+    { field: 'hmean', header: 'Hmean', type: 'text' },
+    { field: 'tp', header: 'Tp', type: 'text' },
+    { field: 'tm01', header: 'Tm01', type: 'text' },
+    { field: 'tm02', header: 'Tm02', type: 'text' },
+    { field: 'tz', header: 'Tz', type: 'text' },
+    { field: 'peak_direction', header: 'Peak Dir', type: 'text' },
+    { field: 'mean_direction', header: 'Mean Dir', type: 'text' },
+    { field: 'directional_spread', header: 'Spread', type: 'text' },
+    { field: 'mean_pressure', header: 'Mean Pressure (dbar)', type: 'text' },
+    { field: 'water_depth', header: 'Water Depth', type: 'text' },
+    { field: 'sample_count', header: 'Samples', type: 'text' },
+    { field: 'status_label', header: 'Status', type: 'text' },
+  ];
 
   last_row: ApiData | null = null;
 
@@ -881,6 +907,20 @@ export class ReportsComponent implements OnInit, OnChanges {
     return this.getSelectedFileMeta()?.orientation || 'downward';
   }
 
+  toggleWaveTable(): void {
+    this.showWaveTable = !this.showWaveTable;
+    if (this.showWaveTable) {
+      this.showToggleTable = false;
+      this.tableMinWidth =
+        Math.max(50, this.waveColumns.length * 6.5) + 'rem';
+      this.globalFilterFields = this.waveColumns.map((c) => c.field);
+    } else {
+      this.tableMinWidth =
+        Math.max(50, (this.cols?.length || 6) * 8.5) + 'rem';
+      this.globalFilterFields = (this.cols || []).map((c) => c.field);
+    }
+  }
+
   toggleFileSelection(
     fileName: string,
     event: MouseEvent,
@@ -948,6 +988,55 @@ export class ReportsComponent implements OnInit, OnChanges {
     this.current_hours_data = [];
     this.toggleTableData = [];
     this.showToggleTable = false;
+    this.showWaveTable = false;
+    this.waveDataRows = [];
+
+    const selectedMeta = this.getSelectedFileMeta();
+    if (selectedMeta?.has_wave_data) {
+      this.http.get(`${this.baseUrl}get_wave_data/${file_id}`).subscribe({
+        next: (waveRes: any) => {
+          const rows = Array.isArray(waveRes?.data) ? waveRes.data : [];
+          const hU = waveRes?.meta?.wave_height_unit_to || 'm';
+          const pU = waveRes?.meta?.wave_period_unit_to || 's';
+          const dU = waveRes?.meta?.wave_direction_unit_to || '°';
+          this.waveColumns = [
+            { field: 'datetime', header: 'Time Stamp', type: 'text' },
+            { field: 'hm0', header: `Hm0 (${hU})`, type: 'text' },
+            { field: 'h3', header: `H1/3 (${hU})`, type: 'text' },
+            { field: 'h10', header: `H1/10 (${hU})`, type: 'text' },
+            { field: 'hmax', header: `Hmax (${hU})`, type: 'text' },
+            { field: 'hmean', header: `Hmean (${hU})`, type: 'text' },
+            { field: 'tp', header: `Tp (${pU})`, type: 'text' },
+            { field: 'tm01', header: `Tm01 (${pU})`, type: 'text' },
+            { field: 'tm02', header: `Tm02 (${pU})`, type: 'text' },
+            { field: 'tz', header: `Tz (${pU})`, type: 'text' },
+            { field: 'peak_direction', header: `Peak Dir (${dU})`, type: 'text' },
+            { field: 'mean_direction', header: `Mean Dir (${dU})`, type: 'text' },
+            { field: 'directional_spread', header: `Spread (${dU})`, type: 'text' },
+            { field: 'mean_pressure', header: 'Mean Pressure (dbar)', type: 'text' },
+            { field: 'water_depth', header: `Water Depth (${hU})`, type: 'text' },
+            { field: 'sample_count', header: 'Samples', type: 'text' },
+            { field: 'status_label', header: 'Status', type: 'text' },
+          ];
+          this.waveDataRows = rows.map((w: any) => {
+            let dt = w.datetime || '';
+            try {
+              if (dt) {
+                dt = formatDate(new Date(dt), this.dateFormat, 'en-US', this.timezone);
+              }
+            } catch {}
+            return {
+              ...w,
+              datetime: dt,
+              status_label: w.is_valid !== false ? 'Valid' : 'Dry/Incomplete',
+            };
+          });
+        },
+        error: () => {
+          this.waveDataRows = [];
+        },
+      });
+    }
     this.selectedHighWaterLevel = {
       name: '1st High Water Level',
       value: '1',

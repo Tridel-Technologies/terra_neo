@@ -35,6 +35,12 @@ interface fileData {
   depth?: string | number | null;
   blank_space?: string | number | null;
   bin_interval?: string | number | null;
+  has_wave_data?: boolean;
+  wave_burst_count?: number;
+  wave_height_unit_to?: string;
+  wave_period_unit_to?: string;
+  wave_direction_unit_to?: string;
+  instrument_meta?: any;
 }
 interface dashdata {
   id: string;
@@ -426,7 +432,7 @@ export class DashboardComponent implements OnInit {
     const sample = this.main_table?.[0] || {};
     Object.keys(sample).forEach((k) => {
       const match = k.match(
-        /^(?:bin_(d+)_(?:speed|direction)|(?:speed|direction)_bin_?(d+)|(?:speed|direction)#(d+))$/i
+        /^(?:bin_(\d+)_(?:speed|direction)|(?:speed|direction)_bin_?(\d+)|(?:speed|direction)#(\d+))$/i
       );
       if (match) {
         const num = parseInt(match[1] || match[2] || match[3], 10);
@@ -590,7 +596,7 @@ export class DashboardComponent implements OnInit {
       temperature: item.temperature !== 'N/A' ? item.temperature : this.selected_data.temperature,
       heading: item.heading !== 'N/A' ? item.heading : this.selected_data.heading,
     };
-    if (this.isVrs) {
+    if (this.isVrs || this.getAvailableBins().length > 0) {
       if (item.bins && item.bins.length > 0) {
         this.current_bins = [...item.bins];
       } else if (item.date) {
@@ -616,7 +622,10 @@ export class DashboardComponent implements OnInit {
       const entries = this.before_data[6 - i] || [];
       const avg = this.ccalculateAverage(entries);
       const targetDate = new Date(baseDate.getTime() - i * 60 * 60 * 1000);
-      const bins = this.isVrs ? this.calculateAverageBins(entries, targetDate) : [];
+      const bins =
+        this.isVrs || this.getAvailableBins().length > 0
+          ? this.calculateAverageBins(entries, targetDate)
+          : [];
 
       this.avgData.push({
         name: `${i} hour${i > 1 ? 's' : ''} before`,
@@ -650,7 +659,10 @@ export class DashboardComponent implements OnInit {
       const entries = this.after_data[i - 1] || [];
       const avg = this.ccalculateAverage(entries);
       const targetDate = new Date(baseDate.getTime() + i * 60 * 60 * 1000);
-      const bins = this.isVrs ? this.calculateAverageBins(entries, targetDate) : [];
+      const bins =
+        this.isVrs || this.getAvailableBins().length > 0
+          ? this.calculateAverageBins(entries, targetDate)
+          : [];
 
       this.avgData.push({
         name: `${i} hour${i > 1 ? 's' : ''} after`,
@@ -769,6 +781,42 @@ export class DashboardComponent implements OnInit {
     });
   }
   current_bins: any[] = [];
+  waveDataList: any[] = [];
+  selectedWaveBurst: any = null;
+  waveUnitMeta: { height: string; period: string; direction: string } = {
+    height: 'm',
+    period: 's',
+    direction: '°',
+  };
+
+  private syncClosestWaveBurst(refDateStr?: string): void {
+    const validBursts = this.waveDataList.filter((w) => w && w.is_valid !== false);
+    const pool = validBursts.length > 0 ? validBursts : this.waveDataList;
+    if (pool.length === 0) {
+      this.selectedWaveBurst = null;
+      return;
+    }
+    if (!refDateStr) {
+      this.selectedWaveBurst = pool[0];
+      return;
+    }
+    const target = new Date(refDateStr).getTime();
+    if (isNaN(target)) {
+      this.selectedWaveBurst = pool[0];
+      return;
+    }
+    let best = pool[0];
+    let minDiff = Math.abs(new Date(best.datetime).getTime() - target);
+    for (let i = 1; i < pool.length; i++) {
+      const diff = Math.abs(new Date(pool[i].datetime).getTime() - target);
+      if (diff < minDiff) {
+        minDiff = diff;
+        best = pool[i];
+      }
+    }
+    this.selectedWaveBurst = best;
+  }
+
   tap_date(date: string, time: string) {
     let filter = this.main_table.filter(
       (item) => item.date === date && (time ? item.time === time : true)
@@ -781,11 +829,12 @@ export class DashboardComponent implements OnInit {
     }
     const row = filter && filter.length > 0 ? filter[0] : ({} as any);
 
-    if (this.isVrs) {
+    if (this.isVrs || this.getAvailableBins().length > 0) {
       this.current_bins = this.extractBinsFromRow(row);
     } else {
       this.current_bins = [];
     }
+    this.syncClosestWaveBurst(row?.date || row?.datetime);
 
     const data: dashdata = {
       id: row.station_id || row.fileName || row.file_name || this.opened_file || this.selectedFiles[0]?.file_name || '',
@@ -1010,6 +1059,8 @@ export class DashboardComponent implements OnInit {
     isLongitude = false
   ): any {
     const maxVolt = 32;
+    const dbarToMeters = (p: number) => (Number(p) * 10000) / (1025.0 * 9.81);
+    const metersToDbar = (h: number) => (Number(h) * 1025.0 * 9.81) / 10000;
 
     const conversions: { [key: string]: (v: any) => any } = {
       'm-ft': (v) => v * 3.28084,
@@ -1018,6 +1069,12 @@ export class DashboardComponent implements OnInit {
       'cm-m': (v) => v / 100,
       'ft-cm': (v) => (v / 3.28084) * 100,
       'cm-ft': (v) => (v / 100) * 3.28084,
+      'dbar-m': (v) => dbarToMeters(v),
+      'm-dbar': (v) => metersToDbar(v),
+      'dbar-ft': (v) => dbarToMeters(v) * 3.28084,
+      'ft-dbar': (v) => metersToDbar(Number(v) / 3.28084),
+      'dbar-cm': (v) => dbarToMeters(v) * 100,
+      'cm-dbar': (v) => metersToDbar(Number(v) / 100),
       'm/s-knots': (v) => v * 1.94384,
       'knots-m/s': (v) => v / 1.94384,
       'radians-°': (v) => v * (180 / Math.PI),
@@ -1087,11 +1144,34 @@ export class DashboardComponent implements OnInit {
   open_file(file_name: string, file_id: number) {
     this.loading = true;
     this.opened_file = file_name;
+    this.waveDataList = [];
+    this.selectedWaveBurst = null;
     const data = {
       folder_id: file_id,
       file_name: file_name,
     };
     let unitstts: UnitSettings;
+
+    const meta = this.getSelectedFileMeta();
+    if (meta?.has_wave_data) {
+      this.http.get(`${this.baseUrl}get_wave_data/${file_id}`).subscribe({
+        next: (waveRes: any) => {
+          this.waveDataList = Array.isArray(waveRes?.data) ? waveRes.data : [];
+          if (waveRes?.meta) {
+            this.waveUnitMeta = {
+              height: waveRes.meta.wave_height_unit_to || 'm',
+              period: waveRes.meta.wave_period_unit_to || 's',
+              direction: waveRes.meta.wave_direction_unit_to || '°',
+            };
+          }
+          this.syncClosestWaveBurst(this.selected_data?.dateTime);
+        },
+        error: () => {
+          this.waveDataList = [];
+          this.selectedWaveBurst = null;
+        },
+      });
+    }
 
     this.http
       .get(`${this.baseUrl}fetch_data_by_file/${file_id}`)
@@ -1104,7 +1184,7 @@ export class DashboardComponent implements OnInit {
         const rowType = (response[0].type || this.fileType || '').toLowerCase();
         if (rowType) {
           this.fileType = rowType;
-          this.isVrs = rowType === 'vrs';
+          this.isVrs = rowType === 'vrs' || this.getAvailableBins().length > 1;
           this.isAwac = rowType === 'awac';
         } else {
           const keys = Object.keys(response[0]);

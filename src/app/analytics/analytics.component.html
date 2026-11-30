@@ -89,6 +89,9 @@
             <span style="font-size: 10px; opacity: 0.65;">
               Blank: {{ f.blank_space ?? '—' }} | Interval: {{ f.bin_interval ?? '—' }}
             </span>
+            <span *ngIf="f.has_wave_data" style="font-size: 10px; color: #0284c7; font-weight: 600;">
+              🌊 Wave Data ({{ f.wave_burst_count || 0 }})
+            </span>
           </div>
           <span *ngIf="f.is_processed" class="processed-badge" title="Processed Dataset Ready">
             <i class="pi pi-bolt"></i>
@@ -164,6 +167,9 @@
         <span>ADCP Orientation: {{ getSelectedFileOrientation() | titlecase }}</span>
         <span>| Blank Space: {{ getSelectedFileMeta()?.blank_space ?? '—' }}</span>
         <span>| Bin Interval: {{ getSelectedFileMeta()?.bin_interval ?? '—' }}</span>
+        <span *ngIf="getSelectedFileMeta()?.has_wave_data" style="color: #0284c7;">
+          | 🌊 Wave Bursts: {{ getSelectedFileMeta()?.wave_burst_count || waveData.length }}
+        </span>
       </div>
 
       <!-- Raw / Processed Data Toggle -->
@@ -267,7 +273,7 @@
 
       <!-- Single Interval Selected: 4 per row across all selected bins with non-null data -->
       <div *ngIf="PolarSelectedInterVal !== 'all' && validRoseBinsForRange.length > 0" class="rose-grid-container">
-        <div class="rose-grid">
+        <div class="rose-grid" [ngClass]="getRoseGridClass()">
           <div *ngFor="let b of validRoseBinsForRange" class="rose-card">
             <div class="rose-card-header">
               <div class="rose-header-left">
@@ -296,7 +302,7 @@
               </span>
             </div>
           </div>
-          <div class="rose-grid">
+          <div class="rose-grid count-4">
             <div *ngFor="let intv of [30, 60, 360, 1440]" class="rose-card">
               <div class="rose-card-header">
                 <div class="rose-header-left">
@@ -615,6 +621,38 @@
       <div [style.display]="pvdPrecomputedPoints.length > 0 ? 'block' : 'none'" id="pvdChart"
         class="chart-diagram pvd-chart" style="width: 100%; height: 580px;">
       </div>
+    </div>
+
+    <!-- Wave Height & Period Container -->
+    <div class="chartContainer" style="min-height: 500px" *ngIf="plot.cname === 'Wave Height & Period'">
+      <div *ngIf="waveData.length === 0" class="no-bins-warning">
+        <span>No wave burst data available for this file.</span>
+      </div>
+      <div *ngIf="waveData.length > 0" id="waveHeightPeriodChart" class="chart-diagram"
+        style="width: 100%; height: 500px;"></div>
+    </div>
+
+    <!-- Wave Direction & Spread Container -->
+    <div class="chartContainer" style="min-height: 500px" *ngIf="plot.cname === 'Wave Direction & Spread'">
+      <div *ngIf="waveData.length === 0" class="no-bins-warning">
+        <span>No wave direction data available for this file.</span>
+      </div>
+      <div *ngIf="waveData.length > 0" id="waveDirectionChart" class="chart-diagram"
+        style="width: 100%; height: 500px;"></div>
+    </div>
+
+    <!-- Wave Energy Spectrum Container -->
+    <div class="chartContainer" style="min-height: 520px" *ngIf="plot.cname === 'Wave Energy Spectrum'">
+      <div class="selectionOption" *ngIf="waveBurstOptions.length > 0" style="margin-bottom: 10px;">
+        <label style="font-weight: 600; margin-right: 8px;">Wave Burst:</label>
+        <p-select [options]="waveBurstOptions" [(ngModel)]="selectedWaveBurstIndex" optionLabel="label"
+          optionValue="value" (onChange)="onWaveBurstChange()" [style]="{ minWidth: '18rem' }"></p-select>
+      </div>
+      <div *ngIf="waveBurstOptions.length === 0" class="no-bins-warning">
+        <span>No wave energy spectrum bursts available for this file.</span>
+      </div>
+      <div *ngIf="waveBurstOptions.length > 0" id="waveSpectrumChart" class="chart-diagram"
+        style="width: 100%; height: 470px;"></div>
     </div>
   </div>
 
