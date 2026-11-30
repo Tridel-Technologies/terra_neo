@@ -516,7 +516,9 @@
           </p>
         </div>
         <div class="bin-depth-card" *ngIf="selectedWaveBurst" style="padding: 8px 16px;">
-          <h5 class="title">🌊 Wave Summary ({{ waveDataList.length }} bursts)</h5>
+          <h5 class="title">
+            🌊 Wave Burst ({{ selectedWaveBurst.datetime | date : (unitssTo!.datetime || dateFormat) : timezone }})
+          </h5>
           <p class="sub-title" style="font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 10px;">
             <span><b>Hm0:</b> {{ selectedWaveBurst.hm0 ?? '—' }} {{ waveUnitMeta.height }}</span>
             <span><b>Tp:</b> {{ selectedWaveBurst.tp ?? '—' }} {{ waveUnitMeta.period }}</span>

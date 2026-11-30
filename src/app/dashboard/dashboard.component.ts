@@ -603,6 +603,7 @@ export class DashboardComponent implements OnInit {
         this.current_bins = this.calculateAverageBins([], new Date(item.date));
       }
     }
+    this.syncClosestWaveBurst(item.date);
     this.dir = false;
     this.directionTo = this.directionValue(
       parseFloat(this.selected_data.current_direction) || 0
