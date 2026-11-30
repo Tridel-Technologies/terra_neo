@@ -157,17 +157,28 @@
           </div>
 
           <div class="captionrow">
-            <p-select
-              class="export"
-              [(ngModel)]="exportSelectedOption"
-              [options]="exportOptions"
-              placeholder="Export"
-              (ngModelChange)="onExportOptionSelect($event, dt)"
-            >
-              <ng-template let-option pTemplate="selectedItem">
-                <span>{{ option.label }}</span>
-              </ng-template>
-            </p-select>
+            <div class="export-actions-group">
+              <p-select
+                class="export"
+                [(ngModel)]="exportSelectedOption"
+                [options]="exportOptions"
+                placeholder="Export"
+                (ngModelChange)="onExportOptionSelect($event, dt)"
+              >
+                <ng-template let-option pTemplate="selectedItem">
+                  <span>{{ option.label }}</span>
+                </ng-template>
+              </p-select>
+              <button
+                type="button"
+                class="custom-report-trigger-btn"
+                (click)="openCustomReportModal()"
+                title="Configure Custom Report Fields, Format & Templates"
+              >
+                <i class="pi pi-sliders-h"></i>
+                <span>Custom Report</span>
+              </button>
+            </div>
             <div class="captionrowinrow">
               <div
                 *ngIf="selectedFiles.length > 0"
@@ -272,3 +283,178 @@
   [message]="isFilesLoading ? 'Loading Survey Files...' : 'Loading Report Data...'"
   [subMessage]="isFilesLoading ? 'Retrieving survey files from server...' : 'Processing acoustic ensembles & telemetry data...'"
 ></app-loader>
+
+<!-- Custom Report Template Builder Dialog -->
+<p-dialog
+  [(visible)]="showCustomReportDialog"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [style]="{ width: '740px', maxWidth: '95vw' }"
+  header="Custom Report Builder"
+>
+  <div class="custom-report-body">
+    <!-- Saved Templates Section -->
+    <div class="cr-section cr-template-bar">
+      <div class="cr-template-load">
+        <label class="cr-label"><i class="pi pi-bookmark"></i> Saved Templates:</label>
+        <div class="cr-template-select-row">
+          <p-select
+            [options]="customReportTemplates"
+            [(ngModel)]="selectedTemplateName"
+            optionLabel="name"
+            optionValue="name"
+            placeholder="Load a saved template..."
+            [style]="{ minWidth: '210px', flex: '1' }"
+            (onChange)="applyCustomTemplate($event.value)"
+          ></p-select>
+          <button
+            type="button"
+            class="cr-icon-btn danger"
+            *ngIf="selectedTemplateName"
+            (click)="deleteCustomTemplate(selectedTemplateName)"
+            title="Delete selected template"
+          >
+            <i class="pi pi-trash"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="cr-template-save">
+        <input
+          type="text"
+          pInputText
+          [(ngModel)]="newTemplateName"
+          placeholder="New template name..."
+          class="cr-input"
+        />
+        <button
+          type="button"
+          class="cr-btn secondary"
+          (click)="saveCustomTemplate()"
+          title="Save current fields & format as reusable template"
+        >
+          <i class="pi pi-save"></i> Save Template
+        </button>
+      </div>
+    </div>
+
+    <!-- Format & File Metadata Section -->
+    <div class="cr-section cr-config-grid">
+      <div class="cr-field-block">
+        <label class="cr-label"><i class="pi pi-file"></i> Output File Name</label>
+        <input
+          type="text"
+          pInputText
+          [(ngModel)]="customReportFileName"
+          placeholder="e.g. station_adcp_report"
+          class="cr-input full-width"
+        />
+      </div>
+
+      <div class="cr-field-block" *ngIf="customReportFormat === 'pdf'">
+        <label class="cr-label"><i class="pi pi-align-left"></i> PDF Report Header Title</label>
+        <input
+          type="text"
+          pInputText
+          [(ngModel)]="customReportTitle"
+          placeholder="e.g. ADCP Deployment Summary"
+          class="cr-input full-width"
+        />
+      </div>
+
+      <div class="cr-field-block full-span">
+        <label class="cr-label"><i class="pi pi-download"></i> Export File Format</label>
+        <div class="cr-format-grid">
+          <button
+            type="button"
+            *ngFor="let fmt of customReportFormats"
+            class="cr-format-card"
+            [class.active]="customReportFormat === fmt.value"
+            (click)="customReportFormat = fmt.value"
+          >
+            <i [class]="fmt.icon"></i>
+            <span class="fmt-name">{{ fmt.label }}</span>
+            <span class="fmt-ext">{{ fmt.ext }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Field Selection Section -->
+    <div class="cr-section">
+      <div class="cr-fields-header">
+        <div class="cr-fields-title-group">
+          <label class="cr-label">
+            <i class="pi pi-list-check"></i> Select Fields to Export
+          </label>
+          <span class="cr-count-badge">
+            {{ customReportSelectedFields.length }} / {{ getAvailableCustomReportColumns().length }} selected
+          </span>
+        </div>
+
+        <div class="cr-fields-actions">
+          <button type="button" class="cr-mini-btn" (click)="selectAllCustomFields()">Select All</button>
+          <button type="button" class="cr-mini-btn" (click)="clearAllCustomFields()">Clear</button>
+          <button type="button" class="cr-mini-btn" (click)="syncCustomFieldsWithTable()">Match Table</button>
+        </div>
+      </div>
+
+      <div class="cr-fields-toolbar">
+        <input
+          type="text"
+          pInputText
+          [(ngModel)]="customReportFieldSearch"
+          placeholder="Filter fields (e.g. speed, direction, bin_1, pressure)..."
+          class="cr-input full-width"
+        />
+        <label
+          class="cr-checkbox-inline"
+          *ngIf="customReportFormat === 'csv' || customReportFormat === 'excel' || customReportFormat === 'pdf'"
+        >
+          <input type="checkbox" [(ngModel)]="customReportIncludeSerial" />
+          <span>Include S No</span>
+        </label>
+      </div>
+
+      <div class="cr-fields-grid">
+        <label
+          *ngFor="let col of getFilteredCustomReportColumns()"
+          class="cr-field-item"
+          [class.selected]="isCustomFieldSelected(col.field)"
+        >
+          <input
+            type="checkbox"
+            [checked]="isCustomFieldSelected(col.field)"
+            (change)="toggleCustomField(col.field)"
+          />
+          <div class="cr-field-text">
+            <span class="cr-field-header">{{ col.header }}</span>
+            <span class="cr-field-key">{{ col.field }}</span>
+          </div>
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <ng-template pTemplate="footer">
+    <div class="cr-footer">
+      <button
+        type="button"
+        class="cr-btn secondary"
+        (click)="showCustomReportDialog = false"
+      >
+        Cancel
+      </button>
+      <button
+        type="button"
+        class="cr-btn primary"
+        [disabled]="customReportSelectedFields.length === 0"
+        (click)="generateCustomReport(dt)"
+      >
+        <i class="pi pi-download"></i>
+        Generate {{ customReportFormat.toUpperCase() }} Report
+      </button>
+    </div>
+  </ng-template>
+</p-dialog>

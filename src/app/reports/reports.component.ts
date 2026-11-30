@@ -28,6 +28,17 @@ import { formatDate } from '@angular/common';
 import { BaseComponent } from '../base/base.component';
 import { Input } from '@angular/core';
 import { LoaderComponent } from '../widget/loader/loader.component';
+import { ScientificExportService } from './scientific-export.service';
+import { DialogModule } from 'primeng/dialog';
+import { InputTextModule } from 'primeng/inputtext';
+
+export interface CustomReportTemplate {
+  name: string;
+  format: 'csv' | 'excel' | 'pdf' | 'netcdf' | 'matlab';
+  fields: string[];
+  includeSerial: boolean;
+  reportTitle?: string;
+}
 
 interface Column {
   field: string;
@@ -125,6 +136,8 @@ export interface HighWaterTime {
     InputSwitchModule,
     DropdownModule,
     SelectModule,
+    DialogModule,
+    InputTextModule,
     LoaderComponent,
   ],
   templateUrl: './reports.component.html',
@@ -183,7 +196,8 @@ export class ReportsComponent implements OnInit, OnChanges {
   constructor(
     private http: HttpClient,
     private toast: ToastrService,
-    private base: BaseComponent
+    private base: BaseComponent,
+    private scientificExport: ScientificExportService
   ) {
     this.baseUrl = new GlobalConfig().baseUrl;
     this.convertValues = new GlobalConfig().convertValue;
@@ -762,6 +776,29 @@ export class ReportsComponent implements OnInit, OnChanges {
     { label: 'Export to CSV', value: 'csv' },
     { label: 'Export to Excel', value: 'excel' },
     { label: 'Export to PDF', value: 'pdf' },
+    { label: 'Export to NetCDF (.nc)', value: 'netcdf' },
+    { label: 'Export to MATLAB (.mat)', value: 'matlab' },
+    { label: 'Custom Report...', value: 'custom' },
+  ];
+
+  // Custom Report Template State
+  showCustomReportDialog: boolean = false;
+  customReportFormat: 'csv' | 'excel' | 'pdf' | 'netcdf' | 'matlab' = 'csv';
+  customReportFileName: string = '';
+  customReportTitle: string = '';
+  customReportIncludeSerial: boolean = true;
+  customReportSelectedFields: string[] = [];
+  customReportFieldSearch: string = '';
+  customReportTemplates: CustomReportTemplate[] = [];
+  selectedTemplateName: string | null = null;
+  newTemplateName: string = '';
+  readonly CUSTOM_TEMPLATE_STORAGE_KEY = 'terra_neo_custom_report_templates';
+  customReportFormats: { label: string; value: 'csv' | 'excel' | 'pdf' | 'netcdf' | 'matlab'; icon: string; ext: string }[] = [
+    { label: 'CSV', value: 'csv', icon: 'pi pi-file', ext: '.csv' },
+    { label: 'Excel', value: 'excel', icon: 'pi pi-file-excel', ext: '.xlsx' },
+    { label: 'PDF', value: 'pdf', icon: 'pi pi-file-pdf', ext: '.pdf' },
+    { label: 'NetCDF', value: 'netcdf', icon: 'pi pi-database', ext: '.nc' },
+    { label: 'MATLAB', value: 'matlab', icon: 'pi pi-code', ext: '.mat' },
   ];
   nameOffile!: string;
 
@@ -1854,6 +1891,15 @@ export class ReportsComponent implements OnInit, OnChanges {
       case 'pdf':
         this.exportPDF(dt2);
         break;
+      case 'netcdf':
+        this.exportNetCDF(dt2);
+        break;
+      case 'matlab':
+        this.exportMATLAB(dt2);
+        break;
+      case 'custom':
+        this.openCustomReportModal();
+        break;
       default:
         break;
     }
@@ -1863,54 +1909,286 @@ export class ReportsComponent implements OnInit, OnChanges {
     });
   }
 
-  exportCSV(dt: any) {
+  openCustomReportModal() {
+    this.loadCustomTemplates();
+    const availableCols = this.getAvailableCustomReportColumns();
+    if (availableCols.length === 0) {
+      this.toast.warning('Please load a file before configuring a custom report.');
+      return;
+    }
+    const baseCols = this.showToggleTable
+      ? this.summaryColumns
+      : this.selectedColumns && this.selectedColumns.length > 0
+      ? this.selectedColumns
+      : availableCols;
+    this.customReportSelectedFields = baseCols.map((c) => c.field);
+    const cleanName = (this.nameOffile || 'terra_neo').replace(/\.[^/.]+$/, '');
+    this.customReportFileName = `${cleanName}_custom_report`;
+    this.customReportTitle = `${cleanName} - Custom Report`;
+    this.customReportFieldSearch = '';
+    this.selectedTemplateName = null;
+    this.showCustomReportDialog = true;
+  }
+
+  getAvailableCustomReportColumns(): Column[] {
+    return this.showToggleTable ? this.summaryColumns || [] : this.cols || [];
+  }
+
+  getFilteredCustomReportColumns(): Column[] {
+    const all = this.getAvailableCustomReportColumns();
+    const q = (this.customReportFieldSearch || '').trim().toLowerCase();
+    if (!q) return all;
+    return all.filter(
+      (c) =>
+        c.header.toLowerCase().includes(q) || c.field.toLowerCase().includes(q)
+    );
+  }
+
+  isCustomFieldSelected(field: string): boolean {
+    return this.customReportSelectedFields.includes(field);
+  }
+
+  toggleCustomField(field: string): void {
+    const idx = this.customReportSelectedFields.indexOf(field);
+    if (idx > -1) {
+      this.customReportSelectedFields.splice(idx, 1);
+    } else {
+      this.customReportSelectedFields.push(field);
+    }
+  }
+
+  selectAllCustomFields(): void {
+    this.customReportSelectedFields = this.getAvailableCustomReportColumns().map(
+      (c) => c.field
+    );
+  }
+
+  clearAllCustomFields(): void {
+    this.customReportSelectedFields = [];
+  }
+
+  syncCustomFieldsWithTable(): void {
+    const baseCols = this.showToggleTable
+      ? this.summaryColumns
+      : this.selectedColumns;
+    this.customReportSelectedFields = (baseCols || []).map((c) => c.field);
+  }
+
+  loadCustomTemplates(): void {
+    try {
+      const raw = localStorage.getItem(this.CUSTOM_TEMPLATE_STORAGE_KEY);
+      this.customReportTemplates = raw ? JSON.parse(raw) : [];
+    } catch {
+      this.customReportTemplates = [];
+    }
+  }
+
+  saveCustomTemplate(): void {
+    const name = (this.newTemplateName || '').trim();
+    if (!name) {
+      this.toast.warning('Please enter a template name.');
+      return;
+    }
+    if (this.customReportSelectedFields.length === 0) {
+      this.toast.warning('Select at least one field to save a template.');
+      return;
+    }
+    const template: CustomReportTemplate = {
+      name,
+      format: this.customReportFormat,
+      fields: [...this.customReportSelectedFields],
+      includeSerial: this.customReportIncludeSerial,
+      reportTitle: this.customReportTitle,
+    };
+    const existingIdx = this.customReportTemplates.findIndex(
+      (t) => t.name.toLowerCase() === name.toLowerCase()
+    );
+    if (existingIdx > -1) {
+      this.customReportTemplates[existingIdx] = template;
+    } else {
+      this.customReportTemplates = [...this.customReportTemplates, template];
+    }
+    localStorage.setItem(
+      this.CUSTOM_TEMPLATE_STORAGE_KEY,
+      JSON.stringify(this.customReportTemplates)
+    );
+    this.selectedTemplateName = template.name;
+    this.newTemplateName = '';
+    this.toast.success(`Template "${template.name}" saved.`);
+  }
+
+  applyCustomTemplate(templateName: string | null): void {
+    if (!templateName) return;
+    const tpl = this.customReportTemplates.find((t) => t.name === templateName);
+    if (!tpl) return;
+    this.customReportFormat = tpl.format;
+    this.customReportIncludeSerial = tpl.includeSerial;
+    if (tpl.reportTitle) {
+      this.customReportTitle = tpl.reportTitle;
+    }
+    const availableSet = new Set(
+      this.getAvailableCustomReportColumns().map((c) => c.field)
+    );
+    this.customReportSelectedFields = tpl.fields.filter((f) =>
+      availableSet.has(f)
+    );
+    this.toast.info(`Loaded template "${tpl.name}" (${this.customReportSelectedFields.length} matching fields).`);
+  }
+
+  deleteCustomTemplate(templateName: string | null): void {
+    if (!templateName) return;
+    this.customReportTemplates = this.customReportTemplates.filter(
+      (t) => t.name !== templateName
+    );
+    localStorage.setItem(
+      this.CUSTOM_TEMPLATE_STORAGE_KEY,
+      JSON.stringify(this.customReportTemplates)
+    );
+    this.selectedTemplateName = null;
+    this.toast.info(`Template "${templateName}" deleted.`);
+  }
+
+  generateCustomReport(dt: any): void {
+    if (this.customReportSelectedFields.length === 0) {
+      this.toast.warning('Please select at least one field to export.');
+      return;
+    }
+    const availableCols = this.getAvailableCustomReportColumns();
+    const chosenCols = availableCols.filter((c) =>
+      this.customReportSelectedFields.includes(c.field)
+    );
+    if (chosenCols.length === 0) {
+      this.toast.warning('No matching fields found in the current dataset.');
+      return;
+    }
+    const fileName =
+      (this.customReportFileName || '').trim() ||
+      `${this.nameOffile || 'terra_neo'}_custom_report`;
+    const title = (this.customReportTitle || '').trim();
+    const includeSerial = this.customReportIncludeSerial;
+
+    switch (this.customReportFormat) {
+      case 'csv':
+        this.exportCSV(dt, chosenCols, fileName, includeSerial);
+        break;
+      case 'excel':
+        this.exportExcel(dt, chosenCols, fileName, includeSerial);
+        break;
+      case 'pdf':
+        this.exportPDF(dt, chosenCols, fileName, includeSerial, title);
+        break;
+      case 'netcdf':
+        this.exportNetCDF(dt, chosenCols, fileName);
+        break;
+      case 'matlab':
+        this.exportMATLAB(dt, chosenCols, fileName);
+        break;
+    }
+    this.showCustomReportDialog = false;
+  }
+
+  exportNetCDF(dt: any, customColumns?: Column[], customFileName?: string) {
+    const filteredData = dt?.filteredValue || dt?.value;
+    if (!filteredData || filteredData.length === 0) {
+      this.toast.warning('No data available for NetCDF export');
+      return;
+    }
+    const activeColumns =
+      customColumns && customColumns.length > 0
+        ? customColumns
+        : this.showToggleTable
+        ? this.summaryColumns
+        : this.selectedColumns;
+    this.scientificExport.exportNetCDF(filteredData, activeColumns, {
+      fileName: customFileName || this.nameOffile || 'terra_neo_report',
+      dataType: this.selectedData?.name || (this.showToggleTable ? 'Tidal Summary' : 'Raw'),
+      units: this.units as any,
+      stationId: filteredData[0]?.station_id,
+    });
+    this.toast.success('NetCDF (.nc) file exported successfully');
+  }
+
+  exportMATLAB(dt: any, customColumns?: Column[], customFileName?: string) {
+    const filteredData = dt?.filteredValue || dt?.value;
+    if (!filteredData || filteredData.length === 0) {
+      this.toast.warning('No data available for MATLAB export');
+      return;
+    }
+    const activeColumns =
+      customColumns && customColumns.length > 0
+        ? customColumns
+        : this.showToggleTable
+        ? this.summaryColumns
+        : this.selectedColumns;
+    this.scientificExport.exportMATLAB(filteredData, activeColumns, {
+      fileName: customFileName || this.nameOffile || 'terra_neo_report',
+      dataType: this.selectedData?.name || (this.showToggleTable ? 'Tidal Summary' : 'Raw'),
+      units: this.units as any,
+      stationId: filteredData[0]?.station_id,
+    });
+    this.toast.success('MATLAB (.mat) file exported successfully');
+  }
+
+  exportCSV(
+    dt: any,
+    customColumns?: Column[],
+    customFileName?: string,
+    includeSerial: boolean = true
+  ) {
     const filteredData = dt.filteredValue || dt.value;
 
     if (filteredData && filteredData.length > 0) {
-      const csv = this.convertToCSV(filteredData);
+      const csv = this.convertToCSV(filteredData, customColumns, includeSerial);
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      FileSaver.saveAs(blob, `${this.nameOffile}_download.csv`);
+      const outName = customFileName
+        ? `${customFileName}.csv`
+        : `${this.nameOffile}_download.csv`;
+      FileSaver.saveAs(blob, outName);
     } else {
       // Handle case where no data is available
       //console.warn('No data available for CSV export');
     }
   }
 
-  convertToCSV(data: any[]): string {
-    const fixedHeaders = ['S No'];
-    const fixedFields: string[] = [];
+  convertToCSV(
+    data: any[],
+    customColumns?: Column[],
+    includeSerial: boolean = true
+  ): string {
+    const fixedHeaders = includeSerial ? ['S No'] : [];
 
-    const activeColumns = this.showToggleTable
-      ? this.summaryColumns
-      : this.selectedColumns;
+    const activeColumns =
+      customColumns && customColumns.length > 0
+        ? customColumns
+        : this.showToggleTable
+        ? this.summaryColumns
+        : this.selectedColumns;
 
     const dynamicHeaders = activeColumns.map((col) => col.header);
     const dynamicFields = activeColumns.map((col) => col.field);
 
     const headers = [...fixedHeaders, ...dynamicHeaders];
-    const fields = [...fixedFields, ...dynamicFields];
+    const fields = [...dynamicFields];
 
     const csvRows = [
       headers.join(','), // Header row
       ...data.map((row, index) => {
-        const values = [
-          index + 1,
-          ...fields.map((field) => {
-            let value = row[field];
-            if (
-              value === null ||
-              value === undefined ||
-              value === 'NaN' ||
-              (typeof value === 'number' && isNaN(value))
-            ) {
-              return '';
-            }
-            if (field === 'date' || field === 'datetime') {
-              return `'${value}`;
-            }
-            return value;
-          }),
-        ];
+        const rowCells = fields.map((field) => {
+          let value = row[field];
+          if (
+            value === null ||
+            value === undefined ||
+            value === 'NaN' ||
+            (typeof value === 'number' && isNaN(value))
+          ) {
+            return '';
+          }
+          if (field === 'date' || field === 'datetime') {
+            return `'${value}`;
+          }
+          return value;
+        });
+        const values = includeSerial ? [index + 1, ...rowCells] : rowCells;
         return values
           .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
           .join(',');
@@ -1921,43 +2199,47 @@ export class ReportsComponent implements OnInit, OnChanges {
     return '\uFEFF' + csvRows.join('\r\n');
   }
 
-  exportExcel(dt: any) {
+  exportExcel(
+    dt: any,
+    customColumns?: Column[],
+    customFileName?: string,
+    includeSerial: boolean = true
+  ) {
     const filteredData = dt.filteredValue || dt.value;
 
     if (filteredData && filteredData.length > 0) {
-      const activeColumns = this.showToggleTable
-        ? this.summaryColumns
-        : this.selectedColumns;
+      const activeColumns =
+        customColumns && customColumns.length > 0
+          ? customColumns
+          : this.showToggleTable
+          ? this.summaryColumns
+          : this.selectedColumns;
 
-      const fixedHeaders = ['S No'];
-      const fixedFields: string[] = [];
+      const fixedHeaders = includeSerial ? ['S No'] : [];
 
       const dynamicHeaders = activeColumns.map((col) => col.header);
       const dynamicFields = activeColumns.map((col) => col.field);
 
       const headers = [...fixedHeaders, ...dynamicHeaders];
-      const fields = [...fixedFields, ...dynamicFields];
+      const fields = [...dynamicFields];
 
       // ⛳ Use array of arrays instead of CSV rows for Excel
       const dataToExport: (string | number)[][] = [
         headers, // header row as an array
         ...filteredData.map((row: any, index: number) => {
-          const values = [
-            index + 1,
-            ...fields.map((field: string) => {
-              const value = row[field];
-              if (
-                value === null ||
-                value === undefined ||
-                value === 'NaN' ||
-                (typeof value === 'number' && isNaN(value))
-              ) {
-                return '';
-              }
-              return value;
-            }),
-          ];
-          return values;
+          const rowCells = fields.map((field: string) => {
+            const value = row[field];
+            if (
+              value === null ||
+              value === undefined ||
+              value === 'NaN' ||
+              (typeof value === 'number' && isNaN(value))
+            ) {
+              return '';
+            }
+            return value;
+          });
+          return includeSerial ? [index + 1, ...rowCells] : rowCells;
         }),
       ];
 
@@ -1972,7 +2254,10 @@ export class ReportsComponent implements OnInit, OnChanges {
         type: 'array',
       });
 
-      this.saveAsExcelFile(excelBuffer, `${this.nameOffile}_download`);
+      this.saveAsExcelFile(
+        excelBuffer,
+        customFileName || `${this.nameOffile}_download`
+      );
     }
   }
 
@@ -1980,10 +2265,16 @@ export class ReportsComponent implements OnInit, OnChanges {
     const EXCEL_TYPE =
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8';
     const data: Blob = new Blob([buffer], { type: EXCEL_TYPE });
-    saveAs(data, `${this.nameOffile}_download.xlsx`);
+    saveAs(data, `${fileName}.xlsx`);
   }
 
-  exportPDF(dt: any) {
+  exportPDF(
+    dt: any,
+    customColumns?: Column[],
+    customFileName?: string,
+    includeSerial: boolean = true,
+    customTitle?: string
+  ) {
     const hexToRgb = (hex: string): [number, number, number] => {
       hex = hex.replace('#', '');
       if (hex.length === 3) {
@@ -1999,21 +2290,23 @@ export class ReportsComponent implements OnInit, OnChanges {
     const filteredData = dt.filteredValue || dt.value;
 
     if (filteredData && filteredData.length > 0) {
-      const activeColumns = this.showToggleTable
-        ? this.summaryColumns
-        : this.selectedColumns;
+      const activeColumns =
+        customColumns && customColumns.length > 0
+          ? customColumns
+          : this.showToggleTable
+          ? this.summaryColumns
+          : this.selectedColumns;
 
-      const fixedHeaders = ['S No'];
-      const fixedFields: string[] = [];
+      const fixedHeaders = includeSerial ? ['S No'] : [];
 
       const dynamicHeaders = activeColumns.map((col) => col.header);
       const dynamicFields = activeColumns.map((col) => col.field);
 
       const headers = [...fixedHeaders, ...dynamicHeaders];
-      const fields = [...fixedFields, ...dynamicFields];
+      const fields = [...dynamicFields];
 
       const data = filteredData.map((row: any, index: number) => {
-        const rowData: (string | number)[] = [index + 1];
+        const rowData: (string | number)[] = includeSerial ? [index + 1] : [];
         fields.forEach((field) => {
           const value = row[field];
           if (
@@ -2058,7 +2351,22 @@ export class ReportsComponent implements OnInit, OnChanges {
         this.getCSSVariableValue('--after-font-color') || '#212529';
 
       const doc = new jsPDF('landscape');
+      let startYPos: number | undefined = undefined;
+      if (customTitle) {
+        doc.setFontSize(13);
+        doc.setTextColor(41, 128, 185);
+        doc.text(customTitle, 14, 14);
+        doc.setFontSize(8.5);
+        doc.setTextColor(100, 116, 139);
+        doc.text(
+          `Generated: ${new Date().toLocaleString()} | Records: ${filteredData.length} | Fields: ${fields.length}`,
+          14,
+          20
+        );
+        startYPos = 25;
+      }
       autoTable(doc, {
+        startY: startYPos,
         head: [headers],
         body: data,
         styles: {
@@ -2077,9 +2385,11 @@ export class ReportsComponent implements OnInit, OnChanges {
         bodyStyles: {
           halign: 'center',
         },
-        columnStyles: {
-          0: { cellWidth: headers.length > 20 ? 10 : 15 },
-        },
+        columnStyles: includeSerial
+          ? {
+              0: { cellWidth: headers.length > 20 ? 10 : 15 },
+            }
+          : {},
         didParseCell: (data) => {
           if (data.section === 'body') {
             const rowIndex = data.row.index;
@@ -2119,7 +2429,7 @@ export class ReportsComponent implements OnInit, OnChanges {
         showHead: 'everyPage',
       });
 
-      doc.save(`${this.nameOffile}.pdf`);
+      doc.save(`${customFileName || this.nameOffile}.pdf`);
     } else {
       console.warn('No data available for PDF export');
     }

@@ -112,7 +112,7 @@
         placeholder="Select Plot" (onChange)="loadChart()" />
 
       <!-- Dynamic Bin Multiselect Dropdown & Select All / Clear All -->
-      <div class="bin-select-wrapper" *ngIf="availableBinOptions.length > 0 && plot.cname !== 'Rose Plot'">
+      <div class="bin-select-wrapper" *ngIf="availableBinOptions.length > 0 && plot.cname !== 'Rose Plot' && plot.cname !== 'Spectrogram' && plot.cname !== 'Progressive Vector'">
         <label class="bin-label">Bins:</label>
         <p-multiselect [options]="availableBinOptions" [(ngModel)]="selectedBins" optionLabel="label"
           optionValue="value" placeholder="Select Bins" [maxSelectedLabels]="3" selectedItemsLabel="{0} bins"
@@ -310,6 +310,292 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- Spectrogram (Time-Depth Heatmap) Container -->
+    <div class="chartContainer spectrogram-container" *ngIf="plot.cname === 'Spectrogram'">
+      <div class="spectrogram-header">
+        <div class="spectrogram-controls-row">
+          <!-- Parameter Selection Dropdown -->
+          <div class="spectrogram-control-group">
+            <label class="spectrogram-control-label"><i class="pi pi-sliders-h"></i> Parameter:</label>
+            <p-select [options]="availableSpectrogramParams" [(ngModel)]="selectedSpectrogramParam"
+              optionLabel="label" optionValue="value" (onChange)="onSpectrogramParamChange()"
+              [style]="{ minWidth: '15rem' }">
+            </p-select>
+          </div>
+
+          <!-- Date Range Picker -->
+          <div class="spectrogram-control-group">
+            <label class="spectrogram-control-label"><i class="pi pi-calendar"></i> Date Range:</label>
+            <p-date-picker [(ngModel)]="spectrogramDateRange" (onSelect)="onSpectrogramDateChange()"
+              [showIcon]="true" dateFormat="yy-mm-dd" [placeholder]="'Full Dataset Range'"
+              selectionMode="range" [showButtonBar]="true" (onClearClick)="onSpectrogramDateReset()">
+            </p-date-picker>
+          </div>
+
+          <!-- Bin Filter Dropdown -->
+          <div class="spectrogram-control-group" *ngIf="availableBinOptions.length > 0">
+            <label class="spectrogram-control-label"><i class="pi pi-filter"></i> Bins:</label>
+            <p-multiselect [options]="availableBinOptions" [(ngModel)]="selectedSpectrogramBins"
+              optionLabel="label" optionValue="value" placeholder="All Bins" [maxSelectedLabels]="2"
+              selectedItemsLabel="{0} bins" (onChange)="onSpectrogramBinsChange()"
+              [style]="{ minWidth: '9.5rem', maxWidth: '13rem' }">
+            </p-multiselect>
+            <div class="bin-actions">
+              <button type="button" class="bin-action-btn" (click)="selectAllSpectrogramBins()" title="Select All Bins">All</button>
+              <button type="button" class="bin-action-btn" (click)="clearAllSpectrogramBins()" title="Clear All Bins">Clear</button>
+            </div>
+          </div>
+
+          <!-- Y-Axis Mode (Bin vs Physical Depth) -->
+          <div class="spectrogram-control-group" *ngIf="hasPhysicalDepth">
+            <label class="spectrogram-control-label"><i class="pi pi-arrows-v"></i> Y-Axis:</label>
+            <div class="spectrogram-toggle-group">
+              <button type="button" class="spectrogram-toggle-btn" [class.active]="spectrogramYAxisMode === 'depth'"
+                (click)="setSpectrogramYAxisMode('depth')">Depth</button>
+              <button type="button" class="spectrogram-toggle-btn" [class.active]="spectrogramYAxisMode === 'bin'"
+                (click)="setSpectrogramYAxisMode('bin')">Bin #</button>
+            </div>
+          </div>
+
+          <!-- Orientation Invert Toggle -->
+          <div class="spectrogram-control-group">
+            <label class="spectrogram-control-label"><i class="pi pi-sort-alt"></i> Orientation:</label>
+            <button type="button" class="spectrogram-orientation-btn" (click)="toggleSpectrogramOrientation()"
+              [title]="spectrogramInvertY ? 'Surface to Bottom (Downward-looking)' : 'Bottom to Surface (Upward-looking)'">
+              <span>{{ spectrogramInvertY ? '⬇ Surface to Bottom' : '⬆ Bottom to Surface' }}</span>
+            </button>
+          </div>
+
+          <!-- Color Range Controls: Auto / Manual -->
+          <div class="spectrogram-control-group color-range-group">
+            <label class="spectrogram-control-label"><i class="pi pi-palette"></i> Color Range:</label>
+            <div class="range-inputs-wrapper">
+              <input type="number" pInputText [(ngModel)]="spectrogramMinColor" placeholder="Min" class="range-num-input" />
+              <span class="range-sep">to</span>
+              <input type="number" pInputText [(ngModel)]="spectrogramMaxColor" placeholder="Max" class="range-num-input" />
+              <button type="button" class="spectrogram-btn apply-btn" (click)="applySpectrogramColorRange()" title="Apply custom range">Apply</button>
+              <button type="button" class="spectrogram-btn reset-btn" (click)="resetSpectrogramColorRange()" title="Reset to auto calculated range">Auto</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Heatmap Info Badge Row -->
+        <div class="spectrogram-stats-bar" *ngIf="spectrogramStats">
+          <span class="spectrogram-stat-pill"><i class="pi pi-clock"></i> <b>{{ spectrogramStats.timeCount }}</b> Timestamps</span>
+          <span class="spectrogram-stat-pill"><i class="pi pi-bars"></i> <b>{{ spectrogramStats.binCount }}</b> Depth Bins</span>
+          <span class="spectrogram-stat-pill" *ngIf="spectrogramStats.minVal != null && spectrogramStats.maxVal != null">
+            <i class="pi pi-chart-bar"></i> Value Range: <b>{{ spectrogramStats.minVal.toFixed(2) }}</b> to <b>{{ spectrogramStats.maxVal.toFixed(2) }}</b> {{ spectrogramStats.unit }}
+          </span>
+          <span class="spectrogram-stat-pill" *ngIf="spectrogramStats.depthRange">
+            <i class="pi pi-compass"></i> Depth: <b>{{ spectrogramStats.depthRange }}</b>
+          </span>
+        </div>
+      </div>
+
+      <!-- No Data / No Bins Warning -->
+      <div *ngIf="availableBins.length === 0" class="no-bins-warning">
+        <span>No multi-bin ADCP data available in the selected file for Spectrogram.</span>
+      </div>
+
+      <!-- Interactive ECharts Heatmap -->
+      <div [style.display]="availableBins.length > 0 ? 'block' : 'none'"
+           id="spectrogramChart" class="chart-diagram spectrogram-chart"
+           style="width: 100%; height: 560px;">
+      </div>
+    </div>
+
+    <!-- Progressive Vector Diagram (PVD) Container -->
+    <div class="chartContainer pvd-container" *ngIf="plot.cname === 'Progressive Vector'">
+      <div class="pvd-header">
+        <!-- Toolbar Row 1: Primary Controls -->
+        <div class="pvd-controls-row">
+          <!-- Bin Selection Dropdown -->
+          <div class="pvd-control-group" *ngIf="availableBinOptions.length > 0">
+            <label class="pvd-control-label"><i class="pi pi-filter"></i> Bin:</label>
+            <p-select [options]="availableBinOptions" [(ngModel)]="selectedPvdBin"
+              optionLabel="label" optionValue="value" (onChange)="onPvdBinChange()"
+              [style]="{ minWidth: '8.5rem' }">
+            </p-select>
+          </div>
+
+          <!-- Date Range Picker -->
+          <div class="pvd-control-group">
+            <label class="pvd-control-label"><i class="pi pi-calendar"></i> Date Range:</label>
+            <p-date-picker [(ngModel)]="pvdDateRange" (onSelect)="onPvdDateChange()"
+              [showIcon]="true" dateFormat="yy-mm-dd" [placeholder]="'Full Dataset Range'"
+              selectionMode="range" [showButtonBar]="true" (onClearClick)="onPvdDateReset()">
+            </p-date-picker>
+          </div>
+
+          <!-- Tidal / Period Quick Presets -->
+          <div class="pvd-control-group">
+            <label class="pvd-control-label"><i class="pi pi-clock"></i> Preset:</label>
+            <div class="pvd-toggle-group">
+              <button type="button" class="pvd-toggle-btn" (click)="setPvdPresetRange('all')" title="Full time range">All</button>
+              <button type="button" class="pvd-toggle-btn" (click)="setPvdPresetRange('12h')" title="Semi-diurnal tidal cycle (12.4h)">12h (Tide)</button>
+              <button type="button" class="pvd-toggle-btn" (click)="setPvdPresetRange('24h')" title="Diurnal tidal cycle (24.8h)">24h (Day)</button>
+              <button type="button" class="pvd-toggle-btn" (click)="setPvdPresetRange('48h')" title="48 hours">48h</button>
+            </div>
+          </div>
+
+          <!-- Direction Convention Toggle -->
+          <div class="pvd-control-group">
+            <label class="pvd-control-label"><i class="pi pi-compass"></i> Convention:</label>
+            <div class="pvd-toggle-group">
+              <button type="button" class="pvd-toggle-btn" [class.active]="pvdDirectionConvention === 'TO'"
+                (click)="setPvdDirectionConvention('TO')" title="Direction TO (Flow destination, clockwise from North)">TO</button>
+              <button type="button" class="pvd-toggle-btn" [class.active]="pvdDirectionConvention === 'FROM'"
+                (click)="setPvdDirectionConvention('FROM')" title="Direction FROM (Flow source, flipped +180°)">FROM</button>
+            </div>
+          </div>
+
+          <!-- Speed Coloring Toggle -->
+          <div class="pvd-control-group">
+            <label class="pvd-control-label"><i class="pi pi-palette"></i> Color:</label>
+            <div class="pvd-toggle-group">
+              <button type="button" class="pvd-toggle-btn" [class.active]="pvdColorMode === 'speed'"
+                (click)="setPvdColorMode('speed')" title="Color-code trajectory by current speed">Speed</button>
+              <button type="button" class="pvd-toggle-btn" [class.active]="pvdColorMode === 'uniform'"
+                (click)="setPvdColorMode('uniform')" title="Uniform blue trajectory">Uniform</button>
+            </div>
+          </div>
+
+          <!-- Displacement Unit Toggle -->
+          <div class="pvd-control-group">
+            <label class="pvd-control-label"><i class="pi pi-arrows-alt"></i> Unit:</label>
+            <div class="pvd-toggle-group">
+              <button type="button" class="pvd-toggle-btn" [class.active]="pvdUnit === 'km'"
+                (click)="setPvdUnit('km')" title="Kilometers">km</button>
+              <button type="button" class="pvd-toggle-btn" [class.active]="pvdUnit === 'm'"
+                (click)="setPvdUnit('m')" title="Meters">m</button>
+            </div>
+          </div>
+
+          <!-- Flow Direction Arrows Toggle -->
+          <div class="pvd-control-group">
+            <button type="button" class="pvd-toggle-pill-btn" [class.active]="pvdShowArrows"
+              (click)="togglePvdArrows()" title="Toggle instantaneous current flow direction arrows">
+              <i class="pi pi-arrow-up-right"></i>
+              <span>Arrows</span>
+            </button>
+            <button type="button" class="pvd-toggle-pill-btn" [class.active]="pvdShowNetVector"
+              (click)="togglePvdNetVector()" title="Toggle net displacement vector from origin">
+              <i class="pi pi-arrow-right"></i>
+              <span>Net Vector</span>
+            </button>
+          </div>
+
+          <!-- Gap Threshold -->
+          <div class="pvd-control-group">
+            <label class="pvd-control-label"><i class="pi pi-exclamation-triangle"></i> Gap Limit:</label>
+            <p-select [options]="pvdGapOptions" [(ngModel)]="pvdGapThresholdHours"
+              optionLabel="label" optionValue="value" (onChange)="onPvdGapThresholdChange()"
+              [style]="{ minWidth: '7.5rem' }">
+            </p-select>
+          </div>
+
+          <!-- Export CSV -->
+          <div class="pvd-control-group">
+            <button type="button" class="pvd-action-btn export-btn" (click)="exportPvdCsv()"
+              title="Export complete progressive vector observations as CSV">
+              <i class="pi pi-download"></i>
+              <span>Export CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Toolbar Row 2: Animation & Scrubber Bar -->
+        <div class="pvd-anim-bar" *ngIf="pvdPrecomputedPoints.length > 0">
+          <div class="pvd-anim-left">
+            <button type="button" class="pvd-anim-btn play-btn" (click)="togglePvdAnimation()"
+              [title]="pvdIsPlaying ? 'Pause Animation' : 'Play Trajectory Animation'">
+              <i [class]="pvdIsPlaying ? 'pi pi-pause' : 'pi pi-play'"></i>
+              <span>{{ pvdIsPlaying ? 'Pause' : 'Play' }}</span>
+            </button>
+            <button type="button" class="pvd-anim-btn icon-btn" (click)="resetPvdAnimation()" title="Rewind to Start">
+              <i class="pi pi-replay"></i>
+            </button>
+            <button type="button" class="pvd-anim-btn icon-btn" (click)="showFullPvdAnimation()" title="Show Full Trajectory">
+              <i class="pi pi-fast-forward"></i>
+            </button>
+
+            <!-- Playback Speed Multipliers -->
+            <div class="pvd-speed-group">
+              <button type="button" class="pvd-speed-btn" [class.active]="pvdAnimSpeed === 0.5" (click)="setPvdAnimSpeed(0.5)">0.5x</button>
+              <button type="button" class="pvd-speed-btn" [class.active]="pvdAnimSpeed === 1" (click)="setPvdAnimSpeed(1)">1x</button>
+              <button type="button" class="pvd-speed-btn" [class.active]="pvdAnimSpeed === 2" (click)="setPvdAnimSpeed(2)">2x</button>
+              <button type="button" class="pvd-speed-btn" [class.active]="pvdAnimSpeed === 5" (click)="setPvdAnimSpeed(5)">5x</button>
+            </div>
+          </div>
+
+          <!-- Scrubber Slider -->
+          <div class="pvd-scrubber-wrapper">
+            <input type="range" class="pvd-slider"
+                   [min]="0"
+                   [max]="pvdPrecomputedPoints.length > 0 ? pvdPrecomputedPoints.length - 1 : 0"
+                   [value]="pvdAnimIndex"
+                   (input)="onPvdScrubberChange($event)" />
+            <div class="pvd-slider-ticks">
+              <span>Start</span>
+              <span class="pvd-slider-current-step">Step {{ pvdAnimIndex + 1 }} / {{ pvdPrecomputedPoints.length }}</span>
+              <span>End</span>
+            </div>
+          </div>
+
+          <!-- Current Playback Position Readout -->
+          <div class="pvd-anim-readout" *ngIf="pvdCurrentPoint">
+            <span class="pvd-readout-time"><i class="pi pi-clock"></i> {{ pvdCurrentPoint.dateStr | date:'dd MMM HH:mm' }}</span>
+            <span class="pvd-readout-stat"><b>{{ pvdCurrentPoint.speed.toFixed(2) }}</b> m/s &#64; <b>{{ pvdCurrentPoint.directionTo.toFixed(0) }}°</b></span>
+            <span class="pvd-readout-disp"><i class="pi pi-compass"></i> Net: <b>{{ pvdCurrentPoint.netDist.toFixed(2) }}</b> {{ pvdUnit }}</span>
+          </div>
+        </div>
+
+        <!-- Toolbar Row 3: Summary Metrics Bar -->
+        <div class="pvd-summary-bar" *ngIf="pvdSummary">
+          <div class="pvd-summary-pill">
+            <i class="pi pi-database"></i>
+            <span class="summary-label">Observations:</span>
+            <span class="summary-val"><b>{{ pvdSummary.totalObs }}</b></span>
+          </div>
+          <div class="pvd-summary-pill">
+            <i class="pi pi-clock"></i>
+            <span class="summary-label">Duration:</span>
+            <span class="summary-val"><b>{{ pvdSummary.durationStr }}</b></span>
+          </div>
+          <div class="pvd-summary-pill">
+            <i class="pi pi-chart-line"></i>
+            <span class="summary-label">Mean Speed:</span>
+            <span class="summary-val"><b>{{ pvdSummary.meanSpeed.toFixed(3) }}</b> m/s</span>
+          </div>
+          <div class="pvd-summary-pill">
+            <i class="pi pi-bolt"></i>
+            <span class="summary-label">Max Speed:</span>
+            <span class="summary-val"><b>{{ pvdSummary.maxSpeed.toFixed(3) }}</b> m/s</span>
+          </div>
+          <div class="pvd-summary-pill highlight-pill">
+            <i class="pi pi-arrow-up-right"></i>
+            <span class="summary-label">Net Displacement:</span>
+            <span class="summary-val"><b>{{ pvdSummary.netMagnitude.toFixed(2) }} {{ pvdSummary.unit }}</b> &#64; <b>{{ pvdSummary.netBearing.toFixed(1) }}° ({{ pvdSummary.compassBearing }})</b></span>
+          </div>
+          <div class="pvd-summary-pill">
+            <span class="summary-label">Net (E, N):</span>
+            <span class="summary-val"><b>({{ pvdSummary.netX.toFixed(2) }}, {{ pvdSummary.netY.toFixed(2) }})</b> {{ pvdSummary.unit }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- No Data / No Bins Warning -->
+      <div *ngIf="pvdPrecomputedPoints.length === 0" class="no-bins-warning">
+        <span>No current velocity data available for Progressive Vector in Bin {{ selectedPvdBin }}.</span>
+      </div>
+
+      <!-- Interactive ECharts PVD Diagram -->
+      <div [style.display]="pvdPrecomputedPoints.length > 0 ? 'block' : 'none'"
+           id="pvdChart" class="chart-diagram pvd-chart"
+           style="width: 100%; height: 580px;">
       </div>
     </div>
   </div>

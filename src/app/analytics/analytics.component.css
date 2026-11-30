@@ -23,7 +23,7 @@
     background-color: var(--background-secondary);
 }
 
-.files_container > * {
+.files_container>* {
     flex-shrink: 0;
 }
 
@@ -665,9 +665,63 @@ tr.temp-highlight td {
 
 .rose-grid {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
     gap: 16px;
     width: 100%;
+    transition: all 0.3s ease;
+}
+
+/* Dynamic sizing based on selected bin count */
+.rose-grid.count-1 {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+}
+
+.rose-grid.count-1 .rose-card {
+    width: 100%;
+    max-width: 760px;
+}
+
+.rose-grid.count-1 .rose-chart {
+    height: 500px;
+    min-height: 480px;
+}
+
+.rose-grid.count-2 {
+    grid-template-columns: repeat(2, 1fr);
+}
+
+.rose-grid.count-2 .rose-chart {
+    height: 430px;
+    min-height: 410px;
+}
+
+.rose-grid.count-3 {
+    grid-template-columns: repeat(3, 1fr);
+}
+
+.rose-grid.count-3 .rose-chart {
+    height: 390px;
+    min-height: 370px;
+}
+
+.rose-grid.count-4 {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+}
+
+.rose-grid.count-4 .rose-chart {
+    height: 380px;
+    min-height: 360px;
+}
+
+.rose-grid.count-many {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+}
+
+.rose-grid.count-many .rose-chart {
+    height: 380px;
+    min-height: 360px;
 }
 
 .rose-card {
@@ -756,13 +810,845 @@ tr.temp-highlight td {
 }
 
 @media (max-width: 1400px) {
-    .rose-grid {
+
+    .rose-grid.count-3,
+    .rose-grid.count-4,
+    .rose-grid.count-many {
         grid-template-columns: repeat(2, 1fr);
     }
 }
 
 @media (max-width: 768px) {
-    .rose-grid {
+
+    .rose-grid.count-2,
+    .rose-grid.count-3,
+    .rose-grid.count-4,
+    .rose-grid.count-many {
         grid-template-columns: 1fr;
     }
+}
+
+/* ==========================================================================
+   SPECTROGRAM (TIME-DEPTH HEATMAP) STYLES
+   ========================================================================== */
+
+.spectrogram-container {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: 100%;
+    min-height: 640px;
+}
+
+.spectrogram-header {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--surface-border, rgba(128, 128, 128, 0.2));
+}
+
+.spectrogram-controls-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    row-gap: 12px;
+}
+
+.spectrogram-control-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.spectrogram-control-label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--font-color);
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.spectrogram-control-label i {
+    font-size: 0.85rem;
+    opacity: 0.8;
+}
+
+/* Y-Axis Mode Segmented Toggle */
+.spectrogram-toggle-group {
+    display: inline-flex;
+    background: var(--background-secondary, #f1f5f9);
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+}
+
+.spectrogram-toggle-btn {
+    border: none;
+    background: transparent;
+    color: var(--font-color);
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.spectrogram-toggle-btn.active {
+    background: #0284c7;
+    color: #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+/* Orientation Button */
+.spectrogram-orientation-btn {
+    background-color: var(--background-color);
+    color: var(--font-color);
+    border: 1px solid rgba(128, 128, 128, 0.3);
+    border-radius: 6px;
+    padding: 5px 12px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.2s ease;
+}
+
+.spectrogram-orientation-btn:hover {
+    border-color: #0284c7;
+    color: #0284c7;
+}
+
+/* Color Range Controls */
+.range-inputs-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.range-num-input {
+    width: 65px;
+    padding: 4px 6px;
+    font-size: 0.82rem;
+    border-radius: 4px;
+    border: 1px solid rgba(128, 128, 128, 0.3);
+    background: var(--background-color);
+    color: var(--font-color);
+}
+
+.range-sep {
+    font-size: 0.8rem;
+    color: var(--font-color);
+    opacity: 0.7;
+}
+
+.spectrogram-btn {
+    border: none;
+    border-radius: 4px;
+    padding: 4px 9px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.spectrogram-btn.apply-btn {
+    background: #0284c7;
+    color: #ffffff;
+}
+
+.spectrogram-btn.apply-btn:hover {
+    background: #0369a1;
+}
+
+.spectrogram-btn.reset-btn {
+    background: var(--background-secondary, #e2e8f0);
+    color: var(--font-color);
+    border: 1px solid rgba(128, 128, 128, 0.3);
+}
+
+.spectrogram-btn.reset-btn:hover {
+    background: rgba(128, 128, 128, 0.25);
+}
+
+/* Info Badges Bar */
+.spectrogram-stats-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding-top: 4px;
+}
+
+.spectrogram-stat-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--background-secondary, #f8fafc);
+    border: 1px solid var(--surface-border, rgba(128, 128, 128, 0.2));
+    border-radius: 6px;
+    padding: 3px 10px;
+    font-size: 0.8rem;
+    color: var(--font-color);
+}
+
+.spectrogram-stat-pill i {
+    font-size: 0.8rem;
+    color: #0284c7;
+}
+
+.spectrogram-chart {
+    border-radius: 6px;
+}
+
+/* ========================================================
+   PROGRESSIVE VECTOR DIAGRAM (PVD) STYLES
+   ======================================================== */
+.pvd-container {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: 100%;
+    min-height: 640px;
+}
+
+.pvd-header {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--surface-border, rgba(128, 128, 128, 0.2));
+}
+
+.pvd-controls-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    row-gap: 10px;
+}
+
+.pvd-control-group {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.pvd-control-label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--font-color);
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.pvd-control-label i {
+    font-size: 0.85rem;
+    opacity: 0.8;
+}
+
+.pvd-toggle-group {
+    display: inline-flex;
+    background: var(--background-secondary, #f1f5f9);
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+}
+
+.pvd-toggle-btn {
+    border: none;
+    background: transparent;
+    color: var(--font-color);
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.pvd-toggle-btn.active {
+    background: #0284c7;
+    color: #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.pvd-toggle-pill-btn {
+    border: 1px solid rgba(128, 128, 128, 0.3);
+    background: var(--background-color);
+    color: var(--font-color);
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.2s ease;
+}
+
+.pvd-toggle-pill-btn:hover {
+    border-color: #0284c7;
+    color: #0284c7;
+}
+
+.pvd-toggle-pill-btn.active {
+    border-color: #0284c7;
+    color: #0284c7;
+    background: rgba(2, 132, 199, 0.08);
+}
+
+.pvd-action-btn.export-btn {
+    background: #0284c7;
+    color: #ffffff;
+    border: none;
+    border-radius: 6px;
+    padding: 5px 12px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.2s ease;
+}
+
+.pvd-action-btn.export-btn:hover {
+    background: #0369a1;
+}
+
+/* Animation Bar & Scrubber */
+.pvd-anim-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    background: var(--background-secondary, #f8fafc);
+    border: 1px solid var(--surface-border, rgba(128, 128, 128, 0.2));
+    border-radius: 8px;
+    padding: 8px 14px;
+}
+
+.pvd-anim-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pvd-anim-btn {
+    border: none;
+    border-radius: 6px;
+    padding: 5px 11px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.2s ease;
+}
+
+.pvd-anim-btn.play-btn {
+    background: #0284c7;
+    color: #ffffff;
+}
+
+.pvd-anim-btn.play-btn:hover {
+    background: #0369a1;
+}
+
+.pvd-anim-btn.icon-btn {
+    background: var(--background-color);
+    color: var(--font-color);
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    padding: 5px 9px;
+}
+
+.pvd-anim-btn.icon-btn:hover {
+    border-color: #0284c7;
+    color: #0284c7;
+}
+
+.pvd-speed-group {
+    display: inline-flex;
+    background: var(--background-color);
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    border-radius: 6px;
+    padding: 1px;
+    gap: 1px;
+    margin-left: 4px;
+}
+
+.pvd-speed-btn {
+    border: none;
+    background: transparent;
+    color: var(--font-color);
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 3px 7px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.pvd-speed-btn.active {
+    background: #0284c7;
+    color: #ffffff;
+}
+
+.pvd-scrubber-wrapper {
+    flex: 1;
+    min-width: 220px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.pvd-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 3px;
+    background: rgba(128, 128, 128, 0.25);
+    outline: none;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.pvd-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: #0284c7;
+    cursor: pointer;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+    transition: transform 0.15s ease;
+}
+
+.pvd-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.15);
+}
+
+.pvd-slider-ticks {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.72rem;
+    color: var(--secondary-font-color, #64748b);
+}
+
+.pvd-slider-current-step {
+    font-weight: 600;
+    color: #0284c7;
+}
+
+.pvd-anim-readout {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.8rem;
+    color: var(--font-color);
+    white-space: nowrap;
+}
+
+.pvd-readout-time {
+    color: var(--secondary-font-color, #64748b);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.pvd-readout-stat {
+    font-weight: 500;
+}
+
+.pvd-readout-disp {
+    color: #0284c7;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+/* Summary Metrics Bar */
+.pvd-summary-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 2px;
+}
+
+.pvd-summary-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--background-secondary, #f8fafc);
+    border: 1px solid var(--surface-border, rgba(128, 128, 128, 0.2));
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 0.8rem;
+    color: var(--font-color);
+}
+
+.pvd-summary-pill.highlight-pill {
+    border-color: rgba(2, 132, 199, 0.4);
+    background: rgba(2, 132, 199, 0.06);
+}
+
+.pvd-summary-pill i {
+    font-size: 0.8rem;
+    color: #0284c7;
+}
+
+.pvd-summary-pill .summary-label {
+    color: var(--secondary-font-color, #64748b);
+}
+
+.pvd-summary-pill .summary-val {
+    font-weight: 500;
+}
+
+.pvd-chart {
+    border-radius: 8px;
+    background: var(--background-secondary, #fafbfc);
+    border: 1px solid var(--surface-border, rgba(128, 128, 128, 0.15));
+}
+
+/* ========================================================
+   PROGRESSIVE VECTOR DIAGRAM (PVD) STYLES
+   ======================================================== */
+.pvd-container {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: 100%;
+    min-height: 640px;
+}
+
+.pvd-header {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--surface-border, rgba(128, 128, 128, 0.2));
+}
+
+.pvd-controls-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    row-gap: 10px;
+}
+
+.pvd-control-group {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.pvd-control-label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--font-color);
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.pvd-control-label i {
+    font-size: 0.85rem;
+    opacity: 0.8;
+}
+
+.pvd-toggle-group {
+    display: inline-flex;
+    background: var(--background-secondary, #f1f5f9);
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+}
+
+.pvd-toggle-btn {
+    border: none;
+    background: transparent;
+    color: var(--font-color);
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.pvd-toggle-btn.active {
+    background: #0284c7;
+    color: #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.pvd-toggle-pill-btn {
+    border: 1px solid rgba(128, 128, 128, 0.3);
+    background: var(--background-color);
+    color: var(--font-color);
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.2s ease;
+}
+
+.pvd-toggle-pill-btn:hover {
+    border-color: #0284c7;
+    color: #0284c7;
+}
+
+.pvd-toggle-pill-btn.active {
+    border-color: #0284c7;
+    color: #0284c7;
+    background: rgba(2, 132, 199, 0.08);
+}
+
+.pvd-action-btn.export-btn {
+    background: #0284c7;
+    color: #ffffff;
+    border: none;
+    border-radius: 6px;
+    padding: 5px 12px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.2s ease;
+}
+
+.pvd-action-btn.export-btn:hover {
+    background: #0369a1;
+}
+
+/* Animation Bar & Scrubber */
+.pvd-anim-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    background: var(--background-secondary, #f8fafc);
+    border: 1px solid var(--surface-border, rgba(128, 128, 128, 0.2));
+    border-radius: 8px;
+    padding: 8px 14px;
+}
+
+.pvd-anim-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pvd-anim-btn {
+    border: none;
+    border-radius: 6px;
+    padding: 5px 11px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.2s ease;
+}
+
+.pvd-anim-btn.play-btn {
+    background: #0284c7;
+    color: #ffffff;
+}
+
+.pvd-anim-btn.play-btn:hover {
+    background: #0369a1;
+}
+
+.pvd-anim-btn.icon-btn {
+    background: var(--background-color);
+    color: var(--font-color);
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    padding: 5px 9px;
+}
+
+.pvd-anim-btn.icon-btn:hover {
+    border-color: #0284c7;
+    color: #0284c7;
+}
+
+.pvd-speed-group {
+    display: inline-flex;
+    background: var(--background-color);
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    border-radius: 6px;
+    padding: 1px;
+    gap: 1px;
+    margin-left: 4px;
+}
+
+.pvd-speed-btn {
+    border: none;
+    background: transparent;
+    color: var(--font-color);
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 3px 7px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.pvd-speed-btn.active {
+    background: #0284c7;
+    color: #ffffff;
+}
+
+.pvd-scrubber-wrapper {
+    flex: 1;
+    min-width: 220px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.pvd-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 3px;
+    background: rgba(128, 128, 128, 0.25);
+    outline: none;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.pvd-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: #0284c7;
+    cursor: pointer;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+    transition: transform 0.15s ease;
+}
+
+.pvd-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.15);
+}
+
+.pvd-slider-ticks {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.72rem;
+    color: var(--secondary-font-color, #64748b);
+}
+
+.pvd-slider-current-step {
+    font-weight: 600;
+    color: #0284c7;
+}
+
+.pvd-anim-readout {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.8rem;
+    color: var(--font-color);
+    white-space: nowrap;
+}
+
+.pvd-readout-time {
+    color: var(--secondary-font-color, #64748b);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.pvd-readout-stat {
+    font-weight: 500;
+}
+
+.pvd-readout-disp {
+    color: #0284c7;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+/* Summary Metrics Bar */
+.pvd-summary-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 2px;
+}
+
+.pvd-summary-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--background-secondary, #f8fafc);
+    border: 1px solid var(--surface-border, rgba(128, 128, 128, 0.2));
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 0.8rem;
+    color: var(--font-color);
+}
+
+.pvd-summary-pill.highlight-pill {
+    border-color: rgba(2, 132, 199, 0.4);
+    background: rgba(2, 132, 199, 0.06);
+}
+
+.pvd-summary-pill i {
+    font-size: 0.8rem;
+    color: #0284c7;
+}
+
+.pvd-summary-pill .summary-label {
+    color: var(--secondary-font-color, #64748b);
+}
+
+.pvd-summary-pill .summary-val {
+    font-weight: 500;
+}
+
+.pvd-chart {
+    border-radius: 8px;
+    background: var(--background-secondary, #fafbfc);
+    border: 1px solid var(--surface-border, rgba(128, 128, 128, 0.15));
 }

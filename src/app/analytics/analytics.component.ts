@@ -93,10 +93,44 @@ interface fileData {
   file_id: number;
   file_name: string;
   is_processed: boolean;
-  orientation?: string;
-  depth?: string | number | null;
-  blank_space?: string | number | null;
-  bin_interval?: string | number | null;
+}
+
+export interface PvdDataPoint {
+  index: number;
+  dateStr: string;
+  timeMs: number;
+  speed: number;
+  speedKnots: number;
+  directionOrig: number;
+  directionTo: number;
+  compassTo: string;
+  u: number;
+  v: number;
+  deltaT: number;
+  deltaX: number;
+  deltaY: number;
+  cumX_m: number;
+  cumY_m: number;
+  cumX: number;
+  cumY: number;
+  netDist: number;
+  netBearing: number;
+  isGap: boolean;
+}
+
+export interface PvdSummary {
+  totalObs: number;
+  startTime: string;
+  endTime: string;
+  durationStr: string;
+  meanSpeed: number;
+  maxSpeed: number;
+  netX: number;
+  netY: number;
+  netMagnitude: number;
+  netBearing: number;
+  compassBearing: string;
+  unit: string;
 }
 
 @Component({
@@ -207,6 +241,236 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
   plot: any;
   viewModes: any;
+
+  // Spectrogram State
+  spectrogramInstance?: EChartsType;
+  availableSpectrogramParams: { label: string; value: string; unit: string }[] = [];
+  selectedSpectrogramParam: string = 'speed';
+  spectrogramDateRange: Date[] = [];
+  selectedSpectrogramBins: number[] = [];
+  spectrogramYAxisMode: 'bin' | 'depth' = 'bin';
+  hasPhysicalDepth: boolean = false;
+  binDepthsMap: Map<number, number> = new Map();
+  spectrogramInvertY: boolean = false;
+  spectrogramAutoColor: boolean = true;
+  spectrogramMinColor: number | null = null;
+  spectrogramMaxColor: number | null = null;
+  spectrogramAppliedMinColor: number | null = null;
+  spectrogramAppliedMaxColor: number | null = null;
+  spectrogramStats: {
+    timeCount: number;
+    binCount: number;
+    minVal: number | null;
+    maxVal: number | null;
+    unit: string;
+    depthRange?: string;
+  } | null = null;
+
+  // Progressive Vector Diagram (PVD) State
+  pvdChartInstance?: EChartsType;
+  selectedPvdBin: number = 1;
+  pvdDirectionConvention: 'TO' | 'FROM' = 'TO';
+  pvdColorMode: 'speed' | 'uniform' = 'speed';
+  pvdUnit: 'km' | 'm' = 'km';
+  pvdShowArrows: boolean = true;
+  pvdShowNetVector: boolean = true;
+  pvdGapThresholdHours: number = 4;
+  pvdDateRange: Date[] = [];
+  pvdPrecomputedPoints: PvdDataPoint[] = [];
+  pvdSummary: PvdSummary | null = null;
+  pvdGapOptions = [
+    { label: '1 Hour', value: 1 },
+    { label: '2 Hours', value: 2 },
+    { label: '4 Hours', value: 4 },
+    { label: '6 Hours', value: 6 },
+    { label: '12 Hours', value: 12 },
+    { label: '24 Hours', value: 24 },
+    { label: 'No Limit', value: 0 },
+  ];
+
+  // PVD Animation State
+  pvdIsPlaying: boolean = false;
+  pvdAnimIndex: number = 0;
+  pvdAnimSpeed: number = 1; // 0.5, 1, 2, 5
+  pvdAnimTimer: any = null;
+  pvdCurrentPoint: PvdDataPoint | null = null;
+
+  private readonly SPECTROGRAM_PARAM_CONFIG: Record<string, {
+    name: string;
+    defaultUnit: string;
+    type: 'speed' | 'direction' | 'velocity' | 'amplitude' | 'correlation' | 'percent_good';
+    palette: string[];
+    defaultMin?: number;
+    defaultMax?: number;
+  }> = {
+      speed: {
+        name: 'Current Speed',
+        defaultUnit: 'm/s',
+        type: 'speed',
+        palette: ['#03071e', '#0047ba', '#00b4d8', '#52b788', '#fee440', '#f77f00', '#d62828', '#6a040f'],
+      },
+      direction: {
+        name: 'Current Direction',
+        defaultUnit: '°',
+        type: 'direction',
+        palette: ['#dc2626', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899', '#dc2626'],
+        defaultMin: 0,
+        defaultMax: 360,
+      },
+      u: {
+        name: 'East Velocity (U)',
+        defaultUnit: 'm/s',
+        type: 'velocity',
+        palette: ['#08306b', '#2171b5', '#6baed6', '#c6dbef', '#f8fafc', '#fed976', '#feb24c', '#f03b20', '#bd0026'],
+      },
+      v: {
+        name: 'North Velocity (V)',
+        defaultUnit: 'm/s',
+        type: 'velocity',
+        palette: ['#08306b', '#2171b5', '#6baed6', '#c6dbef', '#f8fafc', '#fed976', '#feb24c', '#f03b20', '#bd0026'],
+      },
+      w: {
+        name: 'Vertical Velocity (W)',
+        defaultUnit: 'm/s',
+        type: 'velocity',
+        palette: ['#08306b', '#2171b5', '#6baed6', '#c6dbef', '#f8fafc', '#fed976', '#feb24c', '#f03b20', '#bd0026'],
+      },
+      amplitude: {
+        name: 'Amplitude / Echo Intensity',
+        defaultUnit: 'counts',
+        type: 'amplitude',
+        palette: ['#0b0f19', '#1e3a8a', '#0d9488', '#ca8a04', '#dc2626', '#fef08a'],
+      },
+      correlation: {
+        name: 'Correlation',
+        defaultUnit: 'counts',
+        type: 'correlation',
+        palette: ['#1e1b4b', '#4338ca', '#6366f1', '#a5b4fc', '#e0e7ff'],
+      },
+      percent_good: {
+        name: 'Percent Good',
+        defaultUnit: '%',
+        type: 'percent_good',
+        palette: ['#450a0a', '#991b1b', '#d97706', '#ca8a04', '#65a30d', '#16a34a'],
+        defaultMin: 0,
+        defaultMax: 100,
+      },
+    };
+
+  // Spectrogram State
+  spectrogramInstance?: EChartsType;
+  availableSpectrogramParams: { label: string; value: string; unit: string }[] = [];
+  selectedSpectrogramParam: string = 'speed';
+  spectrogramDateRange: Date[] = [];
+  selectedSpectrogramBins: number[] = [];
+  spectrogramYAxisMode: 'bin' | 'depth' = 'bin';
+  hasPhysicalDepth: boolean = false;
+  binDepthsMap: Map<number, number> = new Map();
+  spectrogramInvertY: boolean = false;
+  spectrogramAutoColor: boolean = true;
+  spectrogramMinColor: number | null = null;
+  spectrogramMaxColor: number | null = null;
+  spectrogramAppliedMinColor: number | null = null;
+  spectrogramAppliedMaxColor: number | null = null;
+  spectrogramStats: {
+    timeCount: number;
+    binCount: number;
+    minVal: number | null;
+    maxVal: number | null;
+    unit: string;
+    depthRange?: string;
+  } | null = null;
+
+  // Progressive Vector Diagram (PVD) State
+  pvdChartInstance?: EChartsType;
+  selectedPvdBin: number = 1;
+  pvdDirectionConvention: 'TO' | 'FROM' = 'TO';
+  pvdColorMode: 'speed' | 'uniform' = 'speed';
+  pvdUnit: 'km' | 'm' = 'km';
+  pvdShowArrows: boolean = true;
+  pvdShowNetVector: boolean = true;
+  pvdGapThresholdHours: number = 4;
+  pvdDateRange: Date[] = [];
+  pvdPrecomputedPoints: PvdDataPoint[] = [];
+  pvdSummary: PvdSummary | null = null;
+  pvdGapOptions = [
+    { label: '1 Hour', value: 1 },
+    { label: '2 Hours', value: 2 },
+    { label: '4 Hours', value: 4 },
+    { label: '6 Hours', value: 6 },
+    { label: '12 Hours', value: 12 },
+    { label: '24 Hours', value: 24 },
+    { label: 'No Limit', value: 0 },
+  ];
+
+  // PVD Animation State
+  pvdIsPlaying: boolean = false;
+  pvdAnimIndex: number = 0;
+  pvdAnimSpeed: number = 1; // 0.5, 1, 2, 5
+  pvdAnimTimer: any = null;
+  pvdCurrentPoint: PvdDataPoint | null = null;
+
+  private readonly SPECTROGRAM_PARAM_CONFIG: Record<string, {
+    name: string;
+    defaultUnit: string;
+    type: 'speed' | 'direction' | 'velocity' | 'amplitude' | 'correlation' | 'percent_good';
+    palette: string[];
+    defaultMin?: number;
+    defaultMax?: number;
+  }> = {
+      speed: {
+        name: 'Current Speed',
+        defaultUnit: 'm/s',
+        type: 'speed',
+        palette: ['#03071e', '#0047ba', '#00b4d8', '#52b788', '#fee440', '#f77f00', '#d62828', '#6a040f'],
+      },
+      direction: {
+        name: 'Current Direction',
+        defaultUnit: '°',
+        type: 'direction',
+        palette: ['#dc2626', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899', '#dc2626'],
+        defaultMin: 0,
+        defaultMax: 360,
+      },
+      u: {
+        name: 'East Velocity (U)',
+        defaultUnit: 'm/s',
+        type: 'velocity',
+        palette: ['#08306b', '#2171b5', '#6baed6', '#c6dbef', '#f8fafc', '#fed976', '#feb24c', '#f03b20', '#bd0026'],
+      },
+      v: {
+        name: 'North Velocity (V)',
+        defaultUnit: 'm/s',
+        type: 'velocity',
+        palette: ['#08306b', '#2171b5', '#6baed6', '#c6dbef', '#f8fafc', '#fed976', '#feb24c', '#f03b20', '#bd0026'],
+      },
+      w: {
+        name: 'Vertical Velocity (W)',
+        defaultUnit: 'm/s',
+        type: 'velocity',
+        palette: ['#08306b', '#2171b5', '#6baed6', '#c6dbef', '#f8fafc', '#fed976', '#feb24c', '#f03b20', '#bd0026'],
+      },
+      amplitude: {
+        name: 'Amplitude / Echo Intensity',
+        defaultUnit: 'counts',
+        type: 'amplitude',
+        palette: ['#0b0f19', '#1e3a8a', '#0d9488', '#ca8a04', '#dc2626', '#fef08a'],
+      },
+      correlation: {
+        name: 'Correlation',
+        defaultUnit: 'counts',
+        type: 'correlation',
+        palette: ['#1e1b4b', '#4338ca', '#6366f1', '#a5b4fc', '#e0e7ff'],
+      },
+      percent_good: {
+        name: 'Percent Good',
+        defaultUnit: '%',
+        type: 'percent_good',
+        palette: ['#450a0a', '#991b1b', '#d97706', '#ca8a04', '#65a30d', '#16a34a'],
+        defaultMin: 0,
+        defaultMax: 100,
+      },
+    };
 
   totalRecords: number = 0;
   lazyParams: any = {
@@ -364,6 +628,14 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       {
         cname: 'Rose Plot',
         code: 'CA',
+      },
+      {
+        cname: 'Spectrogram',
+        code: 'SP',
+      },
+      {
+        cname: 'Progressive Vector',
+        code: 'PV',
       },
     ];
     this.plot = this.viewModes[0].states[0];
@@ -524,6 +796,15 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     } else {
       this.midpolar();
     }
+  }
+
+  getRoseGridClass(): string {
+    const count = this.validRoseBinsForRange ? this.validRoseBinsForRange.length : 0;
+    if (count === 1) return 'count-1';
+    if (count === 2) return 'count-2';
+    if (count === 3) return 'count-3';
+    if (count === 4) return 'count-4';
+    return 'count-many';
   }
 
   selectAllRoseBins(): void {
@@ -1061,6 +1342,23 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     this.availableBinOptions = [];
     this.selectedBins = [];
     this.selectedRoseBins = [];
+    this.spectrogramDateRange = [];
+    this.selectedSpectrogramBins = [];
+    this.spectrogramStats = null;
+    this.spectrogramMinColor = null;
+    this.spectrogramMaxColor = null;
+    this.spectrogramAppliedMinColor = null;
+    this.spectrogramAppliedMaxColor = null;
+    this.spectrogramAutoColor = true;
+
+    // Reset Progressive Vector State
+    this.stopPvdAnimTimer();
+    this.pvdIsPlaying = false;
+    this.pvdDateRange = [];
+    this.pvdPrecomputedPoints = [];
+    this.pvdSummary = null;
+    this.pvdAnimIndex = 0;
+    this.pvdCurrentPoint = null;
 
     // Clear all data and state before fetching
     this.fullData = [];
@@ -1113,14 +1411,19 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             }
             this.totalRecords = this.fullData.length;
 
-            // Set Units
-            this.units.battery = this.fullData[0].battery_unit_to;
-            this.units.currentDirection =
-              this.fullData[0].current_direction_unit_to;
-            this.units.currentSpeed = this.fullData[0].current_speed_unit_to;
-            this.units.depth = this.fullData[0].depth_unit_to;
-            this.units.waterLevel = this.fullData[0].water_level_unit_to;
-            this.units.latandlong = this.fullData[0].coord_unit_to;
+            if (this.fullData.length > 0) {
+              // Set Units FIRST before detectSpectrogramParams so dropdown labels have user-configured units
+              this.units.battery = this.fullData[0].battery_unit_to;
+              this.units.currentDirection =
+                this.fullData[0].current_direction_unit_to;
+              this.units.currentSpeed = this.fullData[0].current_speed_unit_to;
+              this.units.depth = this.fullData[0].depth_unit_to;
+              this.units.waterLevel = this.fullData[0].water_level_unit_to;
+              this.units.latandlong = this.fullData[0].coord_unit_to;
+            }
+
+            // Detect Spectrogram params and date range with correct units
+            this.detectSpectrogramParams();
 
             // Load initial page of data
             this.loadData({ first: 0, rows: 20 });
@@ -1185,6 +1488,14 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           }
           this.midpolar();
           break;
+        case 'Spectrogram':
+          this.detectSpectrogramParams();
+          this.renderSpectrogram();
+          break;
+        case 'Progressive Vector':
+          this.initProgressiveVector();
+          this.renderProgressiveVector();
+          break;
       }
       this.loading = false;
     }, 100);
@@ -1198,10 +1509,23 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       this.currentSpeedAndDirection();
       this.midSpeedDirection();
       this.midpolar();
+      if (this.plot?.cname === 'Spectrogram') {
+        this.renderSpectrogram();
+      }
+      if (this.plot?.cname === 'Progressive Vector') {
+        this.renderProgressiveVector();
+      }
     });
   }
 
   private cleanupCharts() {
+    this.stopPvdAnimTimer();
+    this.pvdIsPlaying = false;
+    if (this.pvdChartInstance && !this.pvdChartInstance.isDisposed()) {
+      this.pvdChartInstance.dispose();
+      this.pvdChartInstance = undefined;
+    }
+
     // Dispose of all chart instances
     this.chartInstances.forEach((chart) => {
       if (chart && !chart.isDisposed()) {
@@ -1216,6 +1540,10 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     if (this.midChartInstance && !this.midChartInstance.isDisposed()) {
       this.midChartInstance.dispose();
+    }
+    if (this.spectrogramInstance && !this.spectrogramInstance.isDisposed()) {
+      this.spectrogramInstance.dispose();
+      this.spectrogramInstance = undefined;
     }
 
     // Disconnect all resize observers
@@ -2759,6 +3087,9 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
                 type: 'dashed',
               },
             },
+            min: 0,
+            max: 360,
+            interval: 90,
           },
           {
             type: 'value',
@@ -3125,11 +3456,12 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
                   id: item.id,
                 };
               }),
-              type: chartType,
+              type: 'line',
               itemStyle: { color: color },
-              lineStyle: { color: color, type: 'dashed' },
-              showSymbol: false,
-              symbolSize: 8,
+              lineStyle: { color: color, type: 'dotted', width: 2 },
+              showSymbol: true,
+              symbol: 'circle',
+              symbolSize: 6,
               yAxisIndex: 1,
             },
           ];
@@ -3464,11 +3796,12 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
                     id: item.id,
                   };
                 }),
-                type: chartType,
+                type: 'line',
                 itemStyle: { color: color },
-                lineStyle: { color: color, type: 'dashed' },
-                showSymbol: false,
-                symbolSize: 8,
+                lineStyle: { color: color, type: 'dotted', width: 2 },
+                showSymbol: true,
+                symbol: 'circle',
+                symbolSize: 6,
                 label: { show: false },
                 yAxisIndex: 2,
               },
@@ -3662,6 +3995,8 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const bgColor = computedStyle.getPropertyValue('--background-color').trim();
     const mainText =
       computedStyle.getPropertyValue('--text-color').trim() || '#333333';
+    const subText =
+      computedStyle.getPropertyValue('--font-tertiary-color').trim() || 'rgba(128, 128, 128, 0.25)';
 
     const element = document.getElementById(elementId);
 
@@ -3679,39 +4014,22 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const chart = echarts.init(element);
     this.addChartInstance(chart, element);
 
-    const directionLabels = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    const directionLabels = Array.from({ length: 36 }, (_, i) => `${i * 10}°`);
     const speedLabelUnit = speedUnit === 'knots' ? 'knots' : 'm/s';
 
-    const binDepthText = this.getBinDepthLabel(binNumber);
-    const graphicElements: any[] = [
-      {
-        type: 'text',
-        right: '3%',
-        top: '12%',
-        style: {
-          text: `(${speedLabelUnit})`,
-          fill: mainText,
-          font: 'bold 10px sans-serif',
-          textAlign: 'left',
-        },
-      },
-    ];
-    if (binDepthText) {
-      graphicElements.push({
-        type: 'text',
-        left: '3%',
-        bottom: '3%',
-        style: {
-          text: `Depth: ${binDepthText}`,
-          fill: mainText,
-          font: '11px sans-serif',
-          textAlign: 'left',
-        },
-      });
-    }
-    const graphic = {
-      elements: graphicElements,
-    };
+    // Sizing dynamics based on the number of selected bins
+    const totalSelected = this.validRoseBinsForRange ? this.validRoseBinsForRange.length : 1;
+    const isSingle = this.PolarSelectedInterVal !== 'all' && totalSelected === 1;
+    const isDouble = this.PolarSelectedInterVal !== 'all' && totalSelected === 2;
+    const isTriple = this.PolarSelectedInterVal !== 'all' && totalSelected === 3;
+
+    const polarRadius = isSingle ? '68%' : (isDouble ? '62%' : (isTriple ? '58%' : '55%'));
+    const polarCenter = isSingle ? ['42%', '50%'] : (isDouble ? ['39%', '50%'] : ['36%', '50%']);
+    const axisFontSize = isSingle ? 12 : (isDouble ? 11 : 9.5);
+    const legendFontSize = isSingle ? 12 : (isDouble ? 10.5 : 9.5);
+    const legendItemWidth = isSingle ? 14 : (isDouble ? 12 : 10);
+    const legendItemHeight = isSingle ? 12 : (isDouble ? 10 : 9);
+    const legendItemGap = isSingle ? 8 : (isDouble ? 7 : 6);
 
     const speedCategories = [
       '<0.5',
@@ -3754,69 +4072,225 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       '>8': { count: 0, averageSpeed: 0, totalSpeed: 0 },
     }));
 
-    averagedPolarData.forEach(({ speed, direction }) => {
-      const normalizedDirection =
-        directionUnit === 'radians' ? direction * (180 / Math.PI) : direction;
-      const normalizedDeg = ((normalizedDirection % 360) + 360) % 360;
-      const directionIndex = Math.round(normalizedDeg / 45) % 8;
-      const speedCategory = categorizeSpeed(speed);
+    // Calculate Resultant Vector (u = East, v = North)
+    let sumU = 0;
+    let sumV = 0;
+    let validCount = 0;
 
-      dataBins[directionIndex][speedCategory].count += 1;
-      dataBins[directionIndex][speedCategory].totalSpeed += speed;
-      dataBins[directionIndex][speedCategory].averageSpeed =
-        dataBins[directionIndex][speedCategory].totalSpeed /
-        dataBins[directionIndex][speedCategory].count;
+    averagedPolarData.forEach(({ speed, direction }) => {
+      if (speed != null && !isNaN(speed) && direction != null && !isNaN(direction)) {
+        const normalizedDirection =
+          directionUnit === 'radians' ? direction * (180 / Math.PI) : direction;
+        const normalizedDeg = ((normalizedDirection % 360) + 360) % 360;
+        const directionIndex = Math.round(normalizedDeg / 10) % 36;
+        const speedCategory = categorizeSpeed(speed);
+
+        dataBins[directionIndex][speedCategory].count += 1;
+        dataBins[directionIndex][speedCategory].totalSpeed += speed;
+        dataBins[directionIndex][speedCategory].averageSpeed =
+          dataBins[directionIndex][speedCategory].totalSpeed /
+          dataBins[directionIndex][speedCategory].count;
+
+        const rad = normalizedDeg * (Math.PI / 180);
+        sumU += speed * Math.sin(rad);
+        sumV += speed * Math.cos(rad);
+        validCount++;
+      }
     });
 
-    const seriesData = speedCategories.map((speedCategory, index) => ({
-      name: speedCategory,
-      type: 'bar',
-      stack: 'wind-speed',
-      coordinateSystem: 'polar',
-      data: dataBins.map((bin) => ({
-        value: bin[speedCategory].count,
-        averageSpeed: bin[speedCategory].averageSpeed,
-      })),
-      itemStyle: {
-        color: speedColors[index],
+    let resMagnitude = 0;
+    let resDirection = 0;
+    let hasResultant = false;
+
+    if (validCount > 0) {
+      const meanU = sumU / validCount;
+      const meanV = sumV / validCount;
+      resMagnitude = Math.sqrt(meanU * meanU + meanV * meanV);
+      resDirection = ((Math.atan2(meanU, meanV) * (180 / Math.PI)) % 360 + 360) % 360;
+      hasResultant = true;
+    }
+
+    const graphicElements: any[] = [
+      {
+        type: 'text',
+        right: '3%',
+        top: isSingle ? '18%' : '16%',
+        style: {
+          text: `(${speedLabelUnit})`,
+          fill: mainText,
+          font: isSingle ? 'bold 12px sans-serif' : 'bold 10px sans-serif',
+          textAlign: 'left',
+        },
       },
-    }));
+    ];
+
+    if (hasResultant) {
+      graphicElements.push({
+        type: 'text',
+        left: '4%',
+        bottom: '2.5%',
+        style: {
+          text: `Resultant: ${resMagnitude.toFixed(2)} ${speedUnit} @ ${resDirection.toFixed(1)}°`,
+          fill: '#e11d48',
+          font: isSingle ? 'bold 12px sans-serif' : 'bold 10px sans-serif',
+          textAlign: 'left',
+        },
+      });
+    }
+
+    const seriesData: any[] = [
+      ...speedCategories.map((speedCategory, index) => ({
+        name: speedCategory,
+        type: 'bar',
+        stack: 'wind-speed',
+        coordinateSystem: 'polar',
+        z: 5,
+        data: dataBins.map((bin) => ({
+          value: bin[speedCategory].count,
+          averageSpeed: bin[speedCategory].averageSpeed,
+        })),
+        itemStyle: {
+          color: speedColors[index],
+        },
+      })),
+    ];
+
+    if (hasResultant) {
+      seriesData.push({
+        name: 'Resultant Vector',
+        type: 'custom',
+        coordinateSystem: 'polar',
+        z: 20,
+        renderItem: (params: any, api: any) => {
+          const cx = params.coordSys.cx;
+          const cy = params.coordSys.cy;
+          const r = params.coordSys.r;
+
+          // In this polar chart with startAngle: 95 and 36 categories, 0° (North) is at 12 o'clock (canvas angle 90°)
+          // Compass heading increases clockwise, so canvas angle decreases from 90°
+          const canvasAngleRad = (90 - resDirection) * (Math.PI / 180);
+          const length = r * 0.84;
+          const endX = cx + length * Math.cos(canvasAngleRad);
+          const endY = cy - length * Math.sin(canvasAngleRad);
+
+          // Perpendicular T-bar geometry (ends like a "T")
+          const tBarHalfLen = isSingle ? 12 : 9;
+          const screenAngle = Math.atan2(endY - cy, endX - cx);
+          const perpAngle = screenAngle + Math.PI / 2;
+          const t1x = endX + tBarHalfLen * Math.cos(perpAngle);
+          const t1y = endY + tBarHalfLen * Math.sin(perpAngle);
+          const t2x = endX - tBarHalfLen * Math.cos(perpAngle);
+          const t2y = endY - tBarHalfLen * Math.sin(perpAngle);
+
+          return {
+            type: 'group',
+            children: [
+              // Main shaft line
+              {
+                type: 'line',
+                shape: { x1: cx, y1: cy, x2: endX, y2: endY },
+                style: {
+                  stroke: '#e11d48',
+                  lineWidth: isSingle ? 3.5 : 2.8,
+                  lineCap: 'round',
+                  shadowColor: 'rgba(225, 29, 72, 0.35)',
+                  shadowBlur: 3,
+                },
+              },
+              // T-bar crossbar (ends like a "T")
+              {
+                type: 'line',
+                shape: { x1: t1x, y1: t1y, x2: t2x, y2: t2y },
+                style: {
+                  stroke: '#e11d48',
+                  lineWidth: isSingle ? 4 : 3.2,
+                  lineCap: 'round',
+                  shadowColor: 'rgba(225, 29, 72, 0.35)',
+                  shadowBlur: 3,
+                },
+              },
+            ],
+          };
+        },
+        data: [{
+          value: [resMagnitude, resDirection],
+          resMagnitude,
+          resDirection,
+        }],
+        itemStyle: {
+          color: '#e11d48',
+        },
+      });
+    }
 
     const option: any = {
       polar: {
-        center: ['42%', '53%'],
-        radius: '62%',
+        center: polarCenter,
+        radius: polarRadius,
       },
       legend: {
         show: true,
-        data: speedCategories,
+        data: hasResultant ? [...speedCategories, 'Resultant Vector'] : (speedCategories as unknown as string[]),
         orient: 'vertical',
         top: 'middle',
-        right: '2%',
-        itemWidth: 12,
-        itemHeight: 10,
-        itemGap: 5,
+        right: '3%',
+        itemWidth: legendItemWidth,
+        itemHeight: legendItemHeight,
+        itemGap: legendItemGap,
         textStyle: {
           color: mainText,
-          fontSize: 10,
+          fontSize: legendFontSize,
         },
       },
-      graphic,
+      graphic: { elements: graphicElements },
       angleAxis: {
         type: 'category',
         data: directionLabels,
         boundaryGap: true,
-        startAngle: 110,
+        startAngle: 95,
+        splitLine: {
+          show: true,
+          lineStyle: {
+            color: subText || 'rgba(128, 128, 128, 0.22)',
+            width: 0.6,
+          },
+        },
+        axisLine: {
+          lineStyle: {
+            color: subText || 'rgba(128, 128, 128, 0.3)',
+          },
+        },
+        axisTick: {
+          show: false,
+        },
         axisLabel: {
           color: mainText,
-          fontSize: 10,
+          fontSize: axisFontSize,
+          interval: 0,
+          formatter: (val: string, idx: number) => {
+            if (idx === 0) return 'N';
+            if (idx === 4) return 'NE';
+            if (idx === 9) return 'E';
+            if (idx === 13) return 'SE';
+            if (idx === 18) return 'S';
+            if (idx === 22) return 'SW';
+            if (idx === 27) return 'W';
+            if (idx === 31) return 'NW';
+            return '';
+          },
         },
       },
       radiusAxis: {
         min: 0,
+        axisLine: {
+          show: false,
+        },
+        axisTick: {
+          show: false,
+        },
         axisLabel: {
           color: mainText,
-          fontSize: 9,
+          fontSize: Math.max(9, axisFontSize - 1),
           formatter: '{value}',
         },
       },
@@ -3840,24 +4314,27 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             borderWidth: 2,
           },
         },
-        top: 10,
-        right: 15,
+        top: 8,
+        right: 10,
       },
       tooltip: {
         trigger: 'item',
         renderMode: 'html',
         formatter: (params: any) => {
+          if (params.seriesName === 'Resultant Vector') {
+            const binLabel =
+              binNumber != null ? `<strong>Bin ${binNumber}</strong><br/>` : '';
+            return `${binLabel}<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#e11d48;margin-right:5px;"></span><strong>Resultant Vector</strong><br/>Mean Direction: <b>${resDirection.toFixed(1)}°</b><br/>Mean Speed: <b>${resMagnitude.toFixed(3)} ${speedUnit}</b>`;
+          }
           const speedCategory = params.seriesName;
           const count = params.data.value;
           const avgSpd = params.data.averageSpeed;
           const binLabel =
             binNumber != null ? `<strong>Bin ${binNumber}</strong><br/>` : '';
           if (count === 0) {
-            return `${binLabel}${speedCategory}: No data`;
+            return `${binLabel}Direction: <strong>${params.name}</strong><br/>${speedCategory}: No data`;
           }
-          return `${binLabel}Range: ${speedCategory}<br/>Samples: ${count}<br/>Average Speed: ${avgSpd.toFixed(
-            3
-          )} ${speedUnit}`;
+          return `${binLabel}Direction: <strong>${params.name}</strong><br/>Range: <b>${speedCategory} ${speedUnit}</b><br/>Samples: <b>${count}</b><br/>Average Speed: <b>${avgSpd ? avgSpd.toFixed(3) : '0.000'} ${speedUnit}</b>`;
         },
       },
       series: seriesData,
@@ -3988,5 +4465,2008 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const day = String(date.getDate()).padStart(2, '0');
     return `${year}-${month}-${day}`;
+  }
+
+  // =========================================================================
+  // SPECTROGRAM (TIME-DEPTH HEATMAP) METHODS
+  // =========================================================================
+
+  getBinParamValue(row: any, bin: number, paramKey: string): number | null {
+    if (!row) return null;
+    const r = row as any;
+
+    const getValFromCandidates = (candidates: string[]): number | null => {
+      for (const k of candidates) {
+        if (r[k] !== undefined && r[k] !== null && r[k] !== '') {
+          const val = parseFloat(r[k]);
+          if (!isNaN(val)) return val;
+        }
+      }
+      return null;
+    };
+
+    const getValFromFuzzy = (prefixes: string[], suffixes: string[]): number | null => {
+      const keys = Object.keys(r);
+      for (const k of keys) {
+        const lk = k.toLowerCase().replace(/[\s_-]+/g, '');
+        for (const p of prefixes) {
+          for (const s of suffixes) {
+            if (lk === `${p}${bin}${s}` || lk === `${s}${bin}${p}`) {
+              const val = parseFloat(r[k]);
+              if (!isNaN(val)) return val;
+            }
+          }
+        }
+      }
+      return null;
+    };
+
+    // If row-based bin check
+    const rBin = r['bin'] ?? r['bin_number'] ?? r['bin_no'] ?? r['bin_id'] ?? r['bin#'];
+    const isThisRowBin = rBin != null && parseInt(rBin, 10) === bin;
+
+    switch (paramKey) {
+      case 'speed': {
+        if (isThisRowBin && r['speed'] != null && r['speed'] !== '') {
+          const v = parseFloat(r['speed']);
+          if (!isNaN(v)) return v;
+        }
+        const val =
+          getValFromCandidates([
+            `bin_${bin}_speed`,
+            `bin${bin}_speed`,
+            `speed_bin_${bin}`,
+            `speed_bin${bin}`,
+            `speed#${bin}`,
+            `speed_${bin}`,
+            `bin_${bin}_spd`,
+            `bin${bin}_spd`,
+            `spd_bin_${bin}`,
+            `spd_bin${bin}`,
+            `spd#${bin}`,
+            `spd_${bin}`,
+          ]) ?? getValFromFuzzy(['bin'], ['speed', 'spd']);
+        if (val != null) return val;
+        // Calculation fallback: sqrt(U^2 + V^2)
+        const u = this.getBinParamValue(row, bin, 'u_raw');
+        const v = this.getBinParamValue(row, bin, 'v_raw');
+        if (u != null && v != null) {
+          return Math.sqrt(u * u + v * v);
+        }
+        if (bin === 1 && r['speed'] != null && r['speed'] !== '') {
+          const s = parseFloat(r['speed']);
+          if (!isNaN(s)) return s;
+        }
+        return null;
+      }
+
+      case 'direction': {
+        if (isThisRowBin && r['direction'] != null && r['direction'] !== '') {
+          const v = parseFloat(r['direction']);
+          if (!isNaN(v)) return v;
+        }
+        const val =
+          getValFromCandidates([
+            `bin_${bin}_direction`,
+            `bin${bin}_direction`,
+            `direction_bin_${bin}`,
+            `direction_bin${bin}`,
+            `direction#${bin}`,
+            `direction_${bin}`,
+            `bin_${bin}_dir`,
+            `bin${bin}_dir`,
+            `dir_bin_${bin}`,
+            `dir_bin${bin}`,
+            `dir#${bin}`,
+            `dir_${bin}`,
+          ]) ?? getValFromFuzzy(['bin'], ['direction', 'dir']);
+        if (val != null) return val;
+        // Calculation fallback: (atan2(U, V) * 180 / PI + 360) % 360
+        const u = this.getBinParamValue(row, bin, 'u_raw');
+        const v = this.getBinParamValue(row, bin, 'v_raw');
+        if (u != null && v != null) {
+          return ((Math.atan2(u, v) * (180 / Math.PI)) % 360 + 360) % 360;
+        }
+        if (bin === 1 && r['direction'] != null && r['direction'] !== '') {
+          const d = parseFloat(r['direction']);
+          if (!isNaN(d)) return d;
+        }
+        return null;
+      }
+
+      case 'u_raw':
+      case 'u': {
+        if (isThisRowBin) {
+          const val = getValFromCandidates([
+            'u',
+            'u_velocity',
+            'east_velocity',
+            'u_vel',
+            'east_vel',
+          ]);
+          if (val != null) return val;
+        }
+        const val =
+          getValFromCandidates([
+            `bin_${bin}_u`,
+            `bin${bin}_u`,
+            `u_bin_${bin}`,
+            `u_bin${bin}`,
+            `bin_${bin}_u_velocity`,
+            `bin_${bin}_east_vel`,
+            `u_velocity_bin_${bin}`,
+            `east_vel_bin_${bin}`,
+            `bin_${bin}_east_velocity`,
+            `u#${bin}`,
+            `u_${bin}`,
+          ]) ?? getValFromFuzzy(['bin'], ['u', 'eastvel', 'uvel', 'uvelocity']);
+        if (val != null) return val;
+        if (paramKey === 'u') {
+          // Decompose from speed & direction
+          const spd = this.getBinParamValue(row, bin, 'speed');
+          const dir = this.getBinParamValue(row, bin, 'direction');
+          if (spd != null && dir != null) {
+            return spd * Math.sin(dir * (Math.PI / 180));
+          }
+        }
+        return null;
+      }
+
+      case 'v_raw':
+      case 'v': {
+        if (isThisRowBin) {
+          const val = getValFromCandidates([
+            'v',
+            'v_velocity',
+            'north_velocity',
+            'v_vel',
+            'north_vel',
+          ]);
+          if (val != null) return val;
+        }
+        const val =
+          getValFromCandidates([
+            `bin_${bin}_v`,
+            `bin${bin}_v`,
+            `v_bin_${bin}`,
+            `v_bin${bin}`,
+            `bin_${bin}_v_velocity`,
+            `bin_${bin}_north_vel`,
+            `v_velocity_bin_${bin}`,
+            `north_vel_bin_${bin}`,
+            `bin_${bin}_north_velocity`,
+            `v#${bin}`,
+            `v_${bin}`,
+          ]) ?? getValFromFuzzy(['bin'], ['v', 'northvel', 'vvel', 'vvelocity']);
+        if (val != null) return val;
+        if (paramKey === 'v') {
+          // Decompose from speed & direction
+          const spd = this.getBinParamValue(row, bin, 'speed');
+          const dir = this.getBinParamValue(row, bin, 'direction');
+          if (spd != null && dir != null) {
+            return spd * Math.cos(dir * (Math.PI / 180));
+          }
+        }
+        return null;
+      }
+
+      case 'w': {
+        if (isThisRowBin) {
+          const val = getValFromCandidates([
+            'w',
+            'w_velocity',
+            'vert_velocity',
+            'vertical_velocity',
+            'w_vel',
+          ]);
+          if (val != null) return val;
+        }
+        return (
+          getValFromCandidates([
+            `bin_${bin}_w`,
+            `bin${bin}_w`,
+            `w_bin_${bin}`,
+            `w_bin${bin}`,
+            `bin_${bin}_w_velocity`,
+            `bin_${bin}_vert_vel`,
+            `w_velocity_bin_${bin}`,
+            `vert_vel_bin_${bin}`,
+            `bin_${bin}_vertical_velocity`,
+            `w#${bin}`,
+            `w_${bin}`,
+          ]) ?? getValFromFuzzy(['bin'], ['w', 'vertvel', 'wvel', 'wvelocity'])
+        );
+      }
+
+      case 'amplitude': {
+        if (isThisRowBin) {
+          const val = getValFromCandidates([
+            'amplitude',
+            'amp',
+            'echo',
+            'echo_intensity',
+            'intensity',
+          ]);
+          if (val != null) return val;
+        }
+        return (
+          getValFromCandidates([
+            `bin_${bin}_amplitude`,
+            `bin${bin}_amplitude`,
+            `bin_${bin}_amp`,
+            `bin${bin}_amp`,
+            `amp_bin_${bin}`,
+            `amp_bin${bin}`,
+            `bin_${bin}_echo`,
+            `bin_${bin}_echo_intensity`,
+            `echo_bin_${bin}`,
+            `amp#${bin}`,
+            `amp_${bin}`,
+          ]) ?? getValFromFuzzy(['bin'], ['amp', 'amplitude', 'echo', 'intensity'])
+        );
+      }
+
+      case 'correlation': {
+        if (isThisRowBin) {
+          const val = getValFromCandidates(['correlation', 'corr']);
+          if (val != null) return val;
+        }
+        return (
+          getValFromCandidates([
+            `bin_${bin}_correlation`,
+            `bin${bin}_correlation`,
+            `bin_${bin}_corr`,
+            `bin${bin}_corr`,
+            `corr_bin_${bin}`,
+            `corr_bin${bin}`,
+            `corr#${bin}`,
+            `corr_${bin}`,
+          ]) ?? getValFromFuzzy(['bin'], ['corr', 'correlation'])
+        );
+      }
+
+      case 'percent_good': {
+        if (isThisRowBin) {
+          const val = getValFromCandidates([
+            'percent_good',
+            'pg',
+            'percent',
+            'pct_good',
+          ]);
+          if (val != null) return val;
+        }
+        return (
+          getValFromCandidates([
+            `bin_${bin}_percent_good`,
+            `bin${bin}_percent_good`,
+            `bin_${bin}_pg`,
+            `bin${bin}_pg`,
+            `pg_bin_${bin}`,
+            `pg_bin${bin}`,
+            `bin_${bin}_percent`,
+            `pg#${bin}`,
+            `pg_${bin}`,
+          ]) ?? getValFromFuzzy(['bin'], ['pg', 'percentgood', 'pctgood'])
+        );
+      }
+
+      default:
+        return null;
+    }
+  }
+
+  getBinDepth(bin: number): number | null {
+    if (!this.fullData || this.fullData.length === 0) return null;
+    const cand = [
+      `bin_${bin}_depth`,
+      `bin${bin}_depth`,
+      `depth_bin_${bin}`,
+      `depth_bin${bin}`,
+      `depth#${bin}`,
+      `depth_${bin}`,
+      `bin_${bin}_dist`,
+      `bin${bin}_dist`,
+    ];
+    for (const row of this.fullData.slice(0, 50)) {
+      const r = row as any;
+      for (const k of cand) {
+        if (r[k] !== undefined && r[k] !== null && r[k] !== '') {
+          const v = parseFloat(r[k]);
+          if (!isNaN(v) && v > 0) return v;
+        }
+      }
+      const rBin = r['bin'] ?? r['bin_number'] ?? r['bin_no'] ?? r['bin_id'] ?? r['bin#'];
+      if (rBin != null && parseInt(rBin, 10) === bin) {
+        if (r['depth'] != null && r['depth'] !== '') {
+          const v = parseFloat(r['depth']);
+          if (!isNaN(v) && v > 0) return v;
+        }
+      }
+    }
+    return null;
+  }
+
+  detectSpectrogramParams(): void {
+    if (!this.fullData || this.fullData.length === 0) {
+      this.availableSpectrogramParams = [];
+      return;
+    }
+
+    if (this.selectedSpectrogramBins.length === 0 && this.availableBins.length > 0) {
+      this.selectedSpectrogramBins = [...this.availableBins];
+    }
+
+    // Physical depth per bin check
+    this.binDepthsMap.clear();
+    let foundDepth = false;
+    for (const b of this.availableBins) {
+      const d = this.getBinDepth(b);
+      if (d != null) {
+        this.binDepthsMap.set(b, d);
+        foundDepth = true;
+      }
+    }
+    this.hasPhysicalDepth = foundDepth;
+    if (this.hasPhysicalDepth && this.spectrogramYAxisMode === 'bin') {
+      this.spectrogramYAxisMode = 'depth';
+    } else if (!this.hasPhysicalDepth) {
+      this.spectrogramYAxisMode = 'bin';
+    }
+
+    // Sample rows to check parameter availability
+    const sample = this.fullData.slice(0, Math.min(this.fullData.length, 100));
+    const testBins = this.availableBins.length > 0 ? this.availableBins.slice(0, 5) : [1];
+
+    let hasExplicitSpeed = false;
+    let hasExplicitDir = false;
+    let hasExplicitU = false;
+    let hasExplicitV = false;
+    let hasExplicitW = false;
+    let hasExplicitAmp = false;
+    let hasExplicitCorr = false;
+    let hasExplicitPG = false;
+
+    for (const row of sample) {
+      for (const b of testBins) {
+        if (!hasExplicitSpeed && this.getBinParamValue(row, b, 'speed') != null) hasExplicitSpeed = true;
+        if (!hasExplicitDir && this.getBinParamValue(row, b, 'direction') != null) hasExplicitDir = true;
+        if (!hasExplicitU && this.getBinParamValue(row, b, 'u') != null) hasExplicitU = true;
+        if (!hasExplicitV && this.getBinParamValue(row, b, 'v') != null) hasExplicitV = true;
+        if (!hasExplicitW && this.getBinParamValue(row, b, 'w') != null) hasExplicitW = true;
+        if (!hasExplicitAmp && this.getBinParamValue(row, b, 'amplitude') != null) hasExplicitAmp = true;
+        if (!hasExplicitCorr && this.getBinParamValue(row, b, 'correlation') != null) hasExplicitCorr = true;
+        if (!hasExplicitPG && this.getBinParamValue(row, b, 'percent_good') != null) hasExplicitPG = true;
+      }
+    }
+
+    const speedAvail = hasExplicitSpeed || (hasExplicitU && hasExplicitV);
+    const dirAvail = hasExplicitDir || (hasExplicitU && hasExplicitV);
+    const uAvail = hasExplicitU || (hasExplicitSpeed && hasExplicitDir);
+    const vAvail = hasExplicitV || (hasExplicitSpeed && hasExplicitDir);
+    const wAvail = hasExplicitW;
+    const ampAvail = hasExplicitAmp;
+    const corrAvail = hasExplicitCorr;
+    const pgAvail = hasExplicitPG;
+
+    const list: { label: string; value: string; unit: string }[] = [];
+    const speedUnit = this.units?.currentSpeed || 'm/s';
+    const dirUnit = this.units?.currentDirection || '°';
+
+    if (speedAvail) list.push({ label: `Current Speed (${speedUnit})`, value: 'speed', unit: speedUnit });
+    if (dirAvail) list.push({ label: `Current Direction (${dirUnit})`, value: 'direction', unit: dirUnit });
+    if (uAvail) list.push({ label: `East Velocity – U (${speedUnit})`, value: 'u', unit: speedUnit });
+    if (vAvail) list.push({ label: `North Velocity – V (${speedUnit})`, value: 'v', unit: speedUnit });
+    if (wAvail) list.push({ label: `Vertical Velocity – W (${speedUnit})`, value: 'w', unit: speedUnit });
+    if (ampAvail) list.push({ label: `Amplitude / Echo Intensity (counts)`, value: 'amplitude', unit: 'counts' });
+    if (corrAvail) list.push({ label: `Correlation (counts)`, value: 'correlation', unit: 'counts' });
+    if (pgAvail) list.push({ label: `Percent Good (%)`, value: 'percent_good', unit: '%' });
+
+    this.availableSpectrogramParams = list;
+
+    if (!this.availableSpectrogramParams.some((p) => p.value === this.selectedSpectrogramParam)) {
+      this.selectedSpectrogramParam = this.availableSpectrogramParams[0]?.value || 'speed';
+    }
+
+    if (!this.spectrogramDateRange || this.spectrogramDateRange.length === 0 || !this.spectrogramDateRange[0]) {
+      const firstDate = new Date(this.fullData[0].date);
+      const lastDate = new Date(this.fullData[this.fullData.length - 1].date);
+      this.spectrogramDateRange = [firstDate, lastDate];
+    }
+  }
+
+  onSpectrogramParamChange(): void {
+    this.spectrogramMinColor = null;
+    this.spectrogramMaxColor = null;
+    this.spectrogramAppliedMinColor = null;
+    this.spectrogramAppliedMaxColor = null;
+    this.spectrogramAutoColor = true;
+    this.renderSpectrogram();
+  }
+
+  onSpectrogramDateChange(): void {
+    this.renderSpectrogram();
+  }
+
+  onSpectrogramDateReset(): void {
+    if (this.fullData && this.fullData.length > 0) {
+      this.spectrogramDateRange = [
+        new Date(this.fullData[0].date),
+        new Date(this.fullData[this.fullData.length - 1].date),
+      ];
+    } else {
+      this.spectrogramDateRange = [];
+    }
+    this.renderSpectrogram();
+  }
+
+  onSpectrogramBinsChange(): void {
+    this.renderSpectrogram();
+  }
+
+  selectAllSpectrogramBins(): void {
+    this.selectedSpectrogramBins = [...this.availableBins];
+    this.renderSpectrogram();
+  }
+
+  clearAllSpectrogramBins(): void {
+    this.selectedSpectrogramBins = [];
+    const element = document.getElementById('spectrogramChart');
+    if (element) {
+      const inst = echarts.getInstanceByDom(element);
+      inst?.clear();
+    }
+  }
+
+  setSpectrogramYAxisMode(mode: 'bin' | 'depth'): void {
+    this.spectrogramYAxisMode = mode;
+    this.renderSpectrogram();
+  }
+
+  toggleSpectrogramOrientation(): void {
+    this.spectrogramInvertY = !this.spectrogramInvertY;
+    this.renderSpectrogram();
+  }
+
+  applySpectrogramColorRange(): void {
+    if (this.spectrogramMinColor != null && this.spectrogramMaxColor != null) {
+      if (this.spectrogramMinColor < this.spectrogramMaxColor) {
+        this.spectrogramAppliedMinColor = this.spectrogramMinColor;
+        this.spectrogramAppliedMaxColor = this.spectrogramMaxColor;
+        this.spectrogramAutoColor = false;
+        this.renderSpectrogram();
+      }
+    }
+  }
+
+  resetSpectrogramColorRange(): void {
+    this.spectrogramMinColor = null;
+    this.spectrogramMaxColor = null;
+    this.spectrogramAppliedMinColor = null;
+    this.spectrogramAppliedMaxColor = null;
+    this.spectrogramAutoColor = true;
+    this.renderSpectrogram();
+  }
+
+  renderSpectrogram(): void {
+    const element = document.getElementById('spectrogramChart');
+    if (!element) return;
+
+    if (!this.fullData || this.fullData.length === 0) {
+      return;
+    }
+
+    const existingInstance = echarts.getInstanceByDom(element);
+    if (existingInstance) {
+      existingInstance.dispose();
+    }
+
+    const chart = echarts.init(element);
+    this.spectrogramInstance = chart;
+    this.addChartInstance(chart, element);
+
+    const computedStyle = getComputedStyle(document.body);
+    const bgColor = computedStyle.getPropertyValue('--background-color').trim() || '#ffffff';
+    const mainText =
+      computedStyle.getPropertyValue('--font-color').trim() ||
+      computedStyle.getPropertyValue('--text-color').trim() ||
+      '#333333';
+    const subText =
+      computedStyle.getPropertyValue('--font-tertiary-color').trim() ||
+      'rgba(128, 128, 128, 0.25)';
+
+    // Date filtering
+    let filteredData = this.fullData;
+    if (
+      this.spectrogramDateRange &&
+      this.spectrogramDateRange.length === 2 &&
+      this.spectrogramDateRange[0] &&
+      this.spectrogramDateRange[1]
+    ) {
+      const startMs = new Date(this.spectrogramDateRange[0]).setHours(0, 0, 0, 0);
+      const endMs = new Date(this.spectrogramDateRange[1]).setHours(23, 59, 59, 999);
+      filteredData = this.fullData.filter((r) => {
+        const t = new Date(r.date).getTime();
+        return t >= startMs && t <= endMs;
+      });
+    }
+
+    if (filteredData.length === 0) {
+      chart.clear();
+      return;
+    }
+
+    const activeBins =
+      this.selectedSpectrogramBins && this.selectedSpectrogramBins.length > 0
+        ? this.selectedSpectrogramBins
+          .filter((b) => this.availableBins.includes(b))
+          .sort((a, b) => a - b)
+        : [...this.availableBins].sort((a, b) => a - b);
+
+    if (activeBins.length === 0) {
+      chart.clear();
+      return;
+    }
+
+    const yCategories: string[] = activeBins.map((b) => {
+      if (this.spectrogramYAxisMode === 'depth') {
+        const depth = this.binDepthsMap.get(b);
+        if (depth != null) {
+          return `${depth.toFixed(1)} m (Bin ${b})`;
+        }
+      }
+      return `Bin ${b}`;
+    });
+
+    const isRowBased = filteredData.some(
+      (r: any) =>
+        r['bin'] != null || r['bin_number'] != null || r['bin_no'] != null
+    );
+
+    const timeCategories: string[] = [];
+    const heatmapData: [number, number, number | null][] = [];
+    const paramKey = this.selectedSpectrogramParam;
+    const paramCfg =
+      this.SPECTROGRAM_PARAM_CONFIG[paramKey] ||
+      this.SPECTROGRAM_PARAM_CONFIG['speed'];
+    const paramUnit =
+      paramKey === 'speed' || paramKey === 'u' || paramKey === 'v' || paramKey === 'w'
+        ? this.units?.currentSpeed || paramCfg.defaultUnit
+        : paramKey === 'direction'
+          ? this.units?.currentDirection || paramCfg.defaultUnit
+          : paramCfg.defaultUnit;
+
+    let minVal: any = null;
+    let maxVal: any = null;
+
+    const normalizeDateStr = (raw: any): string => {
+      if (!raw) return '';
+      const d = new Date(raw);
+      return !isNaN(d.getTime()) ? d.toISOString() : String(raw);
+    };
+
+    if (isRowBased) {
+      const dateMap = new Map<string, Map<number, any>>();
+      filteredData.forEach((row) => {
+        const d = normalizeDateStr(row.date);
+        if (!dateMap.has(d)) dateMap.set(d, new Map());
+        const b = parseInt(
+          row['bin'] ?? row['bin_number'] ?? row['bin_no'] ?? row['bin_id'] ?? row['bin#'] ?? 1,
+          10
+        );
+        dateMap.get(d)!.set(b, row);
+      });
+
+      const sortedDates = Array.from(dateMap.keys()).sort((a, b) => {
+        const tA = new Date(a).getTime();
+        const tB = new Date(b).getTime();
+        return !isNaN(tA) && !isNaN(tB) ? tA - tB : a.localeCompare(b);
+      });
+
+      sortedDates.forEach((dStr, timeIdx) => {
+        timeCategories.push(dStr);
+        const binMap = dateMap.get(dStr)!;
+        activeBins.forEach((b, binIdx) => {
+          const row = binMap.get(b);
+          const val = row ? this.getBinParamValue(row, b, paramKey) : null;
+          if (val != null && !isNaN(val)) {
+            const roundedVal = +(val.toFixed(3));
+            heatmapData.push([timeIdx, binIdx, roundedVal]);
+          } else {
+            heatmapData.push([timeIdx, binIdx, null as any]);
+          }
+        });
+      });
+    } else {
+      const sortedRows = [...filteredData].sort((a, b) => {
+        const tA = new Date(a.date).getTime();
+        const tB = new Date(b.date).getTime();
+        return !isNaN(tA) && !isNaN(tB) ? tA - tB : 0;
+      });
+
+      sortedRows.forEach((row, timeIdx) => {
+        timeCategories.push(normalizeDateStr(row.date));
+        activeBins.forEach((b, binIdx) => {
+          const val = this.getBinParamValue(row, b, paramKey);
+          if (val != null && !isNaN(val)) {
+            const roundedVal = +(val.toFixed(3));
+            heatmapData.push([timeIdx, binIdx, roundedVal]);
+          } else {
+            heatmapData.push([timeIdx, binIdx, null as any]);
+          }
+        });
+      });
+    }
+
+    for (let i = 0; i < heatmapData.length; i++) {
+      const v = heatmapData[i][2];
+      if (v != null && !isNaN(v)) {
+        if (minVal === null || v < minVal) minVal = v;
+        if (maxVal === null || v > maxVal) maxVal = v;
+      }
+    }
+
+    let colorMin = 0;
+    let colorMax = 1;
+
+    if (
+      !this.spectrogramAutoColor &&
+      this.spectrogramAppliedMinColor != null &&
+      this.spectrogramAppliedMaxColor != null
+    ) {
+      colorMin = this.spectrogramAppliedMinColor;
+      colorMax = this.spectrogramAppliedMaxColor;
+    } else if (paramCfg.defaultMin != null && paramCfg.defaultMax != null) {
+      colorMin = paramCfg.defaultMin;
+      colorMax = paramCfg.defaultMax;
+    } else if (paramCfg.type === 'velocity') {
+      const vMin = minVal != null ? (minVal as number) : 0;
+      const vMax = maxVal != null ? (maxVal as number) : 0;
+      const absMax = Math.max(Math.abs(vMin), Math.abs(vMax), 0.1);
+      colorMin = -parseFloat(absMax.toFixed(2));
+      colorMax = parseFloat(absMax.toFixed(2));
+    } else {
+      colorMin = minVal != null ? parseFloat((minVal as number).toFixed(2)) : 0;
+      colorMax = maxVal != null ? parseFloat((maxVal as number).toFixed(2)) : 1;
+      if (colorMin === colorMax) colorMax = colorMin + 1;
+    }
+
+    let depthRangeStr = '';
+    const depths = activeBins
+      .map((b) => this.binDepthsMap.get(b))
+      .filter((d): d is number => d != null);
+    if (depths.length > 0) {
+      depthRangeStr = `${Math.min(...depths).toFixed(1)} m to ${Math.max(...depths).toFixed(1)} m`;
+    }
+
+    this.spectrogramStats = {
+      timeCount: timeCategories.length,
+      binCount: activeBins.length,
+      minVal,
+      maxVal,
+      unit: paramUnit,
+      depthRange: depthRangeStr,
+    };
+    this.cdr.detectChanges();
+
+    const speedUnit = this.units?.currentSpeed || 'm/s';
+    const showUV = paramKey === 'speed' || paramKey === 'direction';
+
+    const option: any = {
+      backgroundColor: 'transparent',
+      tooltip: {
+        position: 'top',
+        renderMode: 'html',
+        formatter: (params: any) => {
+          if (!params.data) return '';
+          const [tIdx, bIdx, val] = params.data;
+          const timeRaw = timeCategories[tIdx];
+          let formattedTime = timeRaw;
+          try {
+            const d = new Date(timeRaw);
+            if (!isNaN(d.getTime())) {
+              formattedTime = formatDate(
+                d,
+                this.dateFormat || 'yyyy-MM-dd HH:mm:ss',
+                'en-US',
+                this.timezone
+              );
+            }
+          } catch {
+            formattedTime = timeRaw;
+          }
+
+          const binNum = activeBins[bIdx];
+          const depthVal = this.binDepthsMap.get(binNum);
+          const depthLabel =
+            depthVal != null ? ` (Depth: <b>${depthVal.toFixed(2)} m</b>)` : '';
+
+          if (val == null || isNaN(val)) {
+            return `<div style="padding:4px 6px;font-family:inherit;min-width:180px;">
+              <div style="font-size:11px;color:#94a3b8;margin-bottom:2px;"><i class="pi pi-clock" style="font-size:10px;"></i> ${formattedTime}</div>
+              <div style="font-size:12px;font-weight:600;margin-bottom:4px;">Bin ${binNum}${depthLabel}</div>
+              <div style="font-size:12px;color:#94a3b8;display:flex;align-items:center;gap:6px;">
+                <span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:rgba(128,128,128,0.25);"></span>
+                <span>${paramCfg.name}: <i>No valid data</i></span>
+              </div>
+            </div>`;
+          }
+
+          let uvHtml = '';
+          if (showUV) {
+            let r: any = null;
+            if (isRowBased) {
+              r = filteredData.find(
+                (row) =>
+                  normalizeDateStr(row.date) === timeRaw &&
+                  parseInt(
+                    row['bin'] ?? row['bin_number'] ?? row['bin_no'] ?? 1,
+                    10
+                  ) === binNum
+              );
+            } else {
+              r = filteredData[tIdx];
+            }
+            if (r) {
+              const uVal = this.getBinParamValue(r, binNum, 'u');
+              const vVal = this.getBinParamValue(r, binNum, 'v');
+              if (uVal != null && vVal != null) {
+                uvHtml = `<div style="font-size:11px;color:#94a3b8;margin-top:4px;border-top:1px solid rgba(128,128,128,0.2);padding-top:3px;">
+                  U (East): <b>${uVal.toFixed(3)} ${speedUnit}</b> | V (North): <b>${vVal.toFixed(3)} ${speedUnit}</b>
+                </div>`;
+              }
+            }
+          }
+
+          return `<div style="padding:4px 6px;font-family:inherit;min-width:180px;">
+            <div style="font-size:11px;color:#94a3b8;margin-bottom:2px;"><i class="pi pi-clock" style="font-size:10px;"></i> ${formattedTime}</div>
+            <div style="font-size:12px;font-weight:600;margin-bottom:4px;">Bin ${binNum}${depthLabel}</div>
+            <div style="font-size:13px;display:flex;align-items:center;gap:6px;">
+              <span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${params.color};"></span>
+              <span>${paramCfg.name}: <b>${val != null ? val.toFixed(3) : 'N/A'}</b> ${paramUnit}</span>
+            </div>
+            ${uvHtml}
+          </div>`;
+        },
+      },
+      grid: {
+        left: '6%',
+        right: '105px',
+        top: '35px',
+        bottom: '65px',
+        containLabel: true,
+      },
+      xAxis: {
+        type: 'category',
+        data: timeCategories,
+        boundaryGap: true,
+        splitArea: { show: false },
+        axisLine: {
+          lineStyle: {
+            color: subText || 'rgba(128, 128, 128, 0.3)',
+          },
+        },
+        axisLabel: {
+          color: mainText,
+          fontSize: 10,
+          formatter: (val: string) => {
+            try {
+              const d = new Date(val);
+              if (isNaN(d.getTime())) return val;
+              return formatDate(d, 'dd MMM\nHH:mm', 'en-US', this.timezone);
+            } catch {
+              return val;
+            }
+          },
+        },
+        splitLine: {
+          show: true,
+          lineStyle: {
+            color: subText ? subText + '18' : 'rgba(128, 128, 128, 0.12)',
+            width: 0.5,
+          },
+        },
+      },
+      yAxis: {
+        type: 'category',
+        data: yCategories,
+        boundaryGap: true,
+        inverse: this.spectrogramInvertY,
+        axisLine: {
+          lineStyle: {
+            color: subText || 'rgba(128, 128, 128, 0.3)',
+          },
+        },
+        axisLabel: {
+          color: mainText,
+          fontSize: 10,
+        },
+        splitLine: {
+          show: true,
+          lineStyle: {
+            color: subText ? subText + '25' : 'rgba(128, 128, 128, 0.18)',
+            width: 0.6,
+          },
+        },
+      },
+      visualMap: {
+        min: colorMin,
+        max: colorMax,
+        calculable: true,
+        orient: 'vertical',
+        right: 15,
+        top: 'center',
+        inRange: {
+          color: paramCfg.palette,
+        },
+        outOfRange: {
+          color: ['rgba(128, 128, 128, 0.14)'],
+        },
+        text: [`${paramCfg.name}\n(${paramUnit})`, ''],
+        textGap: 10,
+        textStyle: {
+          color: mainText,
+          fontSize: 10,
+        },
+      },
+      dataZoom: [
+        {
+          type: 'slider',
+          xAxisIndex: 0,
+          filterMode: 'filter',
+          bottom: 8,
+          height: 22,
+          borderColor: 'transparent',
+          backgroundColor: 'rgba(128, 128, 128, 0.08)',
+          fillerColor: 'rgba(59, 130, 246, 0.25)',
+          handleStyle: {
+            color: '#3b82f6',
+            borderColor: '#2563eb',
+          },
+          textStyle: {
+            color: mainText,
+            fontSize: 9.5,
+          },
+        },
+        {
+          type: 'inside',
+          xAxisIndex: 0,
+          zoomOnMouseWheel: true,
+          moveOnMouseMove: true,
+        },
+        {
+          type: 'slider',
+          yAxisIndex: 0,
+          filterMode: 'filter',
+          right: 76,
+          width: 16,
+          borderColor: 'transparent',
+          backgroundColor: 'rgba(128, 128, 128, 0.08)',
+          fillerColor: 'rgba(59, 130, 246, 0.25)',
+          handleStyle: {
+            color: '#3b82f6',
+            borderColor: '#2563eb',
+          },
+          textStyle: {
+            color: mainText,
+            fontSize: 9.5,
+          },
+        },
+        {
+          type: 'inside',
+          yAxisIndex: 0,
+          zoomOnMouseWheel: true,
+          moveOnMouseMove: true,
+        },
+      ],
+      toolbox: {
+        feature: {
+          saveAsImage: {
+            title: 'Save Image',
+            name: `Spectrogram_${this.selectedFiles[0]?.file_name || 'ADCP'}_${paramCfg.name}`,
+            backgroundColor: bgColor || '#ffffff',
+            pixelRatio: 2,
+          },
+          dataZoom: {
+            title: {
+              zoom: 'Box Zoom',
+              back: 'Reset Zoom',
+            },
+          },
+          restore: {
+            title: 'Reset',
+          },
+        },
+        itemSize: 16,
+        iconStyle: {
+          borderColor: mainText,
+        },
+        emphasis: {
+          iconStyle: {
+            borderColor: '#0284c7',
+          },
+        },
+        top: 6,
+        right: 15,
+      },
+      series: [
+        {
+          name: paramCfg.name,
+          type: 'heatmap',
+          data: heatmapData,
+          progressive: 4000,
+          progressiveThreshold: 6000,
+          animation: heatmapData.length < 5000,
+          itemStyle: {
+            borderColor: 'rgba(128, 128, 128, 0.08)',
+            borderWidth: 0.5,
+          },
+          emphasis: {
+            itemStyle: {
+              shadowBlur: 6,
+              shadowColor: 'rgba(0, 0, 0, 0.5)',
+              borderColor: '#ffffff',
+              borderWidth: 1,
+            },
+          },
+        },
+      ],
+    };
+
+    chart.setOption(option, true);
+  }
+
+  // ==========================================
+  // PROGRESSIVE VECTOR DIAGRAM (PVD) ENGINE
+  // ==========================================
+
+  initProgressiveVector(): void {
+    if (this.availableBins.length > 0 && !this.availableBins.includes(this.selectedPvdBin)) {
+      this.selectedPvdBin = this.availableBins[0];
+    }
+    if (!this.pvdDateRange || this.pvdDateRange.length === 0 || !this.pvdDateRange[0]) {
+      if (this.fullData && this.fullData.length > 0) {
+        const firstDate = new Date(this.fullData[0].date);
+        const lastDate = new Date(this.fullData[this.fullData.length - 1].date);
+        this.pvdDateRange = [firstDate, lastDate];
+      }
+    }
+  }
+
+  computePvdTrajectory(): void {
+    let filteredData = this.fullData || [];
+    if (
+      this.pvdDateRange &&
+      this.pvdDateRange.length === 2 &&
+      this.pvdDateRange[0] &&
+      this.pvdDateRange[1]
+    ) {
+      const startMs = new Date(this.pvdDateRange[0]).setHours(0, 0, 0, 0);
+      const endMs = new Date(this.pvdDateRange[1]).setHours(23, 59, 59, 999);
+      filteredData = filteredData.filter((r) => {
+        const t = new Date(r.date).getTime();
+        return !isNaN(t) && t >= startMs && t <= endMs;
+      });
+    }
+
+    if (filteredData.length === 0) {
+      this.pvdPrecomputedPoints = [];
+      this.pvdSummary = null;
+      this.pvdCurrentPoint = null;
+      this.pvdAnimIndex = 0;
+      return;
+    }
+
+    const isRowBased = filteredData.some(
+      (r) => r['bin'] != null || r['bin_number'] != null || r['bin_no'] != null
+    );
+
+    let binRows: any[] = [];
+    if (isRowBased) {
+      binRows = filteredData.filter((r) => {
+        const b = parseInt(
+          r['bin'] ?? r['bin_number'] ?? r['bin_no'] ?? r['bin_id'] ?? r['bin#'] ?? 1,
+          10
+        );
+        return b === this.selectedPvdBin;
+      });
+    } else {
+      binRows = [...filteredData];
+    }
+
+    // Sort chronologically
+    binRows.sort((a, b) => {
+      const tA = new Date(a.date).getTime();
+      const tB = new Date(b.date).getTime();
+      return !isNaN(tA) && !isNaN(tB) ? tA - tB : 0;
+    });
+
+    const points: PvdDataPoint[] = [];
+    let prevTimeMs = 0;
+    let cumX_m = 0;
+    let cumY_m = 0;
+    const gapThresholdSec =
+      this.pvdGapThresholdHours > 0 ? this.pvdGapThresholdHours * 3600 : Infinity;
+    const scale = this.pvdUnit === 'km' ? 0.001 : 1;
+
+    for (let i = 0; i < binRows.length; i++) {
+      const row = binRows[i];
+      const d = new Date(row.date);
+      const timeMs = d.getTime();
+      if (isNaN(timeMs)) continue;
+
+      let spd = this.getBinParamValue(row, this.selectedPvdBin, 'speed');
+      let dir = this.getBinParamValue(row, this.selectedPvdBin, 'direction');
+      const rawU = this.getBinParamValue(row, this.selectedPvdBin, 'u_raw');
+      const rawV = this.getBinParamValue(row, this.selectedPvdBin, 'v_raw');
+
+      // Calculation fallback from U & V if speed or direction is missing
+      if (
+        (spd == null || isNaN(spd)) &&
+        rawU != null &&
+        rawV != null &&
+        !isNaN(rawU) &&
+        !isNaN(rawV)
+      ) {
+        spd = Math.sqrt(rawU * rawU + rawV * rawV);
+        dir = ((Math.atan2(rawU, rawV) * (180 / Math.PI)) % 360 + 360) % 360;
+      }
+
+      if (spd == null || isNaN(spd) || spd < 0) continue;
+      if (dir == null || isNaN(dir)) continue;
+
+      const normDir = (dir % 360 + 360) % 360;
+      const dirTo =
+        this.pvdDirectionConvention === 'FROM'
+          ? (normDir + 180) % 360
+          : normDir;
+      const rad = dirTo * (Math.PI / 180);
+      const u = spd * Math.sin(rad);
+      const v = spd * Math.cos(rad);
+      const spdKnots = spd * 1.94384;
+      const compassTo = this.getCompassHeading(dirTo);
+
+      let deltaT = 0;
+      let deltaX = 0;
+      let deltaY = 0;
+      let isGap = false;
+
+      if (points.length === 0) {
+        deltaT = 0;
+        deltaX = 0;
+        deltaY = 0;
+        cumX_m = 0;
+        cumY_m = 0;
+      } else {
+        deltaT = (timeMs - prevTimeMs) / 1000;
+        if (deltaT <= 0) continue; // Skip duplicate or non-advancing timestamps
+
+        if (deltaT > gapThresholdSec) {
+          isGap = true;
+          deltaX = 0;
+          deltaY = 0; // Do not integrate across large gap
+        } else {
+          deltaX = u * deltaT;
+          deltaY = v * deltaT;
+          cumX_m += deltaX;
+          cumY_m += deltaY;
+        }
+      }
+
+      prevTimeMs = timeMs;
+      const cumX = cumX_m * scale;
+      const cumY = cumY_m * scale;
+      const netDist = Math.sqrt(cumX * cumX + cumY * cumY);
+      const netBearing =
+        ((Math.atan2(cumX, cumY) * (180 / Math.PI)) % 360 + 360) % 360;
+
+      points.push({
+        index: points.length,
+        dateStr: String(row.date),
+        timeMs,
+        speed: +(spd.toFixed(3)),
+        speedKnots: +(spdKnots.toFixed(3)),
+        directionOrig: +(normDir.toFixed(1)),
+        directionTo: +(dirTo.toFixed(1)),
+        compassTo,
+        u: +(u.toFixed(4)),
+        v: +(v.toFixed(4)),
+        deltaT: Math.round(deltaT),
+        deltaX: +(deltaX.toFixed(2)),
+        deltaY: +(deltaY.toFixed(2)),
+        cumX_m: +(cumX_m.toFixed(2)),
+        cumY_m: +(cumY_m.toFixed(2)),
+        cumX: +(cumX.toFixed(3)),
+        cumY: +(cumY.toFixed(3)),
+        netDist: +(netDist.toFixed(3)),
+        netBearing: +(netBearing.toFixed(1)),
+        isGap,
+      });
+    }
+
+    this.pvdPrecomputedPoints = points;
+    if (points.length > 0) {
+      const first = points[0];
+      const last = points[points.length - 1];
+      const speeds = points.map((p) => p.speed);
+      const sumSpeed = speeds.reduce((acc, s) => acc + s, 0);
+      const meanSpeed = sumSpeed / speeds.length;
+      const maxSpeed = Math.max(...speeds);
+
+      this.pvdSummary = {
+        totalObs: points.length,
+        startTime: first.dateStr,
+        endTime: last.dateStr,
+        durationStr: this.formatPvdDuration(last.timeMs - first.timeMs),
+        meanSpeed: +(meanSpeed.toFixed(3)),
+        maxSpeed: +(maxSpeed.toFixed(3)),
+        netX: +(last.cumX.toFixed(3)),
+        netY: +(last.cumY.toFixed(3)),
+        netMagnitude: +(last.netDist.toFixed(3)),
+        netBearing: +(last.netBearing.toFixed(1)),
+        compassBearing: this.getCompassHeading(last.netBearing),
+        unit: this.pvdUnit,
+      };
+
+      if (this.pvdAnimIndex >= points.length || this.pvdAnimIndex === 0) {
+        this.pvdAnimIndex = points.length - 1;
+      }
+      this.pvdCurrentPoint = points[this.pvdAnimIndex];
+    } else {
+      this.pvdSummary = null;
+      this.pvdCurrentPoint = null;
+      this.pvdAnimIndex = 0;
+    }
+  }
+
+  samplePvdArrows(points: PvdDataPoint[]): any[] {
+    if (!this.pvdShowArrows || points.length === 0) return [];
+    const total = points.length;
+    const targetArrows = Math.min(30, Math.max(8, Math.floor(total / 10)));
+    const stride = Math.max(1, Math.floor(total / targetArrows));
+    const result: any[] = [];
+
+    for (let i = 0; i < total; i += stride) {
+      const p = points[i];
+      result.push([p.cumX, p.cumY, p.u, p.v, p.speed]);
+    }
+    if (total > 1 && (total - 1) % stride !== 0) {
+      const p = points[total - 1];
+      result.push([p.cumX, p.cumY, p.u, p.v, p.speed]);
+    }
+    return result;
+  }
+
+  renderProgressiveVector(): void {
+    const dom = document.getElementById('pvdChart');
+    if (!dom) return;
+
+    if (this.pvdChartInstance && !this.pvdChartInstance.isDisposed()) {
+      this.pvdChartInstance.dispose();
+    }
+    const chart = echarts.init(dom);
+    this.pvdChartInstance = chart;
+    this.addChartInstance(chart, dom);
+
+    this.computePvdTrajectory();
+
+    const points = this.pvdPrecomputedPoints;
+    if (points.length === 0) {
+      chart.clear();
+      this.cdr.detectChanges();
+      return;
+    }
+
+    const computedStyle = getComputedStyle(document.documentElement);
+    const mainText =
+      computedStyle.getPropertyValue('--font-color').trim() || '#334155';
+    const subText =
+      computedStyle.getPropertyValue('--secondary-font-color').trim() ||
+      '#64748b';
+    const bgColor =
+      computedStyle.getPropertyValue('--background-color').trim() || '#ffffff';
+
+    // Aspect ratio preservation (1:1 spatial distance)
+    const allX = points.map((p) => p.cumX);
+    const allY = points.map((p) => p.cumY);
+    allX.push(0);
+    allY.push(0);
+    const minX = Math.min(...allX);
+    const maxX = Math.max(...allX);
+    const minY = Math.min(...allY);
+    const maxY = Math.max(...allY);
+
+    const spanX = Math.max(maxX - minX, 0.1);
+    const spanY = Math.max(maxY - minY, 0.1);
+    const maxSpan = Math.max(spanX, spanY) * 1.15;
+    const midX = (minX + maxX) / 2;
+    const midY = (minY + maxY) / 2;
+
+    const xBoundMin = +(midX - maxSpan / 2).toFixed(2);
+    const xBoundMax = +(midX + maxSpan / 2).toFixed(2);
+    const yBoundMin = +(midY - maxSpan / 2).toFixed(2);
+    const yBoundMax = +(midY + maxSpan / 2).toFixed(2);
+
+    const currentSlice = points.slice(0, this.pvdAnimIndex + 1);
+    const trajectoryData = currentSlice.map((p) => [
+      p.cumX,
+      p.cumY,
+      p.speed,
+      p.index,
+    ]);
+    const arrowData = this.samplePvdArrows(currentSlice);
+    const headPoint = this.pvdCurrentPoint;
+    const headData = headPoint
+      ? [[headPoint.cumX, headPoint.cumY, headPoint.speed]]
+      : [];
+    const endPoint = currentSlice[currentSlice.length - 1];
+    const endData = endPoint ? [[endPoint.cumX, endPoint.cumY]] : [];
+    const netLineData =
+      this.pvdShowNetVector && endPoint
+        ? [
+          {
+            coords: [
+              [0, 0],
+              [endPoint.cumX, endPoint.cumY],
+            ],
+          },
+        ]
+        : [];
+
+    const minSpd = this.pvdSummary
+      ? +(this.pvdSummary.meanSpeed * 0.1).toFixed(2)
+      : 0;
+    const maxSpd = this.pvdSummary
+      ? Math.max(0.1, +(this.pvdSummary.maxSpeed).toFixed(2))
+      : 1;
+    const speedUnit = this.units?.currentSpeed || 'm/s';
+
+    const option: any = {
+      backgroundColor: 'transparent',
+      tooltip: {
+        trigger: 'item',
+        position: 'top',
+        renderMode: 'html',
+        formatter: (params: any) => {
+          if (!params.data) return '';
+
+          let ptIndex = -1;
+          if (
+            params.seriesId === 'pvd-trajectory' ||
+            params.seriesId === 'pvd-head'
+          ) {
+            ptIndex = Array.isArray(params.data) ? params.data[3] : -1;
+          } else if (params.seriesId === 'pvd-arrows') {
+            const cx = params.data[0];
+            const cy = params.data[1];
+            const found = this.pvdPrecomputedPoints.find(
+              (p) =>
+                Math.abs(p.cumX - cx) < 0.0001 && Math.abs(p.cumY - cy) < 0.0001
+            );
+            if (found) ptIndex = found.index;
+          } else if (params.seriesId === 'pvd-end') {
+            ptIndex = this.pvdAnimIndex;
+          } else if (params.seriesId === 'pvd-start') {
+            ptIndex = 0;
+          }
+
+          if (ptIndex < 0 || ptIndex >= this.pvdPrecomputedPoints.length) {
+            if (params.seriesName === 'Net Displacement Vector') {
+              const s = this.pvdSummary;
+              if (!s) return '';
+              return `<div style="padding:4px 8px;font-family:inherit;">
+                <div style="font-size:12px;font-weight:700;color:#ef4444;margin-bottom:3px;">Net Displacement Vector</div>
+                <div style="font-size:11px;">Magnitude: <b>${s.netMagnitude.toFixed(2)} ${s.unit}</b></div>
+                <div style="font-size:11px;">Bearing: <b>${s.netBearing.toFixed(1)}° (${s.compassBearing})</b></div>
+                <div style="font-size:11px;color:#94a3b8;">East: <b>${s.netX.toFixed(2)} ${s.unit}</b> | North: <b>${s.netY.toFixed(2)} ${s.unit}</b></div>
+              </div>`;
+            }
+            return '';
+          }
+
+          const p = this.pvdPrecomputedPoints[ptIndex];
+          let formattedTime = p.dateStr;
+          try {
+            const d = new Date(p.dateStr);
+            if (!isNaN(d.getTime())) {
+              formattedTime = formatDate(
+                d,
+                this.dateFormat || 'yyyy-MM-dd HH:mm:ss',
+                'en-US',
+                this.timezone
+              );
+            }
+          } catch { }
+
+          const gapBadge = p.isGap
+            ? `<div style="font-size:10.5px;color:#f59e0b;font-weight:600;margin-top:3px;background:rgba(245,158,11,0.12);padding:2px 4px;border-radius:3px;">
+                ⚠️ Data Gap (&gt;${this.pvdGapThresholdHours}h) - Displacement paused
+              </div>`
+            : '';
+
+          return `<div style="padding:5px 8px;font-family:inherit;min-width:210px;line-height:1.45;">
+            <div style="font-size:11px;color:#94a3b8;margin-bottom:2px;"><i class="pi pi-clock" style="font-size:10px;"></i> ${formattedTime} (Obs #${p.index + 1})</div>
+            <div style="font-size:12px;font-weight:700;border-bottom:1px solid rgba(128,128,128,0.2);padding-bottom:3px;margin-bottom:4px;">
+              Bin ${this.selectedPvdBin} Progressive Vector
+            </div>
+            <div style="font-size:11.5px;display:flex;justify-content:space-between;">
+              <span>Current Speed:</span> <b>${p.speed.toFixed(3)} m/s (${p.speedKnots.toFixed(2)} kn)</b>
+            </div>
+            <div style="font-size:11.5px;display:flex;justify-content:space-between;">
+              <span>Direction (${this.pvdDirectionConvention}):</span> <b>${p.directionTo.toFixed(1)}° (${p.compassTo})</b>
+            </div>
+            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">
+              East Velocity (U): <b>${p.u.toFixed(3)} m/s</b> | North (V): <b>${p.v.toFixed(3)} m/s</b>
+            </div>
+            <div style="font-size:11px;border-top:1px solid rgba(128,128,128,0.15);margin-top:4px;padding-top:3px;">
+              Interval &Delta;t: <b>${this.formatPvdDuration(p.deltaT * 1000)}</b> | Step: &Delta;E <b>${p.deltaX.toFixed(1)}m</b>, &Delta;N <b>${p.deltaY.toFixed(1)}m</b>
+            </div>
+            <div style="font-size:11.5px;font-weight:600;color:#0284c7;margin-top:3px;">
+              Cumul. East (X): <b>${p.cumX.toFixed(3)} ${this.pvdUnit}</b>
+            </div>
+            <div style="font-size:11.5px;font-weight:600;color:#0284c7;">
+              Cumul. North (Y): <b>${p.cumY.toFixed(3)} ${this.pvdUnit}</b>
+            </div>
+            <div style="font-size:11px;color:#64748b;margin-top:2px;">
+              Net Drift: <b>${p.netDist.toFixed(3)} ${this.pvdUnit}</b> @ <b>${p.netBearing.toFixed(1)}°</b>
+            </div>
+            ${gapBadge}
+          </div>`;
+        },
+      },
+      grid: {
+        left: '7%',
+        right: this.pvdColorMode === 'speed' ? '110px' : '6%',
+        top: '40px',
+        bottom: '65px',
+        containLabel: true,
+      },
+      xAxis: {
+        type: 'value',
+        name: `East (+) / West (-) Displacement (${this.pvdUnit})`,
+        nameLocation: 'middle',
+        nameGap: 30,
+        nameTextStyle: {
+          color: mainText,
+          fontSize: 11,
+          fontWeight: 600,
+        },
+        min: xBoundMin,
+        max: xBoundMax,
+        axisLine: {
+          onZero: true,
+          lineStyle: {
+            color: mainText,
+            width: 1.5,
+          },
+        },
+        axisLabel: {
+          color: mainText,
+          fontSize: 10,
+        },
+        splitLine: {
+          show: true,
+          lineStyle: {
+            color: subText ? subText + '25' : 'rgba(128, 128, 128, 0.18)',
+            width: 0.6,
+          },
+        },
+      },
+      yAxis: {
+        type: 'value',
+        name: `North (+) / South (-) Displacement (${this.pvdUnit})`,
+        nameLocation: 'middle',
+        nameGap: 38,
+        nameTextStyle: {
+          color: mainText,
+          fontSize: 11,
+          fontWeight: 600,
+        },
+        min: yBoundMin,
+        max: yBoundMax,
+        axisLine: {
+          onZero: true,
+          lineStyle: {
+            color: mainText,
+            width: 1.5,
+          },
+        },
+        axisLabel: {
+          color: mainText,
+          fontSize: 10,
+        },
+        splitLine: {
+          show: true,
+          lineStyle: {
+            color: subText ? subText + '25' : 'rgba(128, 128, 128, 0.18)',
+            width: 0.6,
+          },
+        },
+      },
+      visualMap:
+        this.pvdColorMode === 'speed'
+          ? {
+            show: true,
+            min: minSpd,
+            max: maxSpd,
+            dimension: 2,
+            orient: 'vertical',
+            right: 15,
+            top: 'center',
+            calculable: true,
+            inRange: {
+              color: [
+                '#313695',
+                '#4575b4',
+                '#74add1',
+                '#abd9e9',
+                '#e0f3f8',
+                '#ffffbf',
+                '#fee090',
+                '#fdae61',
+                '#f46d43',
+                '#d73027',
+                '#a50026',
+              ],
+            },
+            text: [`Speed\n(${speedUnit})`, ''],
+            textGap: 10,
+            textStyle: {
+              color: mainText,
+              fontSize: 10,
+            },
+          }
+          : null,
+      dataZoom: [
+        {
+          type: 'slider',
+          xAxisIndex: 0,
+          filterMode: 'none',
+          bottom: 8,
+          height: 20,
+          borderColor: 'transparent',
+          backgroundColor: 'rgba(128, 128, 128, 0.08)',
+          fillerColor: 'rgba(59, 130, 246, 0.25)',
+          handleStyle: {
+            color: '#3b82f6',
+            borderColor: '#2563eb',
+          },
+          textStyle: {
+            color: mainText,
+            fontSize: 9.5,
+          },
+        },
+        {
+          type: 'slider',
+          yAxisIndex: 0,
+          filterMode: 'none',
+          right: this.pvdColorMode === 'speed' ? 82 : 20,
+          width: 16,
+          borderColor: 'transparent',
+          backgroundColor: 'rgba(128, 128, 128, 0.08)',
+          fillerColor: 'rgba(59, 130, 246, 0.25)',
+          handleStyle: {
+            color: '#3b82f6',
+            borderColor: '#2563eb',
+          },
+          textStyle: {
+            color: mainText,
+            fontSize: 9.5,
+          },
+        },
+        {
+          type: 'inside',
+          xAxisIndex: 0,
+          zoomOnMouseWheel: true,
+          moveOnMouseMove: true,
+        },
+        {
+          type: 'inside',
+          yAxisIndex: 0,
+          zoomOnMouseWheel: true,
+          moveOnMouseMove: true,
+        },
+      ],
+      toolbox: {
+        feature: {
+          saveAsImage: {
+            title: 'Save Image',
+            name: `PVD_${this.selectedFiles[0]?.file_name || 'ADCP'}_Bin${this.selectedPvdBin}`,
+            backgroundColor: bgColor || '#ffffff',
+            pixelRatio: 2,
+          },
+          dataZoom: {
+            title: {
+              zoom: 'Box Zoom',
+              back: 'Reset Zoom',
+            },
+          },
+          restore: {
+            title: 'Reset',
+          },
+        },
+        itemSize: 16,
+        iconStyle: {
+          borderColor: mainText,
+        },
+        emphasis: {
+          iconStyle: {
+            borderColor: '#0284c7',
+          },
+        },
+        top: 6,
+        right: 15,
+      },
+      series: [
+        {
+          id: 'pvd-trajectory',
+          name: 'Progressive Trajectory',
+          type: 'line',
+          showSymbol: false,
+          data: trajectoryData,
+          lineStyle: {
+            width: 2.8,
+            color: this.pvdColorMode === 'uniform' ? '#0ea5e9' : undefined,
+          },
+          z: 5,
+        },
+        {
+          id: 'pvd-arrows',
+          name: 'Flow Direction',
+          type: 'custom',
+          renderItem: (params: any, api: any) => {
+            const pt = api.coord([api.value(0), api.value(1)]);
+            const u = api.value(2);
+            const v = api.value(3);
+            const spd = Math.sqrt(u * u + v * v);
+            if (spd < 0.005) return null;
+
+            // In screen pixels: +u is right (+X), +v is up (-Y)
+            const angle = Math.atan2(-v, u);
+            const arrowLen = 13;
+            const wingLen = 5.5;
+
+            const tipX = pt[0] + arrowLen * 0.5 * Math.cos(angle);
+            const tipY = pt[1] + arrowLen * 0.5 * Math.sin(angle);
+            const tailX = pt[0] - arrowLen * 0.5 * Math.cos(angle);
+            const tailY = pt[1] - arrowLen * 0.5 * Math.sin(angle);
+
+            const leftWingX = tipX - wingLen * Math.cos(angle - Math.PI / 6);
+            const leftWingY = tipY - wingLen * Math.sin(angle - Math.PI / 6);
+            const rightWingX = tipX - wingLen * Math.cos(angle + Math.PI / 6);
+            const rightWingY = tipY - wingLen * Math.sin(angle + Math.PI / 6);
+
+            const arrowColor =
+              this.pvdColorMode === 'uniform'
+                ? '#f59e0b'
+                : 'rgba(255, 255, 255, 0.95)';
+            const arrowStroke = 'rgba(0, 0, 0, 0.6)';
+
+            return {
+              type: 'group',
+              children: [
+                {
+                  type: 'line',
+                  shape: { x1: tailX, y1: tailY, x2: tipX, y2: tipY },
+                  style: {
+                    stroke: arrowColor,
+                    lineWidth: 2,
+                    lineCap: 'round',
+                  },
+                },
+                {
+                  type: 'polygon',
+                  shape: {
+                    points: [
+                      [tipX, tipY],
+                      [leftWingX, leftWingY],
+                      [rightWingX, rightWingY],
+                    ],
+                  },
+                  style: {
+                    fill: arrowColor,
+                    stroke: arrowStroke,
+                    lineWidth: 0.5,
+                  },
+                },
+              ],
+            };
+          },
+          data: arrowData,
+          z: 12,
+        },
+        {
+          id: 'pvd-start',
+          name: 'Start Point',
+          type: 'scatter',
+          data: [[0, 0]],
+          symbol: 'circle',
+          symbolSize: 13,
+          itemStyle: {
+            color: '#10b981',
+            borderColor: '#ffffff',
+            borderWidth: 2,
+          },
+          label: {
+            show: true,
+            formatter: 'Start (0,0)',
+            position: 'top',
+            color: mainText,
+            fontWeight: 700,
+            fontSize: 11,
+          },
+          z: 15,
+        },
+        {
+          id: 'pvd-end',
+          name: 'Current End',
+          type: 'scatter',
+          data: endData,
+          symbol: 'circle',
+          symbolSize: 14,
+          itemStyle: {
+            color: '#ef4444',
+            borderColor: '#ffffff',
+            borderWidth: 2,
+          },
+          label: {
+            show: true,
+            formatter: 'End',
+            position: 'top',
+            color: '#ef4444',
+            fontWeight: 700,
+            fontSize: 11,
+          },
+          z: 15,
+        },
+        {
+          id: 'pvd-head',
+          name: 'Active Observation',
+          type: 'effectScatter',
+          data: headData,
+          rippleEffect: {
+            brushType: 'stroke',
+            scale: 3,
+          },
+          itemStyle: {
+            color: '#f59e0b',
+            shadowBlur: 8,
+            shadowColor: '#f59e0b',
+          },
+          z: 16,
+        },
+        {
+          id: 'pvd-net-vector',
+          name: 'Net Displacement Vector',
+          type: 'lines',
+          coordinateSystem: 'cartesian2d',
+          polyline: true,
+          data: netLineData,
+          lineStyle: {
+            type: 'dashed',
+            color: 'rgba(239, 68, 68, 0.7)',
+            width: 2,
+          },
+          z: 6,
+        },
+      ],
+    };
+
+    chart.setOption(option, true);
+    this.cdr.detectChanges();
+  }
+
+  updatePvdAnimationView(): void {
+    if (this.pvdPrecomputedPoints.length === 0) return;
+    const currentSlice = this.pvdPrecomputedPoints.slice(
+      0,
+      this.pvdAnimIndex + 1
+    );
+    this.pvdCurrentPoint = this.pvdPrecomputedPoints[this.pvdAnimIndex] || null;
+
+    if (this.pvdChartInstance && !this.pvdChartInstance.isDisposed()) {
+      const trajectoryData = currentSlice.map((p) => [
+        p.cumX,
+        p.cumY,
+        p.speed,
+        p.index,
+      ]);
+      const arrowData = this.samplePvdArrows(currentSlice);
+      const headData = this.pvdCurrentPoint
+        ? [
+          [
+            this.pvdCurrentPoint.cumX,
+            this.pvdCurrentPoint.cumY,
+            this.pvdCurrentPoint.speed,
+          ],
+        ]
+        : [];
+      const endPoint = currentSlice[currentSlice.length - 1];
+      const endData = endPoint ? [[endPoint.cumX, endPoint.cumY]] : [];
+      const netLineData =
+        this.pvdShowNetVector && endPoint
+          ? [
+            {
+              coords: [
+                [0, 0],
+                [endPoint.cumX, endPoint.cumY],
+              ],
+            },
+          ]
+          : [];
+
+      this.pvdChartInstance.setOption(
+        {
+          series: [
+            {
+              id: 'pvd-trajectory',
+              data: trajectoryData,
+            },
+            {
+              id: 'pvd-arrows',
+              data: arrowData,
+            },
+            {
+              id: 'pvd-head',
+              data: headData,
+            },
+            {
+              id: 'pvd-end',
+              data: endData,
+            },
+            {
+              id: 'pvd-net-vector',
+              data: netLineData,
+            },
+          ],
+        },
+        false
+      );
+    }
+    this.cdr.detectChanges();
+  }
+
+  togglePvdAnimation(): void {
+    if (this.pvdIsPlaying) {
+      this.pausePvdAnimation();
+    } else {
+      this.playPvdAnimation();
+    }
+  }
+
+  playPvdAnimation(): void {
+    if (this.pvdPrecomputedPoints.length === 0) return;
+    if (this.pvdAnimIndex >= this.pvdPrecomputedPoints.length - 1) {
+      this.pvdAnimIndex = 0;
+    }
+    this.pvdIsPlaying = true;
+    this.stopPvdAnimTimer();
+
+    const total = this.pvdPrecomputedPoints.length;
+    const fps = 25;
+    const targetDurationSec = 12;
+    const totalFrames = fps * targetDurationSec;
+    const baseStep = Math.max(1, Math.round(total / totalFrames));
+
+    this.pvdAnimTimer = setInterval(() => {
+      const step = Math.max(1, Math.round(baseStep * this.pvdAnimSpeed));
+      this.pvdAnimIndex += step;
+      if (this.pvdAnimIndex >= total - 1) {
+        this.pvdAnimIndex = total - 1;
+        this.pausePvdAnimation();
+      }
+      this.updatePvdAnimationView();
+    }, 1000 / fps);
+  }
+
+  pausePvdAnimation(): void {
+    this.pvdIsPlaying = false;
+    this.stopPvdAnimTimer();
+  }
+
+  stopPvdAnimTimer(): void {
+    if (this.pvdAnimTimer) {
+      clearInterval(this.pvdAnimTimer);
+      this.pvdAnimTimer = null;
+    }
+  }
+
+  resetPvdAnimation(): void {
+    this.pausePvdAnimation();
+    this.pvdAnimIndex = 0;
+    this.updatePvdAnimationView();
+  }
+
+  showFullPvdAnimation(): void {
+    this.pausePvdAnimation();
+    this.pvdAnimIndex = Math.max(0, this.pvdPrecomputedPoints.length - 1);
+    this.updatePvdAnimationView();
+  }
+
+  onPvdScrubberChange(event: any): void {
+    const val = parseInt(event.target.value, 10);
+    if (!isNaN(val) && val >= 0 && val < this.pvdPrecomputedPoints.length) {
+      this.pvdAnimIndex = val;
+      this.updatePvdAnimationView();
+    }
+  }
+
+  setPvdAnimSpeed(speed: number): void {
+    this.pvdAnimSpeed = speed;
+    if (this.pvdIsPlaying) {
+      this.playPvdAnimation();
+    }
+  }
+
+  onPvdBinChange(): void {
+    this.pausePvdAnimation();
+    this.pvdAnimIndex = 0;
+    this.renderProgressiveVector();
+  }
+
+  onPvdDateChange(): void {
+    this.pausePvdAnimation();
+    this.pvdAnimIndex = 0;
+    this.renderProgressiveVector();
+  }
+
+  onPvdDateReset(): void {
+    if (this.fullData && this.fullData.length > 0) {
+      this.pvdDateRange = [
+        new Date(this.fullData[0].date),
+        new Date(this.fullData[this.fullData.length - 1].date),
+      ];
+    } else {
+      this.pvdDateRange = [];
+    }
+    this.pausePvdAnimation();
+    this.pvdAnimIndex = 0;
+    this.renderProgressiveVector();
+  }
+
+  setPvdPresetRange(preset: 'all' | '12h' | '24h' | '48h'): void {
+    if (!this.fullData || this.fullData.length === 0) return;
+    const start = new Date(this.fullData[0].date);
+    if (preset === 'all') {
+      const end = new Date(this.fullData[this.fullData.length - 1].date);
+      this.pvdDateRange = [start, end];
+    } else {
+      const hours = preset === '12h' ? 12.4 : preset === '24h' ? 24.8 : 48;
+      const end = new Date(start.getTime() + hours * 3600 * 1000);
+      this.pvdDateRange = [start, end];
+    }
+    this.pausePvdAnimation();
+    this.pvdAnimIndex = 0;
+    this.renderProgressiveVector();
+  }
+
+  setPvdDirectionConvention(conv: 'TO' | 'FROM'): void {
+    if (this.pvdDirectionConvention === conv) return;
+    this.pvdDirectionConvention = conv;
+    this.renderProgressiveVector();
+  }
+
+  setPvdColorMode(mode: 'speed' | 'uniform'): void {
+    if (this.pvdColorMode === mode) return;
+    this.pvdColorMode = mode;
+    this.renderProgressiveVector();
+  }
+
+  setPvdUnit(unit: 'km' | 'm'): void {
+    if (this.pvdUnit === unit) return;
+    this.pvdUnit = unit;
+    this.renderProgressiveVector();
+  }
+
+  togglePvdArrows(): void {
+    this.pvdShowArrows = !this.pvdShowArrows;
+    this.renderProgressiveVector();
+  }
+
+  togglePvdNetVector(): void {
+    this.pvdShowNetVector = !this.pvdShowNetVector;
+    this.renderProgressiveVector();
+  }
+
+  onPvdGapThresholdChange(): void {
+    this.renderProgressiveVector();
+  }
+
+  exportPvdCsv(): void {
+    if (!this.pvdPrecomputedPoints || this.pvdPrecomputedPoints.length === 0) {
+      this.toast.error('No progressive vector data available to export');
+      return;
+    }
+
+    const headers = [
+      'Timestamp',
+      'Current_Speed_m_s',
+      'Current_Speed_knots',
+      'Current_Direction_deg',
+      'Direction_Convention',
+      'East_Velocity_U_m_s',
+      'North_Velocity_V_m_s',
+      'Time_Interval_sec',
+      'Incremental_East_m',
+      'Incremental_North_m',
+      'Cumulative_East_m',
+      'Cumulative_North_m',
+      'Cumulative_East_km',
+      'Cumulative_North_km',
+      'Net_Distance_km',
+      'Net_Bearing_deg',
+      'Data_Gap_Flag',
+    ];
+
+    const rows = this.pvdPrecomputedPoints.map((p) => [
+      `"${p.dateStr}"`,
+      p.speed.toFixed(3),
+      p.speedKnots.toFixed(3),
+      p.directionOrig.toFixed(1),
+      `"${this.pvdDirectionConvention}"`,
+      p.u.toFixed(4),
+      p.v.toFixed(4),
+      p.deltaT,
+      p.deltaX.toFixed(2),
+      p.deltaY.toFixed(2),
+      p.cumX_m.toFixed(2),
+      p.cumY_m.toFixed(2),
+      (p.cumX_m / 1000).toFixed(4),
+      (p.cumY_m / 1000).toFixed(4),
+      (p.netDist * (this.pvdUnit === 'km' ? 1 : 0.001)).toFixed(4),
+      p.netBearing.toFixed(1),
+      p.isGap ? 'YES' : 'NO',
+    ]);
+
+    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join(
+      '\r\n'
+    );
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const fileName = `PVD_${this.selectedFiles[0]?.file_name || 'ADCP'}_Bin${this.selectedPvdBin
+      }_${this.pvdDirectionConvention}.csv`;
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', fileName);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    this.toast.success('Progressive Vector CSV exported successfully');
+  }
+
+  formatPvdDuration(ms: number): string {
+    const totalSec = Math.floor(Math.abs(ms) / 1000);
+    const days = Math.floor(totalSec / 86400);
+    const hours = Math.floor((totalSec % 86400) / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    if (days > 0) return `${days}d ${hours}h ${mins}m`;
+    if (hours > 0) return `${hours}h ${mins}m`;
+    return `${mins}m`;
+  }
+
+  getCompassHeading(deg: number): string {
+    if (deg == null || isNaN(deg)) return '';
+    const directions = [
+      'N',
+      'NNE',
+      'NE',
+      'ENE',
+      'E',
+      'ESE',
+      'SE',
+      'SSE',
+      'S',
+      'SSW',
+      'SW',
+      'WSW',
+      'W',
+      'WNW',
+      'NW',
+      'NNW',
+    ];
+    const index = Math.round(((deg % 360 + 360) % 360) / 22.5) % 16;
+    return directions[index];
   }
 }
