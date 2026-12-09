@@ -5,7 +5,8 @@ export type IssueType =
   | 'trend'
   | 'gap'
   | 'missing_role'
-  | 'invalid_role';
+  | 'invalid_role'
+  | 'tilt';
 
 export type IssueSeverity = 'low' | 'medium' | 'high';
 
@@ -17,7 +18,8 @@ export type ParameterCategory =
   | 'direction'
   | 'water_level'
   | 'gap'
-  | 'role';
+  | 'role'
+  | 'tilt';
 
 export interface BinIssueDetail {
   binKey: string;
@@ -63,10 +65,10 @@ export interface QualityIssue {
   rowIndex: number; // 1-based original row index
   rawRowRef: any; // direct reference to the row object
   timestamp: string;
-  primaryType: 'spike' | 'drop' | 'trend' | 'gap' | 'missing_role' | 'invalid_role';
+  primaryType: 'spike' | 'drop' | 'trend' | 'gap' | 'missing_role' | 'invalid_role' | 'tilt';
   severity: IssueSeverity;
   description: string;
-  paramCategory?: 'speed' | 'direction' | 'water_level' | 'gap' | 'role' | 'other';
+  paramCategory?: 'speed' | 'direction' | 'water_level' | 'gap' | 'role' | 'tilt' | 'other';
   binIssues?: BinIssueDetail[];
   gapIssue?: TimestampGapDetail;
   roleIssue?: RoleIssueDetail;
@@ -87,6 +89,7 @@ export interface QualitySummary {
   speedIssuesCount: number;
   directionIssuesCount: number;
   waterLevelIssuesCount: number;
+  tiltIssuesCount: number;
   otherIssuesCount: number;
   recordsToKeep: number;
   recordsToRemove: number;
@@ -101,6 +104,8 @@ export interface QualityConfig {
   directionSpikeThreshold: number; // minimum angular difference in degrees (e.g. 60)
   waterLevelSpikeThreshold: number; // minimum meters jump (e.g. 0.5m)
   gapMultiplier: number; // e.g. 2.5x expected interval to flag gap
+  tiltWarningThreshold: number; // degrees (e.g. 15°)
+  tiltBadThreshold: number; // degrees (e.g. 20°)
   invalidRolePlaceholders: string[];
 }
 
@@ -111,6 +116,8 @@ export const DEFAULT_QUALITY_CONFIG: QualityConfig = {
   directionSpikeThreshold: 60.0,
   waterLevelSpikeThreshold: 0.5,
   gapMultiplier: 2.5,
+  tiltWarningThreshold: 15.0,
+  tiltBadThreshold: 20.0,
   invalidRolePlaceholders: [
     'null',
     'nil',

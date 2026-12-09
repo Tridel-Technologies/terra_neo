@@ -366,13 +366,39 @@
         </div>
         <div *ngIf="activePrfMetadata as meta"
           style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; padding: 6px 12px; border-radius: 8px; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.25);">
-          <span><strong>{{ meta.serialNumber || 'ADCP' }}</strong> ({{ meta.headFrequencyKhz }} kHz · {{ meta.coordSystem }})</span>
+          <span><strong>{{ meta.serialNumber || 'ADCP' }}</strong> ({{ meta.headFrequencyKhz }} kHz · {{
+            meta.coordSystem }})</span>
           <span>| Bins: {{ meta.nBins }} × {{ meta.binInterval }}m (Blank {{ meta.blankSpace }}m)</span>
           <span>| Profiles: {{ meta.currentRecordCount }}</span>
           <span *ngIf="meta.hasWaveData" style="color: #0284c7; font-weight: 600;">
             | 🌊 Wave Bursts: {{ meta.waveBurstCount }} ({{ meta.waveSamplingRateHz }} Hz)
           </span>
           <span *ngIf="!meta.hasWaveData" style="opacity: 0.7;">| No Wave Bursts</span>
+        </div>
+        <div *ngIf="activeArgMetadata as argMeta"
+          style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; padding: 6px 12px; border-radius: 8px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.25);">
+          <span><strong>{{ argMeta.metadata.instrumentModel }}</strong> ({{ argMeta.metadata.serialNumber }} · FW {{ argMeta.metadata.firmwareVersion }} · {{ argMeta.metadata.coordSystem }})</span>
+          <span>| Bins: {{ argMeta.metadata.nBins }} × {{ argMeta.metadata.binInterval }}m (Blank {{ argMeta.metadata.blankSpace }}m)</span>
+          <span>| Valid: <b>{{ argMeta.summary.validRecords }}</b> | Skipped: <b>{{ argMeta.summary.skippedRecords }}</b> | Checksum Err: <b>{{ argMeta.summary.checksumErrors }}</b></span>
+          <span>| Columns: <b>{{ argMeta.columns.length }}</b></span>
+          <button type="button" (click)="showArgAnalysisSummary = !showArgAnalysisSummary"
+            style="padding: 3px 9px; border-radius: 6px; border: 1px solid rgba(16,185,129,0.4); background: transparent; color: inherit; font-size: 11px; font-weight: 600; cursor: pointer;">
+            {{ showArgAnalysisSummary ? 'Hide Summary' : 'Analysis Summary' }}
+          </button>
+        </div>
+        <div *ngIf="activeArgMetadata as argMeta" [hidden]="!showArgAnalysisSummary"
+          style="width: 100%; margin-top: 6px; padding: 10px 14px; border-radius: 8px; background: var(--background-secondary); border: 1px solid var(--border-color, rgba(128,128,128,0.25)); font-size: 12px; line-height: 1.55;">
+          <div><b>Time Coverage:</b> {{ argMeta.capabilities.startIso }} → {{ argMeta.capabilities.endIso }} ({{ argMeta.capabilities.durationHours }}h · Interval: {{ argMeta.capabilities.samplingIntervalSec }}s · Gaps: {{ argMeta.capabilities.gapCount }})</div>
+          <div><b>Supported Analyses:</b> {{ argMeta.capabilities.supportedFeatures.join(' • ') }}</div>
+          <div *ngIf="argMeta.capabilities.unsupportedFeatures.length > 0">
+            <b>Unsupported:</b>
+            <span *ngFor="let u of argMeta.capabilities.unsupportedFeatures; let last = last">
+              {{ u.feature }} (<i>{{ u.reason }}</i>){{ last ? '' : '; ' }}
+            </span>
+          </div>
+          <div *ngIf="argMeta.capabilities.keyObservations.length > 0">
+            <b>Observations:</b> {{ argMeta.capabilities.keyObservations.join(' | ') }}
+          </div>
         </div>
         <div *ngIf="hasWaveData" style="display: inline-flex; gap: 6px; margin-left: auto;">
           <button type="button" (click)="uploadViewMode = 'current'"
@@ -540,7 +566,7 @@
         <input type="file" autocomplete="off" data-1p-ignore="true" data-lpignore="true" style="
             background-color: var(--button-bg);
             color: var(--button-text-color);
-          " id="fileUpload" accept=".xlsx, .xls, .csv, .nmea, .prf" (change)="onFilesSelected($event)" multiple
+          " id="fileUpload" accept=".xlsx, .xls, .csv, .nmea, .prf, .arg" (change)="onFilesSelected($event)" multiple
           [attr.webkitdirectory]="allowFolderUpload ? '' : null" />
         <label for="fileUpload">📁 Upload File</label>
 

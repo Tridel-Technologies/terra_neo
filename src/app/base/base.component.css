@@ -7,7 +7,7 @@
 }
 
 .bodyy {
-  height: 93%;
+  height: calc(100% - 60px);
   width: 100%;
   /* background-color: ; */
 }
@@ -17,9 +17,11 @@
   justify-content: center;
   margin-top: 2px;
   margin-bottom: 2px;
-  left: 45%;
+  left: 50%;
+  transform: translateX(-50%);
   top: 60px;
   position: absolute;
+  z-index: 9999;
 }
 
 .card {

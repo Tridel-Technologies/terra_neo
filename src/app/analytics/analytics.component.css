@@ -547,6 +547,11 @@ tr.temp-highlight td {
     justify-content: center;
 }
 
+:host-context([data-theme="dark"]) .date-picker {
+    background-color: var(--background-secondary);
+    color: var(--font-color);
+}
+
 ::ng-deep .custom-date-input .p-datepicker-input {
     width: 220px !important;
 }
@@ -851,9 +856,84 @@ tr.temp-highlight td {
 .spectrogram-container {
     display: flex;
     flex-direction: column;
+    align-items: stretch;
     gap: 16px;
+    width: auto;
+    height: auto !important;
+    min-height: 600px;
+    box-sizing: border-box;
+}
+
+.stats-charts-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    gap: 18px;
     width: 100%;
-    min-height: 640px;
+    box-sizing: border-box;
+}
+
+@media (max-width: 1200px) {
+    .stats-charts-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.stats-chart-card {
+    background-color: var(--background-secondary);
+    border: 1px solid var(--border-color, rgba(128, 128, 128, 0.22));
+    border-radius: 10px;
+    padding: 12px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.stats-table-card {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--border-color, rgba(128, 128, 128, 0.22));
+    border-radius: 10px;
+    background-color: var(--background-color);
+    box-sizing: border-box;
+}
+
+.stats-summary-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.stats-summary-table th {
+    background-color: var(--background-secondary);
+    color: var(--font-color);
+    font-weight: 700;
+    padding: 10px 12px;
+    text-align: right;
+    border-bottom: 1px solid var(--border-color, rgba(128, 128, 128, 0.25));
+    white-space: nowrap;
+}
+
+.stats-summary-table th:first-child,
+.stats-summary-table th:nth-child(2) {
+    text-align: left;
+}
+
+.stats-summary-table td {
+    padding: 8px 12px;
+    text-align: right;
+    color: var(--font-color);
+    border-bottom: 1px solid var(--border-color, rgba(128, 128, 128, 0.14));
+    white-space: nowrap;
+}
+
+.stats-summary-table td:first-child,
+.stats-summary-table td:nth-child(2) {
+    text-align: left;
+}
+
+.stats-summary-table tbody tr:nth-child(even) {
+    background-color: var(--background-secondary);
 }
 
 .spectrogram-header {
@@ -877,6 +957,10 @@ tr.temp-highlight td {
     display: flex;
     align-items: center;
     gap: 8px;
+}
+
+:host ::ng-deep .spectrogram-control-group .p-datepicker-input {
+    padding-right: 2.25rem !important;
 }
 
 .spectrogram-control-label {

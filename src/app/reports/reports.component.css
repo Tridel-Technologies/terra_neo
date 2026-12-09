@@ -50,6 +50,10 @@
   color: var(--main-text);
 }
 
+:host-context([data-theme="dark"]) .view {
+  background-color: var(--background-secondary);
+}
+
 .tablecontainer {
   height: 98%;
   width: 80%;
@@ -106,11 +110,16 @@
 /* Paginator Container */
 ::ng-deep .p-paginator {
   background-color: var(--tablebgcolor) !important;
-  color: #333 !important;
+  color: var(--font-color) !important;
   border-top: 1px solid #bdddfc;
   box-shadow: inset 0 2px 8px rgba(189, 221, 252, 0.4);
   border-radius: 0 0 20px 20px;
   padding: 20px;
+}
+
+:host-context([data-theme="dark"]) ::ng-deep .p-paginator {
+  border-top-color: var(--border-color);
+  box-shadow: none;
 }
 
 /* Paginator Buttons */
@@ -132,7 +141,7 @@
 
 /* Current Page Report Text */
 ::ng-deep .p-paginator-current {
-  color: #666 !important;
+  color: var(--font-secondary-color) !important;
   font-weight: 500;
 }
 

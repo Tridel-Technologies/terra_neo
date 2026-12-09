@@ -686,6 +686,11 @@ const createFolderAndFile = async (req, res) => {
         fileType = "awac";
       } else if (combinedSampleRows.some((r) => r?.type === "spc")) {
         fileType = "spc";
+      } else if (
+        combinedSampleRows.some((r) => r?.type === "arg") ||
+        String(fname || "").toLowerCase().endsWith(".arg")
+      ) {
+        fileType = "arg";
       }
 
       const fileMeta =
@@ -1205,9 +1210,9 @@ const addNewRow = async (req, res) => {
       tide !== undefined && tide !== null && tide !== "" && !isNaN(tide)
         ? parseFloat(tide)
         : pressure !== undefined &&
-            pressure !== null &&
-            pressure !== "" &&
-            !isNaN(pressure)
+          pressure !== null &&
+          pressure !== "" &&
+          !isNaN(pressure)
           ? parseFloat(pressure)
           : null;
 
@@ -1225,22 +1230,22 @@ const addNewRow = async (req, res) => {
       speed !== undefined && speed !== null && speed !== "" && !isNaN(speed)
         ? parseFloat(speed)
         : req.body[binSpeedKey] !== undefined &&
-            req.body[binSpeedKey] !== null &&
-            req.body[binSpeedKey] !== "" &&
-            !isNaN(req.body[binSpeedKey])
+          req.body[binSpeedKey] !== null &&
+          req.body[binSpeedKey] !== "" &&
+          !isNaN(req.body[binSpeedKey])
           ? parseFloat(req.body[binSpeedKey])
           : null;
 
     const rawDir =
       direction !== undefined &&
-      direction !== null &&
-      direction !== "" &&
-      !isNaN(direction)
+        direction !== null &&
+        direction !== "" &&
+        !isNaN(direction)
         ? parseFloat(direction)
         : req.body[binDirKey] !== undefined &&
-            req.body[binDirKey] !== null &&
-            req.body[binDirKey] !== "" &&
-            !isNaN(req.body[binDirKey])
+          req.body[binDirKey] !== null &&
+          req.body[binDirKey] !== "" &&
+          !isNaN(req.body[binDirKey])
           ? parseFloat(req.body[binDirKey])
           : null;
 
@@ -1392,27 +1397,27 @@ const updateData = async (req, res) => {
 
         const speedVal =
           item.speed !== undefined &&
-          item.speed !== null &&
-          item.speed !== "" &&
-          !isNaN(item.speed)
+            item.speed !== null &&
+            item.speed !== "" &&
+            !isNaN(item.speed)
             ? parseFloat(item.speed)
             : item[binSpeedKey] !== undefined &&
-                item[binSpeedKey] !== null &&
-                item[binSpeedKey] !== "" &&
-                !isNaN(item[binSpeedKey])
+              item[binSpeedKey] !== null &&
+              item[binSpeedKey] !== "" &&
+              !isNaN(item[binSpeedKey])
               ? parseFloat(item[binSpeedKey])
               : null;
 
         const dirVal =
           item.direction !== undefined &&
-          item.direction !== null &&
-          item.direction !== "" &&
-          !isNaN(item.direction)
+            item.direction !== null &&
+            item.direction !== "" &&
+            !isNaN(item.direction)
             ? parseFloat(item.direction)
             : item[binDirKey] !== undefined &&
-                item[binDirKey] !== null &&
-                item[binDirKey] !== "" &&
-                !isNaN(item[binDirKey])
+              item[binDirKey] !== null &&
+              item[binDirKey] !== "" &&
+              !isNaN(item[binDirKey])
               ? parseFloat(item[binDirKey])
               : null;
 
@@ -2202,8 +2207,8 @@ const processFileHandler = async (req, res) => {
     const binsToProcess =
       Array.isArray(selected_bins) && selected_bins.length > 0
         ? selected_bins
-            .map((b) => parseInt(b, 10))
-            .filter((b) => !isNaN(b) && b > 0)
+          .map((b) => parseInt(b, 10))
+          .filter((b) => !isNaN(b) && b > 0)
         : [];
 
     const isRowBased =

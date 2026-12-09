@@ -1,12 +1,18 @@
 const { Pool } = require("pg");
 
 const pool = new Pool({
-  database: "terra-neo-v2",
-  user: "sa",
-  password: "Tridel@2025",
+  // database: "terra-neo-v2",
+  // user: "sa",
+  // password: "Tridel@2025",
+  // port: "5432",
+  // host: "localhost",
+  database: "adcp_v1",
+  user: "postgres",
+  password: "Tridel@navitas@2025",
   port: "5432",
   host: "localhost",
 });
+
 
 // Ensure required columns and indexes exist efficiently
 const ensureLatLonColumnsExist = async () => {
@@ -104,3 +110,8 @@ const connectDB = async () => {
 };
 
 module.exports = { pool, connectDB, ensureLatLonColumnsExist };
+
+
+
+
+

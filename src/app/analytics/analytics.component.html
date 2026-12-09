@@ -112,7 +112,7 @@
 
       <!-- Dynamic Bin Multiselect Dropdown & Select All / Clear All -->
       <div class="bin-select-wrapper"
-        *ngIf="availableBinOptions.length > 0 && plot.cname !== 'Rose Plot' && plot.cname !== 'Spectrogram' && plot.cname !== 'Progressive Vector' && plot.cname !== 'Wave Height & Period' && plot.cname !== 'Wave Direction & Spread' && plot.cname !== 'Wave Energy Spectrum'">
+        *ngIf="availableBinOptions.length > 0 && plot.cname !== 'Rose Plot' && plot.cname !== 'Spectrogram' && plot.cname !== 'Amplitude Heatmap' && plot.cname !== 'Instrument Tilt Monitoring' && plot.cname !== 'Current Velocity Profile' && plot.cname !== 'Environmental & Sensor Trends' && plot.cname !== 'Statistics & Correlation' && plot.cname !== 'Progressive Vector' && plot.cname !== 'Wave Height & Period' && plot.cname !== 'Wave Direction & Spread' && plot.cname !== 'Wave Energy Spectrum'">
         <label class="bin-label">Bins:</label>
         <p-multiselect [options]="availableBinOptions" [(ngModel)]="selectedBins" optionLabel="label"
           optionValue="value" placeholder="Select Bins" [maxSelectedLabels]="3" selectedItemsLabel="{0} bins"
@@ -170,6 +170,21 @@
         <span *ngIf="getSelectedFileMeta()?.has_wave_data" style="color: #0284c7;">
           | 🌊 Wave Bursts: {{ getSelectedFileMeta()?.wave_burst_count || waveData.length }}
         </span>
+        <span *ngIf="hasTiltData"
+          [style.color]="tiltCriticalCount > 0 ? '#dc2626' : tiltWarningCount > 0 ? '#d97706' : '#059669'"
+          [pTooltip]="'Tilt Check — Avg: ' + avgTiltDeg + '° | Warning (>15°): ' + tiltWarningCount + ' | Excessive (>=20°): ' + tiltCriticalCount"
+          tooltipPosition="top">
+          | {{ tiltCriticalCount > 0 ? '⚠ Tilt High (' + tiltCriticalCount + ')' : tiltWarningCount > 0 ? '⚠ Tilt Warn (' + tiltWarningCount + ')' : '✓ Tilt OK (' + avgTiltDeg + '°)' }}
+        </span>
+      </div>
+
+      <!-- Tilt Correction Toggle (shown only when Pitch/Roll data exists) -->
+      <div class="toggle-wrapper" *ngIf="hasTiltData"
+        pTooltip="Apply Pitch/Roll tilt compensation (intended for uncorrected/instrument-frame data; ENU exports are typically pre-compensated)"
+        tooltipPosition="top">
+        <label class="viewLabel">Tilt Correction</label>
+        <p-toggleswitch class="custom-toggle" [(ngModel)]="isTiltCorrected"
+          (onChange)="onTiltCorrectionChange()"></p-toggleswitch>
       </div>
 
       <!-- Raw / Processed Data Toggle -->
@@ -405,6 +420,10 @@
           <span class="spectrogram-stat-pill" *ngIf="spectrogramStats.depthRange">
             <i class="pi pi-compass"></i> Depth: <b>{{ spectrogramStats.depthRange }}</b>
           </span>
+          <span class="spectrogram-stat-pill" *ngIf="selectedSpectrogramParam === 'w'"
+            [pTooltip]="'Coordinate: ' + getSelectedCoordSystem() + ' | Orientation: ' + (getSelectedFileOrientation() | titlecase) + '. Positive/negative W sign depends on instrument coordinate convention.'">
+            <i class="pi pi-info-circle"></i> Zero Ref: <b>0 {{ spectrogramStats.unit }}</b> ({{ getSelectedFileOrientation() | titlecase }}, {{ getSelectedCoordSystem() }} coord)
+          </span>
         </div>
       </div>
 
@@ -416,6 +435,447 @@
       <!-- Interactive ECharts Heatmap -->
       <div [style.display]="availableBins.length > 0 ? 'block' : 'none'" id="spectrogramChart"
         class="chart-diagram spectrogram-chart" style="width: 100%; height: 560px;">
+      </div>
+    </div>
+
+    <!-- Amplitude Heatmap Container -->
+    <div class="chartContainer spectrogram-container" *ngIf="plot.cname === 'Amplitude Heatmap'">
+      <div class="spectrogram-header" *ngIf="hasAmplitudeData">
+        <div class="spectrogram-controls-row">
+          <!-- Beam Selector (shown only when per-beam amplitude exists in source data) -->
+          <div class="spectrogram-control-group" *ngIf="availableAmplitudeBeams.length > 1">
+            <label class="spectrogram-control-label"><i class="pi pi-sitemap"></i> Beam:</label>
+            <p-select [options]="availableAmplitudeBeams" [(ngModel)]="selectedAmplitudeBeam" optionLabel="label"
+              optionValue="value" (onChange)="onAmplitudeBeamChange()" [style]="{ minWidth: '11rem' }">
+            </p-select>
+          </div>
+
+          <!-- Time Range Selector -->
+          <div class="spectrogram-control-group">
+            <label class="spectrogram-control-label"><i class="pi pi-calendar"></i> Time Range:</label>
+            <p-date-picker [(ngModel)]="amplitudeDateRange" (onSelect)="onAmplitudeDateChange()" [showIcon]="true"
+              selectionMode="range" [readonlyInput]="true" placeholder="Entire Dataset" [showClear]="true"
+              (onClearClick)="onAmplitudeDateReset()" [style]="{ minWidth: '14rem' }">
+            </p-date-picker>
+            <button type="button" class="bin-action-btn" (click)="onAmplitudeDateReset()"
+              title="Reset to entire dataset">All Time</button>
+          </div>
+
+          <!-- Bin Selector -->
+          <div class="spectrogram-control-group" *ngIf="availableBinOptions.length > 0">
+            <label class="spectrogram-control-label"><i class="pi pi-filter"></i> Bins:</label>
+            <p-multiselect [options]="availableBinOptions" [(ngModel)]="selectedAmplitudeBins" optionLabel="label"
+              optionValue="value" placeholder="Select Bins" [maxSelectedLabels]="2" selectedItemsLabel="{0} bins"
+              (onChange)="onAmplitudeBinsChange()" [style]="{ minWidth: '9.5rem', maxWidth: '13rem' }">
+            </p-multiselect>
+            <div class="bin-actions" style="margin-left: 4px;">
+              <button type="button" class="bin-action-btn" (click)="selectAllAmplitudeBins()"
+                title="Select All Bins">All</button>
+              <button type="button" class="bin-action-btn" (click)="clearAllAmplitudeBins()"
+                title="Clear All Bins">Clear</button>
+            </div>
+          </div>
+
+          <!-- Y-Axis Mode (only when physical depth is available) -->
+          <div class="spectrogram-control-group" *ngIf="hasPhysicalDepth">
+            <label class="spectrogram-control-label"><i class="pi pi-arrows-v"></i> Y-Axis:</label>
+            <div class="spectrogram-toggle-group">
+              <button type="button" class="spectrogram-toggle-btn" [class.active]="amplitudeYAxisMode === 'depth'"
+                (click)="setAmplitudeYAxisMode('depth')">Depth</button>
+              <button type="button" class="spectrogram-toggle-btn" [class.active]="amplitudeYAxisMode === 'bin'"
+                (click)="setAmplitudeYAxisMode('bin')">Bin #</button>
+            </div>
+          </div>
+
+          <!-- Orientation Toggle -->
+          <div class="spectrogram-control-group">
+            <label class="spectrogram-control-label"><i class="pi pi-sort-alt"></i> Orientation:</label>
+            <button type="button" class="spectrogram-orientation-btn" (click)="toggleAmplitudeOrientation()">
+              <span>{{ amplitudeInvertY ? '⬇ Surface to Bottom' : '⬆ Bottom to Surface' }}</span>
+            </button>
+          </div>
+
+          <!-- Sequential Colour Scale Selector -->
+          <div class="spectrogram-control-group">
+            <label class="spectrogram-control-label"><i class="pi pi-palette"></i> Palette:</label>
+            <p-select [options]="amplitudePaletteOptions" [(ngModel)]="amplitudePalette" optionLabel="label"
+              optionValue="key" (onChange)="onAmplitudePaletteChange()" [style]="{ minWidth: '11rem' }">
+            </p-select>
+          </div>
+
+          <!-- Color Scale Min / Max -->
+          <div class="spectrogram-control-group color-range-group">
+            <label class="spectrogram-control-label"><i class="pi pi-sliders-h"></i> Scale:</label>
+            <input type="number" pInputText [(ngModel)]="amplitudeMinColor" placeholder="Min"
+              class="spectrogram-num-input" />
+            <span class="range-dash">-</span>
+            <input type="number" pInputText [(ngModel)]="amplitudeMaxColor" placeholder="Max"
+              class="spectrogram-num-input" />
+            <button type="button" class="spectrogram-btn apply-btn" (click)="applyAmplitudeColorRange()"
+              title="Apply Custom Scale">Apply</button>
+            <button type="button" class="spectrogram-btn reset-btn" (click)="resetAmplitudeColorRange()"
+              title="Reset to Auto Scale">Reset</button>
+          </div>
+
+          <!-- Export Controls -->
+          <div class="spectrogram-control-group">
+            <button type="button" class="spectrogram-btn apply-btn" (click)="exportAmplitudeHeatmapPNG()"
+              title="Export Amplitude Heatmap as PNG">
+              <i class="pi pi-image"></i> PNG
+            </button>
+            <button type="button" class="spectrogram-btn reset-btn" (click)="exportAmplitudeHeatmapCSV()"
+              title="Export Selected Time & Bin Amplitude Data as CSV">
+              <i class="pi pi-download"></i> CSV
+            </button>
+          </div>
+        </div>
+
+        <!-- Amplitude Summary Stats Bar -->
+        <div class="spectrogram-stats-bar" *ngIf="amplitudeStats">
+          <span class="spectrogram-stat-pill">
+            <i class="pi pi-clock"></i> <b>{{ amplitudeStats.timeCount }}</b> Timestamps
+            <ng-container *ngIf="amplitudeStats.startLabel && amplitudeStats.endLabel">
+              ({{ amplitudeStats.startLabel }} → {{ amplitudeStats.endLabel }})
+            </ng-container>
+          </span>
+          <span class="spectrogram-stat-pill">
+            <i class="pi pi-bars"></i> <b>{{ amplitudeStats.binCount }}</b> {{ amplitudeYAxisMode === 'depth' && hasPhysicalDepth ? 'Depth Levels' : 'Bins' }}
+          </span>
+          <span class="spectrogram-stat-pill" *ngIf="amplitudeStats.minVal != null && amplitudeStats.maxVal != null">
+            <i class="pi pi-chart-bar"></i> Amplitude ({{ amplitudeStats.unit }}): <b>{{ amplitudeStats.minVal.toFixed(2) }}</b> to <b>{{ amplitudeStats.maxVal.toFixed(2) }}</b>
+          </span>
+          <span class="spectrogram-stat-pill" *ngIf="amplitudeStats.depthRange">
+            <i class="pi pi-compass"></i> Depth: <b>{{ amplitudeStats.depthRange }}</b>
+          </span>
+          <span class="spectrogram-stat-pill" *ngIf="amplitudeStats.missingCells > 0">
+            <i class="pi pi-exclamation-circle"></i> Missing Cells: <b>{{ amplitudeStats.missingCells }}</b>
+          </span>
+        </div>
+      </div>
+
+      <!-- Unavailable Message -->
+      <div *ngIf="!hasAmplitudeData" class="no-bins-warning">
+        <span>Amplitude data is not available in the selected dataset.</span>
+      </div>
+
+      <!-- Interactive ECharts Amplitude Heatmap -->
+      <div [style.display]="hasAmplitudeData ? 'block' : 'none'" id="amplitudeHeatmapChart"
+        class="chart-diagram spectrogram-chart" style="width: 100%; height: 560px;">
+      </div>
+    </div>
+
+    <!-- Instrument Tilt Monitoring Container -->
+    <div class="chartContainer spectrogram-container" *ngIf="plot.cname === 'Instrument Tilt Monitoring'">
+      <div class="spectrogram-header" *ngIf="hasTiltMonitorData">
+        <div class="spectrogram-controls-row">
+          <!-- Time Range Filter -->
+          <div class="spectrogram-control-group">
+            <label class="spectrogram-control-label"><i class="pi pi-calendar"></i> Time Range:</label>
+            <p-date-picker [(ngModel)]="tiltMonitorDateRange" (onSelect)="renderTiltMonitoringChart()" [showIcon]="true"
+              selectionMode="range" [readonlyInput]="true" placeholder="Entire Dataset" [showClear]="true"
+              (onClearClick)="onTiltMonitorDateReset()" [style]="{ minWidth: '14rem' }">
+            </p-date-picker>
+            <button type="button" class="bin-action-btn" (click)="onTiltMonitorDateReset()">All Time</button>
+          </div>
+
+          <!-- Series Toggles -->
+          <div class="spectrogram-control-group">
+            <label class="spectrogram-control-label"><i class="pi pi-eye"></i> Series:</label>
+            <div class="spectrogram-toggle-group">
+              <button *ngIf="hasPitchCol" type="button" class="spectrogram-toggle-btn" [class.active]="tiltShowPitch"
+                (click)="tiltShowPitch = !tiltShowPitch; renderTiltMonitoringChart()">Pitch</button>
+              <button *ngIf="hasRollCol" type="button" class="spectrogram-toggle-btn" [class.active]="tiltShowRoll"
+                (click)="tiltShowRoll = !tiltShowRoll; renderTiltMonitoringChart()">Roll</button>
+              <button *ngIf="hasDirectTiltCol || hasPitchCol || hasRollCol" type="button" class="spectrogram-toggle-btn"
+                [class.active]="tiltShowTilt"
+                (click)="tiltShowTilt = !tiltShowTilt; renderTiltMonitoringChart()">Tilt</button>
+              <button *ngIf="hasHeadingCol" type="button" class="spectrogram-toggle-btn" [class.active]="tiltShowHeading"
+                (click)="tiltShowHeading = !tiltShowHeading; renderTiltMonitoringChart()">Heading</button>
+            </div>
+          </div>
+
+          <!-- Configurable Warning Threshold -->
+          <div class="spectrogram-control-group color-range-group">
+            <label class="spectrogram-control-label"><i class="pi pi-exclamation-triangle"></i> Warn Threshold (°):</label>
+            <input type="number" pInputText [(ngModel)]="tiltWarningThresholdDeg" min="1" max="89"
+              class="spectrogram-num-input" />
+            <button type="button" class="spectrogram-toggle-btn" [class.active]="tiltShowThreshold"
+              (click)="tiltShowThreshold = !tiltShowThreshold; renderTiltMonitoringChart()">
+              {{ tiltShowThreshold ? 'Line On' : 'Line Off' }}
+            </button>
+            <button type="button" class="spectrogram-btn apply-btn" (click)="renderTiltMonitoringChart()">Apply</button>
+          </div>
+        </div>
+
+        <div class="spectrogram-stats-bar" *ngIf="tiltMonitorStats">
+          <span class="spectrogram-stat-pill"><i class="pi pi-clock"></i> <b>{{ tiltMonitorStats.count }}</b> Observations</span>
+          <span class="spectrogram-stat-pill"><i class="pi pi-info-circle"></i> Tilt Source: <b>{{ tiltMonitorStats.tiltSourceLabel }}</b></span>
+          <span class="spectrogram-stat-pill" *ngIf="tiltMonitorStats.maxAbsPitch != null">
+            Max |Pitch|: <b>{{ tiltMonitorStats.maxAbsPitch.toFixed(2) }}°</b>
+          </span>
+          <span class="spectrogram-stat-pill" *ngIf="tiltMonitorStats.maxAbsRoll != null">
+            Max |Roll|: <b>{{ tiltMonitorStats.maxAbsRoll.toFixed(2) }}°</b>
+          </span>
+          <span class="spectrogram-stat-pill" *ngIf="tiltMonitorStats.maxTilt != null">
+            Max Tilt: <b>{{ tiltMonitorStats.maxTilt.toFixed(2) }}°</b>
+          </span>
+          <span class="spectrogram-stat-pill"
+            [style.color]="tiltMonitorStats.exceedCount > 0 ? '#dc2626' : '#059669'">
+            &ge; {{ tiltWarningThresholdDeg }}°: <b>{{ tiltMonitorStats.exceedCount }}</b> rows
+          </span>
+        </div>
+      </div>
+
+      <div *ngIf="!hasTiltMonitorData" class="no-bins-warning">
+        <span>Tilt / orientation data is not available in the selected dataset.</span>
+      </div>
+
+      <div [style.display]="hasTiltMonitorData ? 'block' : 'none'" id="tiltMonitoringChart"
+        class="chart-diagram spectrogram-chart" style="width: 100%; height: 540px;">
+      </div>
+    </div>
+
+    <!-- Current Velocity Profile (Vertical Snapshot) Container -->
+    <div class="chartContainer spectrogram-container" *ngIf="plot.cname === 'Current Velocity Profile'">
+      <div class="spectrogram-header" *ngIf="availableBins.length > 0 && profileFilteredIndices.length > 0">
+        <div class="spectrogram-controls-row">
+          <!-- Date Range -->
+          <div class="spectrogram-control-group">
+            <label class="spectrogram-control-label"><i class="pi pi-calendar"></i> Date Range:</label>
+            <p-date-picker [(ngModel)]="profileDateRange" (onSelect)="onProfileDateChange()" [showIcon]="true"
+              selectionMode="range" [readonlyInput]="true" placeholder="Entire Dataset" [showClear]="true"
+              (onClearClick)="onProfileDateReset()" [style]="{ minWidth: '17.5rem' }">
+            </p-date-picker>
+          </div>
+
+          <!-- Profile Bin Selection -->
+          <div class="spectrogram-control-group" *ngIf="availableBinOptions.length > 0">
+            <label class="spectrogram-control-label"><i class="pi pi-filter"></i> Bins:</label>
+            <p-multiselect [options]="availableBinOptions" [(ngModel)]="selectedProfileBins" optionLabel="label"
+              optionValue="value" placeholder="Select Bins" [maxSelectedLabels]="2" selectedItemsLabel="{0} bins"
+              (onChange)="onProfileBinsChange()" [style]="{ minWidth: '9.5rem', maxWidth: '13rem' }">
+            </p-multiselect>
+            <div class="bin-actions" style="margin-left: 4px;">
+              <button type="button" class="bin-action-btn" (click)="selectAllProfileBins()"
+                title="Select All Bins">All</button>
+              <button type="button" class="bin-action-btn" (click)="clearAllProfileBins()"
+                title="Clear All Bins">Clear</button>
+            </div>
+          </div>
+
+          <!-- Profile Component Mode -->
+          <div class="spectrogram-control-group">
+            <label class="spectrogram-control-label"><i class="pi pi-sliders-h"></i> Profile:</label>
+            <div class="spectrogram-toggle-group">
+              <button type="button" class="spectrogram-toggle-btn" [class.active]="profileMode === 'speed'"
+                (click)="profileMode = 'speed'; renderCurrentProfileChart()">Speed</button>
+              <button type="button" class="spectrogram-toggle-btn" [class.active]="profileMode === 'uv'"
+                (click)="profileMode = 'uv'; renderCurrentProfileChart()">U &amp; V</button>
+              <button type="button" class="spectrogram-toggle-btn" [class.active]="profileMode === 'all'"
+                (click)="profileMode = 'all'; renderCurrentProfileChart()">All</button>
+            </div>
+          </div>
+
+          <!-- Vector Arrows Toggle -->
+          <div class="spectrogram-control-group">
+            <button type="button" class="spectrogram-toggle-btn" [class.active]="profileShowArrows"
+              (click)="profileShowArrows = !profileShowArrows; renderCurrentProfileChart()"
+              title="Toggle horizontal flow direction arrows">
+              {{ profileShowArrows ? '➔ Arrows On' : 'Arrows Off' }}
+            </button>
+          </div>
+
+          <!-- Y-Axis Mode (only when physical depth is available) -->
+          <div class="spectrogram-control-group" *ngIf="hasPhysicalDepth">
+            <label class="spectrogram-control-label"><i class="pi pi-arrows-v"></i> Y-Axis:</label>
+            <div class="spectrogram-toggle-group">
+              <button type="button" class="spectrogram-toggle-btn" [class.active]="profileYAxisMode === 'depth'"
+                (click)="profileYAxisMode = 'depth'; renderCurrentProfileChart()">Depth</button>
+              <button type="button" class="spectrogram-toggle-btn" [class.active]="profileYAxisMode === 'bin'"
+                (click)="profileYAxisMode = 'bin'; renderCurrentProfileChart()">Bin #</button>
+            </div>
+          </div>
+
+          <!-- Orientation Toggle -->
+          <div class="spectrogram-control-group">
+            <button type="button" class="spectrogram-orientation-btn"
+              (click)="profileInvertY = !profileInvertY; renderCurrentProfileChart()">
+              <span>{{ profileInvertY ? '⬇ Surface to Bottom' : '⬆ Bottom to Surface' }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="spectrogram-stats-bar" *ngIf="profileStats">
+          <span class="spectrogram-stat-pill"><i class="pi pi-bars"></i> <b>{{ profileStats.binCount }}</b> {{ profileYAxisMode === 'depth' && hasPhysicalDepth ? 'Depth Levels' : 'Bins' }}</span>
+          <span class="spectrogram-stat-pill" *ngIf="profileStats.meanSpeed != null">
+            Mean Speed: <b>{{ profileStats.meanSpeed.toFixed(3) }} {{ profileStats.unit }}</b>
+          </span>
+          <span class="spectrogram-stat-pill" *ngIf="profileStats.maxSpeed != null">
+            Max Speed: <b>{{ profileStats.maxSpeed.toFixed(3) }} {{ profileStats.unit }}</b>
+          </span>
+          <span class="spectrogram-stat-pill">
+            <i class="pi pi-compass"></i> Coord: <b>{{ profileStats.coordSystem }}</b>
+          </span>
+        </div>
+      </div>
+
+      <div *ngIf="availableBins.length === 0 || profileFilteredIndices.length === 0" class="no-bins-warning">
+        <span>Multi-bin current velocity profile data is not available in the selected dataset.</span>
+      </div>
+
+      <div [style.display]="availableBins.length > 0 && profileFilteredIndices.length > 0 ? 'block' : 'none'"
+        id="currentProfileChart" class="chart-diagram spectrogram-chart" style="width: 100%; height: 480px;">
+      </div>
+
+      <!-- ECharts DataZoom Timestamp Roller (matching Line Graphs) -->
+      <div [style.display]="availableBins.length > 0 && profileFilteredIndices.length > 0 ? 'block' : 'none'"
+        id="currentProfileRoller" style="width: 100%; height: 52px;">
+      </div>
+
+      <!-- Compact Playback Controls -->
+      <div class="pvd-controls-row pvd-playback-row" *ngIf="availableBins.length > 0 && profileFilteredIndices.length > 0"
+        style="margin-top: 2px; padding: 8px 14px; border-top: 1px solid var(--surface-border, rgba(128,128,128,0.2));">
+        <div class="pvd-anim-buttons">
+          <button type="button" class="pvd-play-btn" [class.playing]="profileIsPlaying" (click)="toggleProfilePlay()"
+            [title]="profileIsPlaying ? 'Pause' : 'Play'">
+            <i class="pi" [ngClass]="profileIsPlaying ? 'pi-pause' : 'pi-play'"></i>
+            <span>{{ profileIsPlaying ? 'Pause' : 'Play' }}</span>
+          </button>
+          <button type="button" class="bin-action-btn" (click)="stepProfileTimestamp(-1)"
+            [disabled]="selectedProfileIndex <= 0" title="Previous Timestamp">&lsaquo;</button>
+          <button type="button" class="bin-action-btn" (click)="stepProfileTimestamp(1)"
+            [disabled]="selectedProfileIndex >= profileFilteredIndices.length - 1" title="Next Timestamp">&rsaquo;</button>
+          <div class="pvd-speed-pills">
+            <button type="button" class="pvd-speed-btn" [class.active]="profileAnimSpeed === 0.5"
+              (click)="setProfileAnimSpeed(0.5)">0.5x</button>
+            <button type="button" class="pvd-speed-btn" [class.active]="profileAnimSpeed === 1"
+              (click)="setProfileAnimSpeed(1)">1x</button>
+            <button type="button" class="pvd-speed-btn" [class.active]="profileAnimSpeed === 2"
+              (click)="setProfileAnimSpeed(2)">2x</button>
+            <button type="button" class="pvd-speed-btn" [class.active]="profileAnimSpeed === 5"
+              (click)="setProfileAnimSpeed(5)">5x</button>
+          </div>
+        </div>
+
+        <div class="pvd-anim-readout" style="margin-left: auto;">
+          <span class="pvd-readout-time"><i class="pi pi-clock"></i> {{ selectedProfileTimestampLabel }}</span>
+          <span class="pvd-slider-current-step">Step {{ selectedProfileIndex + 1 }} / {{ profileFilteredIndices.length }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Environmental & Sensor Trends Container -->
+    <div class="chartContainer spectrogram-container" *ngIf="plot.cname === 'Environmental & Sensor Trends'">
+      <div class="spectrogram-header" *ngIf="hasEnvData">
+        <div class="spectrogram-controls-row">
+          <div class="spectrogram-control-group">
+            <label class="spectrogram-control-label"><i class="pi pi-calendar"></i> Date Range:</label>
+            <p-date-picker [(ngModel)]="envDateRange" (onSelect)="renderEnvTrendsChart()" [showIcon]="true"
+              selectionMode="range" [readonlyInput]="true" placeholder="Entire Dataset" [showClear]="true"
+              (onClearClick)="onEnvDateReset()" [style]="{ minWidth: '17.5rem' }">
+            </p-date-picker>
+            <button type="button" class="bin-action-btn" (click)="onEnvDateReset()">All Time</button>
+          </div>
+
+          <div class="spectrogram-control-group">
+            <label class="spectrogram-control-label"><i class="pi pi-eye"></i> Sensors:</label>
+            <div class="spectrogram-toggle-group">
+              <button *ngIf="hasTempCol" type="button" class="spectrogram-toggle-btn" [class.active]="envShowTemp"
+                (click)="envShowTemp = !envShowTemp; renderEnvTrendsChart()">Temperature</button>
+              <button *ngIf="hasPressCol" type="button" class="spectrogram-toggle-btn" [class.active]="envShowPress"
+                (click)="envShowPress = !envShowPress; renderEnvTrendsChart()">Pressure</button>
+              <button *ngIf="hasBattCol" type="button" class="spectrogram-toggle-btn" [class.active]="envShowBatt"
+                (click)="envShowBatt = !envShowBatt; renderEnvTrendsChart()">Battery</button>
+              <button *ngIf="hasTempCol" type="button" class="spectrogram-toggle-btn" [class.active]="envShowMovingAvg"
+                (click)="envShowMovingAvg = !envShowMovingAvg; renderEnvTrendsChart()">6-pt Trend</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div *ngIf="!hasEnvData" class="no-bins-warning">
+        <span>Environmental and sensor trend columns (Temperature, Pressure, Battery) are not available in the selected dataset.</span>
+      </div>
+
+      <div [style.display]="hasEnvData ? 'block' : 'none'" id="envTrendsChart"
+        class="chart-diagram spectrogram-chart" style="width: 100%; height: 520px;">
+      </div>
+    </div>
+
+    <!-- Statistics & Correlation Analysis Container -->
+    <div class="chartContainer spectrogram-container" *ngIf="plot.cname === 'Statistics & Correlation'">
+      <div class="spectrogram-header" *ngIf="availableStatParams.length > 0">
+        <div class="spectrogram-controls-row">
+          <div class="spectrogram-control-group">
+            <label class="spectrogram-control-label"><i class="pi pi-chart-bar"></i> Histogram Parameter:</label>
+            <p-select [options]="availableStatParams" [(ngModel)]="selectedHistParam" optionLabel="label"
+              optionValue="key" (onChange)="renderHistogramChart()" [style]="{ minWidth: '15rem' }">
+            </p-select>
+          </div>
+          <div class="spectrogram-control-group" style="margin-left: auto;">
+            <button type="button" class="spectrogram-btn apply-btn" (click)="exportStatsSummaryCSV()">
+              <i class="pi pi-download"></i> Export Stats CSV
+            </button>
+          </div>
+        </div>
+
+        <div class="spectrogram-stats-bar" *ngIf="datasetCapabilities">
+          <span class="spectrogram-stat-pill"><b>{{ datasetCapabilities.recordCount }}</b> Records</span>
+          <span class="spectrogram-stat-pill" *ngIf="datasetCapabilities.samplingIntervalSec != null">
+            Interval: <b>{{ datasetCapabilities.samplingIntervalSec }}s</b> (Gaps: <b>{{ datasetCapabilities.gapCount }}</b>)
+          </span>
+          <span class="spectrogram-stat-pill" *ngIf="datasetCapabilities.durationHours != null">
+            Duration: <b>{{ datasetCapabilities.durationHours }}h</b>
+          </span>
+        </div>
+      </div>
+
+      <div *ngIf="availableStatParams.length === 0" class="no-bins-warning">
+        <span>No numeric measurement columns available for statistical analysis in the selected dataset.</span>
+      </div>
+
+      <div *ngIf="availableStatParams.length > 0" class="stats-charts-grid">
+        <div class="stats-chart-card">
+          <div id="statsHistogramChart" style="width: 100%; height: 460px;"></div>
+        </div>
+        <div class="stats-chart-card">
+          <div id="statsCorrelationChart" style="width: 100%; height: 460px;"></div>
+        </div>
+      </div>
+
+      <div *ngIf="paramStatsTable.length > 0" class="stats-table-card">
+        <table class="stats-summary-table">
+          <thead>
+            <tr>
+              <th>Parameter</th>
+              <th>Unit</th>
+              <th>Valid</th>
+              <th>Missing</th>
+              <th>Min</th>
+              <th>Max</th>
+              <th>Mean</th>
+              <th>Median</th>
+              <th>Std Dev</th>
+              <th>RMS</th>
+              <th>P5 / P95</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let s of paramStatsTable">
+              <td style="font-weight: 600;">{{ s.label }}</td>
+              <td>{{ s.unit }}</td>
+              <td>{{ s.count }}</td>
+              <td>{{ s.missing }}</td>
+              <td>{{ s.min ?? '—' }}</td>
+              <td>{{ s.max ?? '—' }}</td>
+              <td>{{ s.mean ?? '—' }}</td>
+              <td>{{ s.median ?? '—' }}</td>
+              <td>{{ s.stdDev ?? '—' }}</td>
+              <td>{{ s.rms ?? '—' }}</td>
+              <td>{{ s.p5 ?? '—' }} / {{ s.p95 ?? '—' }}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
 

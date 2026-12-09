@@ -36,7 +36,7 @@ export class DataQualityReportComponent implements OnChanges {
   @Output() onCancel = new EventEmitter<void>();
 
   // Filter & Search State
-  activeTab: 'all' | 'speed' | 'direction' | 'water_level' | 'other' | 'gap' | 'role' = 'all';
+  activeTab: 'all' | 'speed' | 'direction' | 'water_level' | 'tilt' | 'other' | 'gap' | 'role' = 'all';
   searchQuery: string = '';
   selectedDecision: 'all' | UserAction = 'all';
 
@@ -64,7 +64,7 @@ export class DataQualityReportComponent implements OnChanges {
     }
   }
 
-  setTab(tab: 'all' | 'speed' | 'direction' | 'water_level' | 'other' | 'gap' | 'role'): void {
+  setTab(tab: 'all' | 'speed' | 'direction' | 'water_level' | 'tilt' | 'other' | 'gap' | 'role'): void {
     this.activeTab = tab;
     this.currentPage = 1;
   }
@@ -95,6 +95,8 @@ export class DataQualityReportComponent implements OnChanges {
           i.paramCategory === 'water_level' ||
           i.binIssues?.some((b) => b.paramCategory === 'water_level')
       );
+    } else if (this.activeTab === 'tilt') {
+      result = result.filter((i) => i.primaryType === 'tilt' || i.paramCategory === 'tilt');
     } else if (this.activeTab === 'other') {
       result = result.filter(
         (i) =>

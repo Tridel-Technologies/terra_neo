@@ -78,6 +78,14 @@ html {
 
   --after-row-color: #fff3e0;
   --after-font-color: #212529;
+
+  /* Shared component theme tokens */
+  --main-text: var(--font-color);
+  --secondary-font-color: #64748b;
+  --surface-card: var(--card-background);
+  --surface-border: #e2e8f0;
+  --border-color: rgba(128, 128, 128, 0.25);
+  --box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
 /* Dark theme override */
@@ -143,6 +151,14 @@ html {
 
   --after-row-color: #fff3e0;
   --after-font-color: #212529;
+
+  /* Shared component theme tokens */
+  --main-text: var(--font-color);
+  --secondary-font-color: var(--font-secondary-color);
+  --surface-card: var(--card-background);
+  --surface-border: #2e3440;
+  --border-color: rgba(255, 255, 255, 0.14);
+  --box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
 }
 
 * {

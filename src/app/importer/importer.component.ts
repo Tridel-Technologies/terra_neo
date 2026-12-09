@@ -17,6 +17,15 @@ import {
   PrfParserService,
   PrfWaveRecord,
 } from './prf-parser.service';
+import {
+  ArgDeploymentInfo,
+  ArgParserService,
+  ArgParseSummary,
+} from './arg-parser.service';
+import {
+  DatasetCapabilitySummary,
+  computeDatasetCapabilitySummary,
+} from '../shared/scientific-stats.util';
 
 interface Folders {
   folder_id: number;
@@ -73,6 +82,15 @@ export class ImporterComponent implements OnChanges {
   hasWaveData: boolean = false;
   fileWiseWaveData: { [fileName: string]: PrfWaveRecord[] } = {};
   prfMetadataByFile: { [fileName: string]: PrfDeploymentInfo } = {};
+  argMetadataByFile: {
+    [fileName: string]: {
+      metadata: ArgDeploymentInfo;
+      summary: ArgParseSummary;
+      columns: string[];
+      capabilities: DatasetCapabilitySummary;
+    };
+  } = {};
+  showArgAnalysisSummary: boolean = false;
   uploadViewMode: 'current' | 'wave' = 'current';
   uploaded_files: string[] = [];
 
@@ -680,6 +698,20 @@ export class ImporterComponent implements OnChanges {
     return firstKey ? this.prfMetadataByFile[firstKey] : null;
   }
 
+  get activeArgMetadata(): {
+    metadata: ArgDeploymentInfo;
+    summary: ArgParseSummary;
+    columns: string[];
+    capabilities: DatasetCapabilitySummary;
+  } | null {
+    const key = this.selected_filelist?.toString();
+    if (key && this.argMetadataByFile[key]) {
+      return this.argMetadataByFile[key];
+    }
+    const firstKey = Object.keys(this.argMetadataByFile)[0];
+    return firstKey ? this.argMetadataByFile[firstKey] : null;
+  }
+
   get activeUploadWaveRows(): PrfWaveRecord[] {
     const key = this.selected_filelist?.toString();
     if (key && this.fileWiseWaveData[key]) {
@@ -863,6 +895,7 @@ export class ImporterComponent implements OnChanges {
     private unitService: UnitService,
     private qualityService: DataQualityService,
     private prfParser: PrfParserService,
+    private argParser: ArgParserService,
   ) {
     this.baseUrl = new GlobalConfig().baseUrl;
     this.convertValues = new GlobalConfig().convertValue;
@@ -1065,8 +1098,8 @@ export class ImporterComponent implements OnChanges {
           )?.depth;
           this.adcpDepth =
             matchedFileMeta?.depth !== null &&
-            matchedFileMeta?.depth !== undefined &&
-            matchedFileMeta?.depth !== ''
+              matchedFileMeta?.depth !== undefined &&
+              matchedFileMeta?.depth !== ''
               ? matchedFileMeta.depth
               : (fileRowDepth ?? null);
           this.adcpBlankSpace = matchedFileMeta?.blank_space ?? null;
@@ -1586,6 +1619,7 @@ export class ImporterComponent implements OnChanges {
     this.hasWaveData = false;
     this.fileWiseWaveData = {};
     this.prfMetadataByFile = {};
+    this.argMetadataByFile = {};
     this.uploadViewMode = 'current';
     this.uploaded_files = [];
     this.fileWiseUploadData = {};
@@ -1838,6 +1872,53 @@ export class ImporterComponent implements OnChanges {
   async processFile(file: File): Promise<{ fileName: string; data: any[] }> {
     return new Promise((resolve, reject) => {
       const fileExtension = file.name.split('.').pop()?.toLowerCase();
+
+      // ✅ Handle SonTek Argonaut (.arg) binary files
+      if (fileExtension === 'arg') {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const buffer = e.target?.result as ArrayBuffer;
+            const parsed = this.argParser.parseArgBuffer(buffer, file.name);
+            this.argMetadataByFile[file.name] = {
+              metadata: parsed.metadata,
+              summary: parsed.summary,
+              columns: parsed.availableColumns,
+              capabilities: computeDatasetCapabilitySummary(parsed.currentRows, {
+                hasWaveData: false,
+                binCount: parsed.metadata.nBins,
+              }),
+            };
+            if (parsed.metadata.blankSpace > 0) {
+              this.adcpBlankSpace = parsed.metadata.blankSpace;
+            }
+            if (parsed.metadata.binInterval > 0) {
+              this.adcpBinInterval = parsed.metadata.binInterval;
+            }
+            this.selectedUnitsFrom['waterLevel'] = 'dbar';
+            this.selectedUnitsFrom['currentSpeed'] = 'm/s';
+            this.selectedUnitsFrom['currentDirection'] = '°';
+            this.selectedUnitsFrom['battery'] = 'V';
+            this.selectedUnitsFrom['depth'] = 'm';
+            if (!this.uploaded_files.includes(file.name)) {
+              this.uploaded_files.push(file.name);
+            }
+            if (parsed.summary.warnings.length > 0) {
+              this.toast.warning(
+                `Decoded ${parsed.summary.validRecords} records (${parsed.summary.skippedRecords} skipped).`,
+                `Argonaut Import: ${file.name}`,
+                { timeOut: 4000 },
+              );
+            }
+            resolve({ fileName: file.name, data: parsed.currentRows });
+          } catch (err: any) {
+            reject(err?.message || `Error parsing Argonaut (.arg) file: ${file.name}`);
+          }
+        };
+        reader.onerror = () => reject(`Failed to read file: ${file.name}`);
+        reader.readAsArrayBuffer(file);
+        return;
+      }
 
       // ✅ Handle Nortek Aquadopp Profiler (.prf) binary files
       if (fileExtension === 'prf') {
@@ -3434,6 +3515,13 @@ export class ImporterComponent implements OnChanges {
       });
     });
 
+    const mergedMetadata: { [fname: string]: any } = { ...this.prfMetadataByFile };
+    Object.keys(this.argMetadataByFile).forEach((fname) => {
+      if (!mergedMetadata[fname]) {
+        mergedMetadata[fname] = this.argMetadataByFile[fname].metadata;
+      }
+    });
+
     const file = {
       folder_name: this.FileName,
       file_name: fileNames,
@@ -3443,7 +3531,7 @@ export class ImporterComponent implements OnChanges {
       depth: this.adcpDepth,
       blank_space: this.adcpBlankSpace,
       bin_interval: this.adcpBinInterval,
-      metadata: this.prfMetadataByFile,
+      metadata: mergedMetadata,
       unitsFrom: this.selectedUnitsFrom,
       unitsTo: this.selectedUnitsTo,
     };
@@ -3471,6 +3559,7 @@ export class ImporterComponent implements OnChanges {
           this.hasWaveData = false;
           this.fileWiseWaveData = {};
           this.prfMetadataByFile = {};
+    this.argMetadataByFile = {};
           this.uploadViewMode = 'current';
           this.uploaded_files = [];
           this.fileWiseUploadData = {};

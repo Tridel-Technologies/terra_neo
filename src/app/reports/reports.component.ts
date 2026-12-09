@@ -973,6 +973,8 @@ export class ReportsComponent implements OnInit, OnChanges {
         return 'assets/file.png'; // Default file image
     }
   }
+  private fileDataCache = new Map<string, { rows: any[]; lastRow: any }>();
+
   open_file(file_id: number) {
     const data = {
       folder_id: file_id,
@@ -1056,6 +1058,20 @@ export class ReportsComponent implements OnInit, OnChanges {
     };
     this.setupColumns();
 
+    const dataMode = this.selectedData?.value || 'raw';
+    const cacheKey = `${file_id}_${dataMode}`;
+    const cached = this.fileDataCache.get(cacheKey);
+    if (cached) {
+      this.last_row = cached.lastRow;
+      this.main_table = cached.rows;
+      this.totalRecords = this.main_table.length;
+      this.checkForConversion();
+      const { high, low } = this.getTop6HighAndLowWaterTimes();
+      this.loading = false;
+      this.isFilesLoading = false;
+      return;
+    }
+
     this.http
       .get(
         `${this.baseUrl}${this.selectedData.value === 'processed'
@@ -1067,79 +1083,84 @@ export class ReportsComponent implements OnInit, OnChanges {
         next: (response: any) => {
           this.last_row =
             response.length > 0 ? response[response.length - 1] : null;
-          this.main_table = [];
-          setTimeout(() => {
-            const sample = response[0] || {};
-            // Collect all numeric / sensor / bin keys to format cleanly
-            const numericKeys = new Set<string>();
-            Object.keys(sample).forEach((k) => {
-              if (
-                /^(?:bin_?(\d+)(?:_(?:speed|direction|spd|dir))?|(?:speed|direction|spd|dir)_?bin_?(\d+)|(?:speed|direction)#(\d+)|(?:speed|direction|spd|dir)_?(\d+))$/i.test(
-                  k
-                ) ||
-                /^(?:pressure|water_level|depth|speed|direction|heading|pitch|roll|temperature|water_temp|air_temp|battery|voltage|salinity|conductivity|wind_speed|wind_direction|air_pressure|humidity|rainfall|rain|solar_radiation)$/i.test(
-                  k
-                ) ||
-                k.toLowerCase().startsWith('analog')
-              ) {
-                numericKeys.add(k);
-              }
-            });
-
-            for (let index = 0; index < response.length; index++) {
-              const row = { ...response[index] };
-
-              const rawDate = row.date || row.datetime;
-              if (rawDate) {
-                const date = new Date(rawDate);
-                if (!isNaN(date.getTime())) {
-                  const formatted = formatDate(
-                    date,
-                    this.dateFormat,
-                    'en-US',
-                    this.timezone
-                  );
-                  row.date = formatted;
-                  if (row.datetime) row.datetime = formatted;
-                }
-              }
-
-              // Format all numeric fields
-              numericKeys.forEach((key) => {
-                if (row[key] != null && row[key] !== '') {
-                  row[key] = this.formatValue(row[key]);
-                }
-              });
-
-              this.main_table.push(row);
+          const sample = response[0] || {};
+          const numericKeys: string[] = [];
+          Object.keys(sample).forEach((k) => {
+            if (
+              /^(?:bin_?(\d+)(?:_(?:speed|direction|spd|dir))?|(?:speed|direction|spd|dir)_?bin_?(\d+)|(?:speed|direction)#(\d+)|(?:speed|direction|spd|dir)_?(\d+))$/i.test(
+                k
+              ) ||
+              /^(?:pressure|water_level|depth|speed|direction|heading|pitch|roll|temperature|water_temp|air_temp|battery|voltage|salinity|conductivity|wind_speed|wind_direction|air_pressure|humidity|rainfall|rain|solar_radiation)$/i.test(
+                k
+              ) ||
+              k.toLowerCase().startsWith('analog')
+            ) {
+              numericKeys.push(k);
             }
-            this.totalRecords = this.main_table.length;
-            this.checkForConversion();
+          });
 
-            // Annotate rows with top 6 high/low tide information
-            const { high, low } = this.getTop6HighAndLowWaterTimes();
-            const tideMap = new Map<
-              string,
-              { rank: number; type: 'high' | 'low' }
-            >();
-            high.forEach((h) =>
-              tideMap.set(h.datetime, { rank: h.rank, type: 'high' })
-            );
-            low.forEach((l) =>
-              tideMap.set(l.datetime, { rank: l.rank, type: 'low' })
-            );
+          const formattedRows: any[] = new Array(response.length);
+          const numKeyLen = numericKeys.length;
+          for (let index = 0; index < response.length; index++) {
+            const row = { ...response[index] };
 
-            this.main_table = this.main_table.map((r) => {
-              const ann = tideMap.get(r.date);
-              if (ann) {
-                return { ...r, tide_rank: ann.rank, tide_type: ann.type };
+            const rawDate = row.date || row.datetime;
+            if (rawDate) {
+              const date = new Date(rawDate);
+              if (!isNaN(date.getTime())) {
+                const formatted = formatDate(
+                  date,
+                  this.dateFormat,
+                  'en-US',
+                  this.timezone
+                );
+                row.date = formatted;
+                if (row.datetime) row.datetime = formatted;
               }
-              return r;
-            });
+            }
 
-            this.loading = false;
-            this.isFilesLoading = false;
-          }, 100);
+            for (let kIdx = 0; kIdx < numKeyLen; kIdx++) {
+              const key = numericKeys[kIdx];
+              const val = row[key];
+              if (val != null && val !== '') {
+                row[key] = this.formatValue(val);
+              }
+            }
+
+            formattedRows[index] = row;
+          }
+
+          this.main_table = formattedRows;
+          this.totalRecords = this.main_table.length;
+          this.checkForConversion();
+
+          // Annotate rows with top 6 high/low tide information
+          const { high, low } = this.getTop6HighAndLowWaterTimes();
+          const tideMap = new Map<
+            string,
+            { rank: number; type: 'high' | 'low' }
+          >();
+          high.forEach((h) =>
+            tideMap.set(h.datetime, { rank: h.rank, type: 'high' })
+          );
+          low.forEach((l) =>
+            tideMap.set(l.datetime, { rank: l.rank, type: 'low' })
+          );
+
+          this.main_table = this.main_table.map((r) => {
+            const ann = tideMap.get(r.date);
+            if (ann) {
+              return { ...r, tide_rank: ann.rank, tide_type: ann.type };
+            }
+            return r;
+          });
+
+          this.fileDataCache.set(cacheKey, {
+            rows: this.main_table,
+            lastRow: this.last_row,
+          });
+          this.loading = false;
+          this.isFilesLoading = false;
         },
         error: (err) => {
           console.error('Failed to load report data', err);

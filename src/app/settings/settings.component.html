@@ -191,7 +191,7 @@
 
   <div class="parameter-grid">
     <div *ngFor="let param of activeUnitSettings; let i = index" class="parameter-row" [ngStyle]="
-        i === activeUnitSettings.length - 1
+        activeUnitSettings.length % 2 === 1 && i === activeUnitSettings.length - 1
           ? { 'grid-column': 'span 2' }
           : { 'grid-column': 'span 1' }
       ">

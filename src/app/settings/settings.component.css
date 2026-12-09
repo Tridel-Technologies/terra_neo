@@ -459,45 +459,26 @@
   background: rgba(255, 255, 255, 0.08);
 }
 
-.context-menu {
-  position: absolute;
-  background: white;
-  border: 1px solid #ccc;
-  z-index: 1000;
-  padding: 5px 0;
-  width: 120px;
-  border-radius: 10px;
-  color: black;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-}
-
-.context-menu div {
-  padding: 8px 12px;
-  cursor: pointer;
-}
-
-.context-menu div:hover {
-  background-color: #eee;
-}
-
+.context-menu,
 .context-menu2 {
   position: absolute;
-  background: white;
-  border: 1px solid #ccc;
+  background: var(--card-background);
+  border: 1px solid var(--border-color);
   z-index: 1000;
   padding: 5px 0;
   width: 120px;
   border-radius: 10px;
-  color: black;
-
+  color: var(--font-color);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
+.context-menu div,
 .context-menu2 div {
   padding: 8px 12px;
   cursor: pointer;
 }
 
+.context-menu div:hover,
 .context-menu2 div:hover {
-  background-color: #eee;
+  background-color: var(--highlight-color);
 }

@@ -131,7 +131,7 @@ export class DataQualityService {
       primaryType: QualityIssue['primaryType'],
       severity: IssueSeverity,
       description: string,
-      paramCategory?: 'speed' | 'direction' | 'water_level' | 'gap' | 'role' | 'other'
+      paramCategory?: QualityIssue['paramCategory']
     ): QualityIssue => {
       if (!rowIssuesMap.has(rowIndex)) {
         rowIssuesMap.set(rowIndex, {
@@ -601,6 +601,46 @@ export class DataQualityService {
       }
     }
 
+    // =========================================================================
+    // 8. TILT CHECKS (PITCH / ROLL OPERATIONAL LIMITS)
+    // =========================================================================
+    const warnLimit = config.tiltWarningThreshold ?? 15.0;
+    const badLimit = config.tiltBadThreshold ?? 20.0;
+    for (const item of sortedRows) {
+      const pitchVal = this.getNumericValue(item.data.pitch ?? item.data.Pitch);
+      const rollVal = this.getNumericValue(item.data.roll ?? item.data.Roll);
+      if (pitchVal === null && rollVal === null) continue;
+
+      const absPitch = Math.abs(pitchVal ?? 0);
+      const absRoll = Math.abs(rollVal ?? 0);
+      const pRad = ((pitchVal ?? 0) * Math.PI) / 180;
+      const rRad = ((rollVal ?? 0) * Math.PI) / 180;
+      const cosTilt = Math.min(1, Math.max(-1, Math.cos(pRad) * Math.cos(rRad)));
+      const totalTiltDeg = (Math.acos(cosTilt) * 180) / Math.PI;
+
+      if (absPitch >= badLimit || absRoll >= badLimit || totalTiltDeg >= badLimit) {
+        getOrCreateRowIssue(
+          item.originalRow,
+          item.timestampStr,
+          item.data,
+          'tilt',
+          'high',
+          `Excessive instrument tilt: Pitch=${(pitchVal ?? 0).toFixed(2)}°, Roll=${(rollVal ?? 0).toFixed(2)}°, Combined=${totalTiltDeg.toFixed(2)}° (Limit: ${badLimit}°)`,
+          'tilt'
+        );
+      } else if (absPitch >= warnLimit || absRoll >= warnLimit || totalTiltDeg >= warnLimit) {
+        getOrCreateRowIssue(
+          item.originalRow,
+          item.timestampStr,
+          item.data,
+          'tilt',
+          'medium',
+          `High instrument tilt warning: Pitch=${(pitchVal ?? 0).toFixed(2)}°, Roll=${(rollVal ?? 0).toFixed(2)}°, Combined=${totalTiltDeg.toFixed(2)}° (Warning: ${warnLimit}°)`,
+          'tilt'
+        );
+      }
+    }
+
     // Sort issues by row number
     return Array.from(rowIssuesMap.values()).sort((a, b) => a.rowIndex - b.rowIndex);
   }
@@ -707,6 +747,7 @@ export class DataQualityService {
     let speedIssuesCount = 0;
     let directionIssuesCount = 0;
     let waterLevelIssuesCount = 0;
+    let tiltIssuesCount = 0;
     let otherIssuesCount = 0;
     let recordsToKeep = 0;
     let recordsToRemove = 0;
@@ -722,6 +763,7 @@ export class DataQualityService {
       if (issue.paramCategory === 'speed') hasSpeed = true;
       else if (issue.paramCategory === 'direction') hasDirection = true;
       else if (issue.paramCategory === 'water_level') hasWaterLevel = true;
+      else if (issue.paramCategory === 'tilt' || issue.primaryType === 'tilt') tiltIssuesCount++;
       else if (issue.paramCategory === 'other') hasOther = true;
 
       if (issue.binIssues && issue.binIssues.length > 0) {
@@ -781,6 +823,7 @@ export class DataQualityService {
       speedIssuesCount,
       directionIssuesCount,
       waterLevelIssuesCount,
+      tiltIssuesCount,
       otherIssuesCount,
       recordsToKeep,
       recordsToRemove,

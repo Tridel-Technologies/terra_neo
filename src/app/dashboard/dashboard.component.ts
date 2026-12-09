@@ -7,12 +7,18 @@ import { ToastrService } from 'ngx-toastr';
 import { FormsModule } from '@angular/forms';
 import { UnitService, UnitSettings } from '../settings/unit.service';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
+import { TooltipModule } from 'primeng/tooltip';
 import { Direction1Component } from '../widget/direction1/direction1.component';
 import { GlobalConfig } from '../global/app.global';
 import { BaseComponent } from '../base/base.component';
 import { ChangeDetectorRef } from '@angular/core';
 import { AwacDataModel } from './dash_model.model';
 import { LoaderComponent } from '../widget/loader/loader.component';
+import {
+  evaluateTilt,
+  applyTiltCorrectionToVector,
+  TiltEvaluation,
+} from '../shared/tilt-correction.util';
 
 interface Files {
   folder_id: number;
@@ -77,6 +83,7 @@ export interface HighWaterTime {
     BatteryComponent,
     FormsModule,
     ToggleSwitchModule,
+    TooltipModule,
     Direction1Component,
     LoaderComponent,
   ],
@@ -109,6 +116,7 @@ export class DashboardComponent implements OnInit {
   before_data!: any[];
   after_data!: any[];
   isLive: boolean = true;
+  isWaveView: boolean = false;
   bf_tide!: number;
   af_tide!: number;
   bf_c_speed!: number;
@@ -143,6 +151,41 @@ export class DashboardComponent implements OnInit {
       (d.temperature != null && d.temperature !== '' && d.temperature !== 'N/A') ||
       (d.heading != null && d.heading !== '' && d.heading !== 'N/A')
     );
+  }
+
+  get selectedTiltEval(): TiltEvaluation {
+    return evaluateTilt(this.selected_data?.pitch, this.selected_data?.roll);
+  }
+
+  get tiltCorrectedSpeedDisplay(): string | null {
+    const evalRes = this.selectedTiltEval;
+    if (!evalRes.hasTilt || this.selected_data?.current_speed == null) return null;
+    const rawSpeed = this.parseFloat(this.selected_data.current_speed);
+    if (!Number.isFinite(rawSpeed)) return null;
+    const corr = applyTiltCorrectionToVector(
+      rawSpeed,
+      this.selected_data.current_direction,
+      this.selected_data.pitch,
+      this.selected_data.roll
+    );
+    return String(
+      this.convertcoored(corr.speed, this.speed_unit, this.unitssTo?.currentSpeed || this.speed_unit)
+    );
+  }
+
+  get tiltDatasetSummary(): { warnCount: number; critCount: number; total: number } {
+    const rows = Array.isArray(this.uniqueTimestamps) ? this.uniqueTimestamps : [];
+    let warnCount = 0;
+    let critCount = 0;
+    let total = 0;
+    for (const r of rows) {
+      const ev = evaluateTilt(r?.pitch, r?.roll);
+      if (!ev.hasTilt) continue;
+      total++;
+      if (ev.status === 'critical') critCount++;
+      else if (ev.status === 'warning') warnCount++;
+    }
+    return { warnCount, critCount, total };
   }
 
   constructor(
@@ -825,6 +868,154 @@ export class DashboardComponent implements OnInit {
     this.selectedWaveBurst = best;
   }
 
+  toggleWaveView(): void {
+    if (!this.waveDataList || this.waveDataList.length === 0) {
+      this.toast.info('No wave burst data available in the selected file.');
+      return;
+    }
+    this.isWaveView = !this.isWaveView;
+    if (this.isWaveView && !this.selectedWaveBurst && this.waveDataList.length > 0) {
+      this.selectedWaveBurst = this.waveDataList[0];
+    }
+  }
+
+  selectWaveBurst(burst: any): void {
+    this.selectedWaveBurst = burst;
+  }
+
+  trackByWaveBurst(index: number, item: any): string {
+    return `${item?.id ?? index}_${item?.datetime ?? ''}`;
+  }
+
+  getWaveArcDash(value: any, maxVal: number, arcLen: number): string {
+    const num = parseFloat(value);
+    if (isNaN(num) || num <= 0 || maxVal <= 0) return `0 ${arcLen}`;
+    const ratio = Math.min(1, Math.max(0, num / maxVal));
+    const filled = ratio * arcLen;
+    return `${filled.toFixed(1)} ${arcLen}`;
+  }
+
+  getWaveHeightMax(): number {
+    const hmax = parseFloat(this.selectedWaveBurst?.hmax);
+    const hm0 = parseFloat(this.selectedWaveBurst?.hm0);
+    const ref = Math.max(isNaN(hmax) ? 0 : hmax, isNaN(hm0) ? 0 : hm0, 2);
+    return Math.ceil(ref * 1.25);
+  }
+
+  getWaveSeverityColor(hm0Val: any): string {
+    const h = parseFloat(hm0Val);
+    if (isNaN(h)) return '#0ea5e9';
+    if (h < 0.5) return '#06b6d4'; // Calm / Smooth
+    if (h < 1.25) return '#10b981'; // Slight
+    if (h < 2.5) return '#f59e0b'; // Moderate
+    return '#ef4444'; // Rough+
+  }
+
+  getDouglasSeaState(hm0Val: any): string {
+    const h = parseFloat(hm0Val);
+    if (isNaN(h)) return 'No Data';
+    if (h === 0) return 'Calm (Glassy)';
+    if (h < 0.1) return 'Calm (Rippled)';
+    if (h < 0.5) return 'Smooth';
+    if (h < 1.25) return 'Slight';
+    if (h < 2.5) return 'Moderate';
+    if (h < 4.0) return 'Rough';
+    if (h < 6.0) return 'Very Rough';
+    return 'High';
+  }
+
+  getWaveSpreadSectorPath(meanDirVal: any, spreadVal: any): string {
+    const dir = parseFloat(meanDirVal);
+    const spread = parseFloat(spreadVal);
+    if (isNaN(dir)) return '';
+    const halfSpread = !isNaN(spread) && spread > 0 ? Math.min(90, spread / 2) : 15;
+    const cx = 100;
+    const cy = 100;
+    const r = 74;
+    // Compass angle: 0 deg = North (top, -90 deg in SVG math)
+    const startRad = ((dir - halfSpread - 90) * Math.PI) / 180;
+    const endRad = ((dir + halfSpread - 90) * Math.PI) / 180;
+    const x1 = cx + r * Math.cos(startRad);
+    const y1 = cy + r * Math.sin(startRad);
+    const x2 = cx + r * Math.cos(endRad);
+    const y2 = cy + r * Math.sin(endRad);
+    const largeArc = halfSpread * 2 > 180 ? 1 : 0;
+    return `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+  }
+
+  getWaveSpectrumSparkline(burst: any): {
+    linePath: string;
+    areaPath: string;
+    peakX: number;
+    peakY: number;
+    maxE: number;
+    minF: number;
+    maxF: number;
+  } | null {
+    if (!burst) return null;
+    let freqs = burst.frequency_bins;
+    let energy = burst.energy_spectrum;
+    try {
+      if (typeof freqs === 'string') freqs = JSON.parse(freqs);
+      if (typeof energy === 'string') energy = JSON.parse(energy);
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(freqs) || !Array.isArray(energy) || freqs.length < 2 || energy.length < 2) {
+      return null;
+    }
+    const len = Math.min(freqs.length, energy.length);
+    const minF = Number(freqs[0]) || 0;
+    const maxF = Number(freqs[len - 1]) || 1;
+    const spanF = Math.max(maxF - minF, 0.001);
+    let maxE = 0;
+    let peakIdx = 0;
+    for (let i = 0; i < len; i++) {
+      const e = Number(energy[i]) || 0;
+      if (e > maxE) {
+        maxE = e;
+        peakIdx = i;
+      }
+    }
+    if (maxE <= 0) maxE = 1;
+
+    const w = 280;
+    const h = 110;
+    const padX = 8;
+    const padY = 10;
+    const plotW = w - padX * 2;
+    const plotH = h - padY * 2;
+
+    const pts: { x: number; y: number }[] = [];
+    for (let i = 0; i < len; i++) {
+      const f = Number(freqs[i]) || 0;
+      const e = Number(energy[i]) || 0;
+      const x = padX + ((f - minF) / spanF) * plotW;
+      const y = h - padY - (e / maxE) * plotH;
+      pts.push({ x, y });
+    }
+
+    const linePath = pts
+      .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+      .join(' ');
+    const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${(h - padY).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(h - padY).toFixed(1)} Z`;
+
+    return {
+      linePath,
+      areaPath,
+      peakX: pts[peakIdx].x,
+      peakY: pts[peakIdx].y,
+      maxE,
+      minF,
+      maxF,
+    };
+  }
+
+  toNum(val: any): number {
+    const n = parseFloat(val);
+    return isNaN(n) ? 0 : n;
+  }
+
   tap_date(date: string, time: string, directRow?: any) {
     const row =
       directRow ||
@@ -1153,6 +1344,7 @@ export class DashboardComponent implements OnInit {
   awacData: AwacDataModel[] = [];
   open_file(file_name: string, file_id: number) {
     this.opened_file = file_name;
+    this.isWaveView = false;
     this.refreshSelectedFileMeta();
     this.waveDataList = [];
     this.selectedWaveBurst = null;

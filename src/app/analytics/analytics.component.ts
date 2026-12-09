@@ -35,6 +35,27 @@ import { UnitSettings } from '../settings/unit.service';
 import { GlobalConfig } from '../global/app.global';
 import { Input } from '@angular/core';
 import { LoaderComponent } from '../widget/loader/loader.component';
+import { TooltipModule } from 'primeng/tooltip';
+import {
+  evaluateTilt,
+  applyTiltCorrectionToVector,
+} from '../shared/tilt-correction.util';
+import {
+  AMPLITUDE_PALETTES,
+  AmplitudeBeamOption,
+  AmplitudePaletteKey,
+  detectDatasetAmplitudeSupport,
+  extractRowBinAmplitude,
+} from './amplitude-heatmap.util';
+import {
+  DatasetCapabilitySummary,
+  ParameterStatSummary,
+  computeDatasetCapabilitySummary,
+  computeSingleParamStats,
+  computeHistogram,
+  computeCorrelationMatrix,
+  computeMovingAverage,
+} from '../shared/scientific-stats.util';
 
 interface Files {
   id: number;
@@ -162,6 +183,7 @@ export interface PvdSummary {
     CascadeSelectModule,
     DatePickerModule,
     LoaderComponent,
+    TooltipModule,
   ],
   templateUrl: './analytics.component.html',
   styleUrl: './analytics.component.css',
@@ -277,6 +299,107 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     depthRange?: string;
   } | null = null;
 
+  // Amplitude Heatmap State
+  amplitudeHeatmapInstance?: EChartsType;
+  hasAmplitudeData: boolean = false;
+  amplitudeUnit: string = 'counts';
+  availableAmplitudeBeams: { label: string; value: AmplitudeBeamOption }[] = [];
+  selectedAmplitudeBeam: AmplitudeBeamOption = 'combined';
+  amplitudeDateRange: Date[] = [];
+  selectedAmplitudeBins: number[] = [];
+  amplitudeYAxisMode: 'bin' | 'depth' = 'bin';
+  amplitudeInvertY: boolean = false;
+  amplitudePalette: AmplitudePaletteKey = 'viridis';
+  amplitudePaletteOptions = AMPLITUDE_PALETTES;
+  amplitudeAutoColor: boolean = true;
+  amplitudeMinColor: number | null = null;
+  amplitudeMaxColor: number | null = null;
+  amplitudeAppliedMinColor: number | null = null;
+  amplitudeAppliedMaxColor: number | null = null;
+  amplitudeStats: {
+    timeCount: number;
+    binCount: number;
+    minVal: number | null;
+    maxVal: number | null;
+    validCells: number;
+    missingCells: number;
+    unit: string;
+    depthRange?: string;
+    startLabel?: string;
+    endLabel?: string;
+    decimated?: boolean;
+  } | null = null;
+  private amplitudeMatrixCache = new Map<
+    string,
+    { timestamps: { ms: number; label: string }[]; bins: number[]; valuesByBin: Map<number, (number | null)[]> }
+  >();
+
+  // Instrument Tilt Monitoring State
+  tiltChartInstance?: EChartsType;
+  hasTiltMonitorData: boolean = false;
+  hasDirectTiltCol: boolean = false;
+  hasPitchCol: boolean = false;
+  hasRollCol: boolean = false;
+  hasHeadingCol: boolean = false;
+  tiltShowPitch: boolean = true;
+  tiltShowRoll: boolean = true;
+  tiltShowTilt: boolean = true;
+  tiltShowHeading: boolean = false;
+  tiltShowThreshold: boolean = true;
+  tiltWarningThresholdDeg: number = 15;
+  tiltMonitorDateRange: Date[] = [];
+  tiltMonitorStats: {
+    count: number;
+    maxAbsPitch: number | null;
+    maxAbsRoll: number | null;
+    maxTilt: number | null;
+    exceedCount: number;
+    tiltSourceLabel: string;
+  } | null = null;
+
+  // Current Velocity Profile (Vertical Snapshot) State
+  currentProfileInstance?: EChartsType;
+  profileRollerInstance?: EChartsType;
+  profileDateRange: Date[] = [];
+  selectedProfileBins: number[] = [];
+  profileFilteredIndices: number[] = [];
+  selectedProfileIndex: number = 0;
+  profileIsPlaying: boolean = false;
+  profileAnimSpeed: number = 1;
+  private profileAnimTimer: any = null;
+  profileMode: 'speed' | 'uv' | 'all' = 'speed';
+  profileShowArrows: boolean = true;
+  profileYAxisMode: 'bin' | 'depth' = 'bin';
+  profileInvertY: boolean = true;
+  profileStats: {
+    timestampLabel: string;
+    binCount: number;
+    maxSpeed: number | null;
+    meanSpeed: number | null;
+    unit: string;
+    coordSystem: string;
+  } | null = null;
+
+  // Environmental & Sensor Trends State
+  envChartInstance?: EChartsType;
+  hasEnvData: boolean = false;
+  hasTempCol: boolean = false;
+  hasPressCol: boolean = false;
+  hasBattCol: boolean = false;
+  envShowTemp: boolean = true;
+  envShowPress: boolean = true;
+  envShowBatt: boolean = true;
+  envShowMovingAvg: boolean = true;
+  envDateRange: Date[] = [];
+
+  // Statistics & Correlation State
+  histogramChartInstance?: EChartsType;
+  correlationChartInstance?: EChartsType;
+  datasetCapabilities: DatasetCapabilitySummary | null = null;
+  availableStatParams: { key: string; label: string; unit: string }[] = [];
+  selectedHistParam: string = 'speed';
+  paramStatsTable: ParameterStatSummary[] = [];
+
   // Progressive Vector Diagram (PVD) State
   pvdChartInstance?: EChartsType;
   selectedPvdBin: number = 1;
@@ -322,7 +445,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       },
       direction: {
         name: 'Current Direction',
-        defaultUnit: '°',
+        defaultUnit: 'Â°',
         type: 'direction',
         palette: ['#dc2626', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899', '#dc2626'],
         defaultMin: 0,
@@ -415,6 +538,102 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     localStorage.setItem('isProcessedData', this.isProcessedData.toString());
     this.open_file(this.selectedFiles[0].file_id);
     this.loadChart();
+  }
+
+  rawFullData: any[] = [];
+  isTiltCorrected: boolean = false;
+  hasTiltData: boolean = false;
+  tiltWarningCount: number = 0;
+  tiltCriticalCount: number = 0;
+  avgTiltDeg: number = 0;
+
+  onTiltCorrectionChange(): void {
+    if (!this.rawFullData || this.rawFullData.length === 0) return;
+    this.fullData = this.isTiltCorrected
+      ? this.buildTiltCorrectedDataset(this.rawFullData)
+      : this.rawFullData;
+    this.loadData({ first: 0, rows: 20 });
+    this.ngZone.runOutsideAngular(() => {
+      this.loadChart();
+    });
+  }
+
+  private evaluateDatasetTilt(rows: any[]): void {
+    this.hasTiltData = false;
+    this.tiltWarningCount = 0;
+    this.tiltCriticalCount = 0;
+    this.avgTiltDeg = 0;
+    let sumTilt = 0;
+    let count = 0;
+
+    for (const row of rows) {
+      const ev = evaluateTilt(row?.pitch, row?.roll);
+      if (!ev.hasTilt) continue;
+      count++;
+      sumTilt += ev.totalTiltDeg;
+      if (ev.status === 'critical') this.tiltCriticalCount++;
+      else if (ev.status === 'warning') this.tiltWarningCount++;
+    }
+
+    if (count > 0) {
+      this.hasTiltData = true;
+      this.avgTiltDeg = Number((sumTilt / count).toFixed(2));
+    }
+  }
+
+  private buildTiltCorrectedDataset(rows: any[]): any[] {
+    return rows.map((row) => {
+      const ev = evaluateTilt(row?.pitch, row?.roll);
+      if (!ev.hasTilt) return row;
+
+      const updated: any = { ...row };
+      if (row.current_speed != null && row.current_speed !== '') {
+        const corr = applyTiltCorrectionToVector(
+          row.current_speed,
+          row.current_direction,
+          row.pitch,
+          row.roll,
+          row.vertical_velocity ?? row.w
+        );
+        if (corr.applied) {
+          updated.current_speed = corr.speed;
+          updated.current_direction = corr.direction;
+        }
+      }
+      if (row.speed != null && row.speed !== '') {
+        const corr = applyTiltCorrectionToVector(
+          row.speed,
+          row.direction,
+          row.pitch,
+          row.roll,
+          row.vertical_velocity ?? row.w
+        );
+        if (corr.applied) {
+          updated.speed = corr.speed;
+          updated.direction = corr.direction;
+        }
+      }
+
+      for (const b of this.availableBins) {
+        const spKey = `bin_${b}_speed`;
+        const dirKey = `bin_${b}_direction`;
+        if (row[spKey] != null && row[spKey] !== '') {
+          const corr = applyTiltCorrectionToVector(
+            row[spKey],
+            row[dirKey],
+            row.pitch,
+            row.roll,
+            row.vertical_velocity ?? row.w
+          );
+          if (corr.applied) {
+            updated[spKey] = corr.speed;
+            if (row[dirKey] != null) updated[dirKey] = corr.direction;
+          }
+        }
+      }
+
+      return updated;
+    });
   }
 
   private themeSubscription: any;
@@ -532,6 +751,26 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       {
         cname: 'Spectrogram',
         code: 'SP',
+      },
+      {
+        cname: 'Amplitude Heatmap',
+        code: 'AH',
+      },
+      {
+        cname: 'Instrument Tilt Monitoring',
+        code: 'TM',
+      },
+      {
+        cname: 'Current Velocity Profile',
+        code: 'CP',
+      },
+      {
+        cname: 'Environmental & Sensor Trends',
+        code: 'ENV',
+      },
+      {
+        cname: 'Statistics & Correlation',
+        code: 'STAT',
       },
       {
         cname: 'Progressive Vector',
@@ -1198,7 +1437,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       if (seriesName.toLowerCase().includes('speed')) {
         unit = this.units?.currentSpeed || this.fullData?.[0]?.current_speed_unit_to || 'm/s';
       } else if (seriesName.toLowerCase().includes('direction')) {
-        unit = this.units?.currentDirection || this.fullData?.[0]?.current_direction_unit_to || '°';
+        unit = this.units?.currentDirection || this.fullData?.[0]?.current_direction_unit_to || 'Â°';
       } else if (seriesName.toLowerCase().includes('water level') || seriesName.toLowerCase().includes('tide') || seriesName.toLowerCase().includes('pressure')) {
         unit = this.units?.waterLevel || this.fullData?.[0]?.water_level_unit_to || 'm';
       }
@@ -1241,6 +1480,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           `Processed ${this.percentageFlow}% flow for bins: ${this.selectedBins.join(', ')}`,
           'Success'
         );
+        this.fileDataCache.delete(`${fileId}_true`);
         this.open_file(fileId);
       },
       error: (err: any) => {
@@ -1251,8 +1491,10 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
+  private fileDataCache = new Map<string, any[]>();
+  private waveDataCache = new Map<number, any>();
+
   open_file(file_id: number) {
-    this.loading = true;
     this.fileID = file_id;
     this.isVrs = false;
     this.showBinColorPalette = false;
@@ -1268,10 +1510,36 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     this.spectrogramAppliedMinColor = null;
     this.spectrogramAppliedMaxColor = null;
     this.spectrogramAutoColor = true;
+    this.amplitudeDateRange = [];
+    this.selectedAmplitudeBins = [];
+    this.amplitudeStats = null;
+    this.amplitudeMinColor = null;
+    this.amplitudeMaxColor = null;
+    this.amplitudeAppliedMinColor = null;
+    this.amplitudeAppliedMaxColor = null;
+    this.amplitudeAutoColor = true;
+    this.hasAmplitudeData = false;
+    this.availableAmplitudeBeams = [];
+    this.selectedAmplitudeBeam = 'combined';
+    this.amplitudeMatrixCache.clear();
+    this.tiltMonitorDateRange = [];
+    this.tiltMonitorStats = null;
+    this.profileDateRange = [];
+    this.selectedProfileBins = [];
+    this.profileFilteredIndices = [];
+    this.selectedProfileIndex = 0;
+    this.profileStats = null;
+    this.envDateRange = [];
+    this.hasEnvData = false;
+    this.datasetCapabilities = null;
+    this.paramStatsTable = [];
+    this.availableStatParams = [];
 
     // Reset Progressive Vector State
     this.stopPvdAnimTimer();
     this.pvdIsPlaying = false;
+    this.stopProfileAnimTimer();
+    this.profileIsPlaying = false;
     this.pvdDateRange = [];
     this.pvdPrecomputedPoints = [];
     this.pvdSummary = null;
@@ -1280,6 +1548,8 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
     // Clear all data and state before fetching
     this.fullData = [];
+    this.rawFullData = [];
+    this.hasTiltData = false;
     this.waveData = [];
     this.waveMeta = null;
     this.waveBurstOptions = [];
@@ -1312,46 +1582,31 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const selectedMeta = this.getSelectedFileMeta();
     if (selectedMeta?.has_wave_data) {
-      this.http.get(`${this.baseUrl}get_wave_data/${file_id}`).subscribe({
-        next: (waveRes: any) => {
-          this.waveMeta = waveRes?.meta || null;
-          this.waveData = Array.isArray(waveRes?.data) ? waveRes.data : [];
-          this.waveBurstOptions = this.waveData
-            .map((w, idx) => ({ w, idx }))
-            .filter(({ w }) => Array.isArray(w?.frequency_bins) && w.frequency_bins.length > 0)
-            .map(({ w, idx }) => {
-              let dtLabel = String(w.datetime || `Burst #${idx + 1}`);
-              try {
-                dtLabel = formatDate(
-                  new Date(w.datetime),
-                  this.dateFormat || 'yyyy-MM-dd HH:mm:ss',
-                  'en-US',
-                  this.timezone,
-                );
-              } catch {}
-              return {
-                label: `${dtLabel} (Hm0: ${w.hm0 ?? '—'})`,
-                value: idx,
-              };
-            });
-          if (this.waveBurstOptions.length > 0) {
-            this.selectedWaveBurstIndex = this.waveBurstOptions[0].value;
-          }
-          if (
-            this.plot?.cname === 'Wave Height & Period' ||
-            this.plot?.cname === 'Wave Direction & Spread' ||
-            this.plot?.cname === 'Wave Energy Spectrum'
-          ) {
-            this.loadChart();
-          }
-        },
-        error: () => {
-          this.waveData = [];
-          this.waveBurstOptions = [];
-        },
-      });
+      const cachedWave = this.waveDataCache.get(file_id);
+      if (cachedWave) {
+        this.applyAnalyticsWaveData(cachedWave);
+      } else {
+        this.http.get(`${this.baseUrl}get_wave_data/${file_id}`).subscribe({
+          next: (waveRes: any) => {
+            this.waveDataCache.set(file_id, waveRes);
+            this.applyAnalyticsWaveData(waveRes);
+          },
+          error: () => {
+            this.waveData = [];
+            this.waveBurstOptions = [];
+          },
+        });
+      }
     }
 
+    const cacheKey = `${file_id}_${this.isProcessedData}`;
+    const cachedRows = this.fileDataCache.get(cacheKey);
+    if (cachedRows) {
+      this.applyAnalyticsFileData(cachedRows);
+      return;
+    }
+
+    this.loading = true;
     this.http
       .get(
         `${this.baseUrl}${this.isProcessedData ? 'get_processed_data' : 'fetch_data_by_file'
@@ -1359,49 +1614,8 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       )
       .subscribe({
         next: (response: any) => {
-          this.fullData = [];
-          setTimeout(() => {
-            this.fullData = response;
-            this.detectAvailableBins();
-            this.detectVrsFile();
-            // Fast sort verification (data is pre-sorted ORDER BY date ASC from backend)
-            if (
-              this.fullData.length > 1 &&
-              this.fullData[0].date > this.fullData[this.fullData.length - 1].date
-            ) {
-              this.fullData.sort((a, b) =>
-                a.date < b.date ? -1 : a.date > b.date ? 1 : 0
-              );
-            }
-            this.totalRecords = this.fullData.length;
-
-            if (this.fullData.length > 0) {
-              // Set Units FIRST before detectSpectrogramParams so dropdown labels have user-configured units
-              this.units.battery = this.fullData[0].battery_unit_to;
-              this.units.currentDirection =
-                this.fullData[0].current_direction_unit_to;
-              this.units.currentSpeed = this.fullData[0].current_speed_unit_to;
-              this.units.depth = this.fullData[0].depth_unit_to;
-              this.units.waterLevel = this.fullData[0].water_level_unit_to;
-              this.units.latandlong = this.fullData[0].coord_unit_to;
-            }
-
-            // Detect Spectrogram params and date range with correct units
-            this.detectSpectrogramParams();
-
-            // Load initial page of data
-            this.loadData({ first: 0, rows: 20 });
-            if (this.fullData.length > 0) {
-              // Set default date range to 1 day from the first data point
-              const firstDate = new Date(this.fullData[0].date);
-              const endDate = new Date(firstDate);
-              endDate.setDate(endDate.getDate() + 1);
-              this.selectedPolarDateRange = [firstDate, endDate];
-              this.ngZone.runOutsideAngular(() => {
-                this.loadChart();
-              });
-            }
-          }, 100);
+          this.fileDataCache.set(cacheKey, response);
+          this.applyAnalyticsFileData(response);
         },
         error: (error) => {
           console.error('Error fetching data:', error);
@@ -1409,6 +1623,89 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           this.loading = false;
         },
       });
+  }
+
+  private applyAnalyticsWaveData(waveRes: any): void {
+    this.waveMeta = waveRes?.meta || null;
+    this.waveData = Array.isArray(waveRes?.data) ? waveRes.data : [];
+    this.waveBurstOptions = this.waveData
+      .map((w, idx) => ({ w, idx }))
+      .filter(({ w }) => Array.isArray(w?.frequency_bins) && w.frequency_bins.length > 0)
+      .map(({ w, idx }) => {
+        let dtLabel = String(w.datetime || `Burst #${idx + 1}`);
+        try {
+          dtLabel = formatDate(
+            new Date(w.datetime),
+            this.dateFormat || 'yyyy-MM-dd HH:mm:ss',
+            'en-US',
+            this.timezone,
+          );
+        } catch {}
+        return {
+          label: `${dtLabel} (Hm0: ${w.hm0 ?? 'â€”'})`,
+          value: idx,
+        };
+      });
+    if (this.waveBurstOptions.length > 0) {
+      this.selectedWaveBurstIndex = this.waveBurstOptions[0].value;
+    }
+    if (
+      this.plot?.cname === 'Wave Height & Period' ||
+      this.plot?.cname === 'Wave Direction & Spread' ||
+      this.plot?.cname === 'Wave Energy Spectrum'
+    ) {
+      this.loadChart();
+    }
+  }
+
+  private applyAnalyticsFileData(response: any[]): void {
+    this.rawFullData = response;
+    this.fullData = this.rawFullData;
+    this.evaluateDatasetTilt(this.rawFullData);
+    this.detectAvailableBins();
+    if (this.isTiltCorrected && this.hasTiltData) {
+      this.fullData = this.buildTiltCorrectedDataset(this.rawFullData);
+    }
+    this.detectVrsFile();
+    // Fast sort verification (data is pre-sorted ORDER BY date ASC from backend)
+    if (
+      this.fullData.length > 1 &&
+      this.fullData[0].date > this.fullData[this.fullData.length - 1].date
+    ) {
+      this.fullData.sort((a, b) =>
+        a.date < b.date ? -1 : a.date > b.date ? 1 : 0
+      );
+    }
+    this.totalRecords = this.fullData.length;
+
+    if (this.fullData.length > 0) {
+      this.units.battery = this.fullData[0].battery_unit_to;
+      this.units.currentDirection =
+        this.fullData[0].current_direction_unit_to;
+      this.units.currentSpeed = this.fullData[0].current_speed_unit_to;
+      this.units.depth = this.fullData[0].depth_unit_to;
+      this.units.waterLevel = this.fullData[0].water_level_unit_to;
+      this.units.latandlong = this.fullData[0].coord_unit_to;
+    }
+
+    this.detectSpectrogramParams();
+    this.initAmplitudeHeatmapState();
+    this.datasetCapabilities = computeDatasetCapabilitySummary(this.fullData, {
+      hasWaveData: Boolean(this.getSelectedFileMeta()?.has_wave_data || this.waveData.length > 0),
+      binCount: this.availableBins.length,
+    });
+    this.loadData({ first: 0, rows: 20 });
+    if (this.fullData.length > 0) {
+      const firstDate = new Date(this.fullData[0].date);
+      const endDate = new Date(firstDate);
+      endDate.setDate(endDate.getDate() + 1);
+      this.selectedPolarDateRange = [firstDate, endDate];
+      this.ngZone.runOutsideAngular(() => {
+        this.loadChart();
+      });
+    } else {
+      this.loading = false;
+    }
   }
 
   getFileClass(fileName: string, file_id: number): string {
@@ -1456,6 +1753,27 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           this.detectSpectrogramParams();
           this.renderSpectrogram();
           break;
+        case 'Amplitude Heatmap':
+          this.initAmplitudeHeatmapState();
+          this.renderAmplitudeHeatmap();
+          break;
+        case 'Instrument Tilt Monitoring':
+          this.initTiltMonitoringState();
+          this.renderTiltMonitoringChart();
+          break;
+        case 'Current Velocity Profile':
+          this.initCurrentProfileState();
+          this.renderCurrentProfileChart();
+          break;
+        case 'Environmental & Sensor Trends':
+          this.initEnvTrendsState();
+          this.renderEnvTrendsChart();
+          break;
+        case 'Statistics & Correlation':
+          this.initStatsAndCorrelationState();
+          this.renderHistogramChart();
+          this.renderCorrelationHeatmap();
+          break;
         case 'Progressive Vector':
           this.initProgressiveVector();
           this.renderProgressiveVector();
@@ -1485,6 +1803,22 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       if (this.plot?.cname === 'Spectrogram') {
         this.renderSpectrogram();
       }
+      if (this.plot?.cname === 'Amplitude Heatmap') {
+        this.renderAmplitudeHeatmap();
+      }
+      if (this.plot?.cname === 'Instrument Tilt Monitoring') {
+        this.renderTiltMonitoringChart();
+      }
+      if (this.plot?.cname === 'Current Velocity Profile') {
+        this.renderCurrentProfileChart();
+      }
+      if (this.plot?.cname === 'Environmental & Sensor Trends') {
+        this.renderEnvTrendsChart();
+      }
+      if (this.plot?.cname === 'Statistics & Correlation') {
+        this.renderHistogramChart();
+        this.renderCorrelationHeatmap();
+      }
       if (this.plot?.cname === 'Progressive Vector') {
         this.renderProgressiveVector();
       }
@@ -1494,6 +1828,8 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
   private cleanupCharts() {
     this.stopPvdAnimTimer();
     this.pvdIsPlaying = false;
+    this.stopProfileAnimTimer();
+    this.profileIsPlaying = false;
     if (this.pvdChartInstance && !this.pvdChartInstance.isDisposed()) {
       this.pvdChartInstance.dispose();
       this.pvdChartInstance = undefined;
@@ -1517,6 +1853,34 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.spectrogramInstance && !this.spectrogramInstance.isDisposed()) {
       this.spectrogramInstance.dispose();
       this.spectrogramInstance = undefined;
+    }
+    if (this.amplitudeHeatmapInstance && !this.amplitudeHeatmapInstance.isDisposed()) {
+      this.amplitudeHeatmapInstance.dispose();
+      this.amplitudeHeatmapInstance = undefined;
+    }
+    if (this.tiltChartInstance && !this.tiltChartInstance.isDisposed()) {
+      this.tiltChartInstance.dispose();
+      this.tiltChartInstance = undefined;
+    }
+    if (this.currentProfileInstance && !this.currentProfileInstance.isDisposed()) {
+      this.currentProfileInstance.dispose();
+      this.currentProfileInstance = undefined;
+    }
+    if (this.profileRollerInstance && !this.profileRollerInstance.isDisposed()) {
+      this.profileRollerInstance.dispose();
+      this.profileRollerInstance = undefined;
+    }
+    if (this.envChartInstance && !this.envChartInstance.isDisposed()) {
+      this.envChartInstance.dispose();
+      this.envChartInstance = undefined;
+    }
+    if (this.histogramChartInstance && !this.histogramChartInstance.isDisposed()) {
+      this.histogramChartInstance.dispose();
+      this.histogramChartInstance = undefined;
+    }
+    if (this.correlationChartInstance && !this.correlationChartInstance.isDisposed()) {
+      this.correlationChartInstance.dispose();
+      this.correlationChartInstance = undefined;
     }
 
     // Disconnect all resize observers
@@ -2275,7 +2639,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         //   );
         // }
 
-        // if waterLevel unit mismatches → convert pressure
+        // if waterLevel unit mismatches â†’ convert pressure
         if (sourceUnits['waterLevel'] !== this.units['waterLevel']) {
           if (newItem.pressure !== null && newItem.pressure !== undefined) {
             const converted = this.convertValues(
@@ -2288,7 +2652,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           }
         }
 
-        // if currentSpeed unit mismatches → convert speed
+        // if currentSpeed unit mismatches â†’ convert speed
         if (sourceUnits['currentSpeed'] !== this.units['currentSpeed']) {
           if (newItem.speed !== null && newItem.speed !== undefined) {
             const converted = this.convertValues(
@@ -2301,7 +2665,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           }
         }
 
-        // if currentDirection unit mismatches → convert direction
+        // if currentDirection unit mismatches â†’ convert direction
         if (
           sourceUnits['currentDirection'] !== this.units['currentDirection']
         ) {
@@ -3974,7 +4338,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const element = document.getElementById(elementId);
 
     const speedUnit = this.units?.currentSpeed || 'm/s';
-    const directionUnit = this.units?.currentDirection || '°';
+    const directionUnit = this.units?.currentDirection || 'Â°';
     if (!element) {
       return;
     }
@@ -3987,7 +4351,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const chart = echarts.init(element);
     this.addChartInstance(chart, element);
 
-    const directionLabels = Array.from({ length: 36 }, (_, i) => `${i * 10}°`);
+    const directionLabels = Array.from({ length: 36 }, (_, i) => `${i * 10}Â°`);
     const speedLabelUnit = speedUnit === 'knots' ? 'knots' : 'm/s';
 
     // Sizing dynamics based on the number of selected bins
@@ -4118,7 +4482,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         left: '4%',
         bottom: '2.5%',
         style: {
-          text: `Resultant: ${resMagnitude.toFixed(2)} ${speedUnit} @ ${resDirection.toFixed(1)}°`,
+          text: `Resultant: ${resMagnitude.toFixed(2)} ${speedUnit} @ ${resDirection.toFixed(1)}Â°`,
           fill: '#e11d48',
           font: isSingle ? 'bold 12px sans-serif' : 'bold 10px sans-serif',
           textAlign: 'left',
@@ -4154,8 +4518,8 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           const cy = params.coordSys.cy;
           const r = params.coordSys.r;
 
-          // In this polar chart with startAngle: 95 and 36 categories, 0° (North) is at 12 o'clock (canvas angle 90°)
-          // Compass heading increases clockwise, so canvas angle decreases from 90°
+          // In this polar chart with startAngle: 95 and 36 categories, 0Â° (North) is at 12 o'clock (canvas angle 90Â°)
+          // Compass heading increases clockwise, so canvas angle decreases from 90Â°
           const canvasAngleRad = (90 - resDirection) * (Math.PI / 180);
           const length = r * 0.84;
           const endX = cx + length * Math.cos(canvasAngleRad);
@@ -4312,7 +4676,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           if (params.seriesName === 'Resultant Vector') {
             const binLabel =
               binNumber != null ? `<strong>Bin ${binNumber}</strong><br/>` : '';
-            return `${binLabel}<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#e11d48;margin-right:5px;"></span><strong>Resultant Vector</strong><br/>Mean Direction: <b>${resDirection.toFixed(1)}°</b><br/>Mean Speed: <b>${resMagnitude.toFixed(3)} ${speedUnit}</b>`;
+            return `${binLabel}<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#e11d48;margin-right:5px;"></span><strong>Resultant Vector</strong><br/>Mean Direction: <b>${resDirection.toFixed(1)}Â°</b><br/>Mean Speed: <b>${resMagnitude.toFixed(3)} ${speedUnit}</b>`;
           }
           const speedCategory = params.seriesName;
           const count = params.data.value;
@@ -4838,13 +5202,13 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const list: { label: string; value: string; unit: string }[] = [];
     const speedUnit = this.units?.currentSpeed || 'm/s';
-    const dirUnit = this.units?.currentDirection || '°';
+    const dirUnit = this.units?.currentDirection || 'Â°';
 
     if (speedAvail) list.push({ label: `Current Speed (${speedUnit})`, value: 'speed', unit: speedUnit });
     if (dirAvail) list.push({ label: `Current Direction (${dirUnit})`, value: 'direction', unit: dirUnit });
-    if (uAvail) list.push({ label: `East Velocity – U (${speedUnit})`, value: 'u', unit: speedUnit });
-    if (vAvail) list.push({ label: `North Velocity – V (${speedUnit})`, value: 'v', unit: speedUnit });
-    if (wAvail) list.push({ label: `Vertical Velocity – W (${speedUnit})`, value: 'w', unit: speedUnit });
+    if (uAvail) list.push({ label: `East Velocity â€“ U (${speedUnit})`, value: 'u', unit: speedUnit });
+    if (vAvail) list.push({ label: `North Velocity â€“ V (${speedUnit})`, value: 'v', unit: speedUnit });
+    if (wAvail) list.push({ label: `Vertical Velocity â€“ W (${speedUnit})`, value: 'w', unit: speedUnit });
     if (ampAvail) list.push({ label: `Amplitude / Echo Intensity (counts)`, value: 'amplitude', unit: 'counts' });
     if (corrAvail) list.push({ label: `Correlation (counts)`, value: 'correlation', unit: 'counts' });
     if (pgAvail) list.push({ label: `Percent Good (%)`, value: 'percent_good', unit: '%' });
@@ -5104,11 +5468,17 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       colorMin = this.spectrogramAppliedMinColor;
       colorMax = this.spectrogramAppliedMaxColor;
     } else if (minVal != null && maxVal != null) {
-      colorMin = Math.floor((minVal as number) * 1000) / 1000;
-      colorMax = Math.ceil((maxVal as number) * 1000) / 1000;
-      if (colorMin === colorMax) {
-        const delta = Math.abs(colorMin) > 0 ? +(Math.abs(colorMin) * 0.1).toFixed(3) || 0.01 : 1;
-        colorMax = colorMin + delta;
+      if ((paramKey === 'w' || paramKey === 'u' || paramKey === 'v') && minVal < 0 && maxVal > 0) {
+        const symMax = Math.ceil(Math.max(Math.abs(minVal), Math.abs(maxVal)) * 1000) / 1000;
+        colorMin = -symMax;
+        colorMax = symMax;
+      } else {
+        colorMin = Math.floor((minVal as number) * 1000) / 1000;
+        colorMax = Math.ceil((maxVal as number) * 1000) / 1000;
+        if (colorMin === colorMax) {
+          const delta = Math.abs(colorMin) > 0 ? +(Math.abs(colorMin) * 0.1).toFixed(3) || 0.01 : 1;
+          colorMax = colorMin + delta;
+        }
       }
     } else if (paramCfg.defaultMin != null && paramCfg.defaultMax != null) {
       colorMin = paramCfg.defaultMin;
@@ -5402,6 +5772,1830 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     };
 
     chart.setOption(option, true);
+  }
+
+  // ==========================================
+  // AMPLITUDE HEATMAP VISUALIZATION ENGINE
+  // ==========================================
+
+  initAmplitudeHeatmapState(): void {
+    this.amplitudeMatrixCache.clear();
+    if (!this.fullData || this.fullData.length === 0) {
+      this.hasAmplitudeData = false;
+      this.availableAmplitudeBeams = [];
+      this.amplitudeStats = null;
+      return;
+    }
+
+    const binsToCheck = this.availableBins.length > 0 ? this.availableBins : [1];
+    const detection = detectDatasetAmplitudeSupport(this.fullData, binsToCheck);
+    this.hasAmplitudeData = detection.hasAmplitude;
+    this.amplitudeUnit = detection.unit;
+    this.availableAmplitudeBeams = detection.availableBeams;
+
+    if (!this.availableAmplitudeBeams.some((b) => b.value === this.selectedAmplitudeBeam)) {
+      this.selectedAmplitudeBeam = this.availableAmplitudeBeams[0]?.value || 'combined';
+    }
+
+    if (this.selectedAmplitudeBins.length === 0) {
+      this.selectedAmplitudeBins = [...binsToCheck];
+    } else {
+      this.selectedAmplitudeBins = this.selectedAmplitudeBins.filter((b) => binsToCheck.includes(b));
+      if (this.selectedAmplitudeBins.length === 0) {
+        this.selectedAmplitudeBins = [...binsToCheck];
+      }
+    }
+
+    this.amplitudeYAxisMode = this.hasPhysicalDepth ? 'depth' : 'bin';
+
+    if (!this.amplitudeDateRange || this.amplitudeDateRange.length === 0 || !this.amplitudeDateRange[0]) {
+      const firstDate = new Date(this.fullData[0].date);
+      const lastDate = new Date(this.fullData[this.fullData.length - 1].date);
+      if (!isNaN(firstDate.getTime()) && !isNaN(lastDate.getTime())) {
+        this.amplitudeDateRange = [firstDate, lastDate];
+      }
+    }
+  }
+
+  private getMemoizedAmplitudeMatrix(beam: AmplitudeBeamOption) {
+    const cacheKey = `${this.fileID}_${this.isProcessedData}_${beam}`;
+    const existing = this.amplitudeMatrixCache.get(cacheKey);
+    if (existing) return existing;
+
+    const allBins = [...(this.availableBins.length > 0 ? this.availableBins : [1])].sort((a, b) => a - b);
+    const valuesByBin = new Map<number, (number | null)[]>();
+    for (const b of allBins) {
+      valuesByBin.set(b, []);
+    }
+
+    const timestamps: { ms: number; label: string }[] = [];
+    const isRowBased = this.fullData.some(
+      (r: any) => r['bin'] != null || r['bin_number'] != null || r['bin_no'] != null || r['cell'] != null
+    );
+
+    if (isRowBased) {
+      const grouped = new Map<string, { ms: number; label: string; binRows: Map<number, any> }>();
+      for (const row of this.fullData) {
+        const dt = new Date(row.date);
+        const ms = dt.getTime();
+        const key = !isNaN(ms) ? dt.toISOString() : String(row.date || '');
+        if (!grouped.has(key)) {
+          let label = String(row.date || '');
+          if (!isNaN(ms)) {
+            try {
+              label = formatDate(dt, this.dateFormat || 'yyyy-MM-dd HH:mm:ss', 'en-US', this.timezone);
+            } catch {
+              label = String(row.date || '');
+            }
+          }
+          grouped.set(key, { ms, label, binRows: new Map() });
+        }
+        const bNum = parseInt(
+          (row as any)['bin'] ?? (row as any)['bin_number'] ?? (row as any)['bin_no'] ?? (row as any)['cell'] ?? 1,
+          10
+        );
+        grouped.get(key)!.binRows.set(bNum, row);
+      }
+
+      const sortedEntries = Array.from(grouped.values()).sort((a, b) =>
+        Number.isFinite(a.ms) && Number.isFinite(b.ms) ? a.ms - b.ms : 0
+      );
+      for (const entry of sortedEntries) {
+        timestamps.push({ ms: entry.ms, label: entry.label });
+        for (const b of allBins) {
+          const bRow = entry.binRows.get(b);
+          valuesByBin.get(b)!.push(bRow ? extractRowBinAmplitude(bRow, b, beam) : null);
+        }
+      }
+    } else {
+      for (const row of this.fullData) {
+        const dt = new Date(row.date);
+        const ms = dt.getTime();
+        let label = String(row.date || '');
+        if (!isNaN(ms)) {
+          try {
+            label = formatDate(dt, this.dateFormat || 'yyyy-MM-dd HH:mm:ss', 'en-US', this.timezone);
+          } catch {
+            label = String(row.date || '');
+          }
+        }
+        timestamps.push({ ms, label });
+        for (const b of allBins) {
+          valuesByBin.get(b)!.push(extractRowBinAmplitude(row, b, beam));
+        }
+      }
+    }
+
+    const entry = { timestamps, bins: allBins, valuesByBin };
+    this.amplitudeMatrixCache.set(cacheKey, entry);
+    return entry;
+  }
+
+  onAmplitudeBeamChange(): void {
+    this.amplitudeMinColor = null;
+    this.amplitudeMaxColor = null;
+    this.amplitudeAppliedMinColor = null;
+    this.amplitudeAppliedMaxColor = null;
+    this.amplitudeAutoColor = true;
+    this.renderAmplitudeHeatmap();
+  }
+
+  onAmplitudeDateChange(): void {
+    this.renderAmplitudeHeatmap();
+  }
+
+  onAmplitudeDateReset(): void {
+    if (this.fullData && this.fullData.length > 0) {
+      this.amplitudeDateRange = [
+        new Date(this.fullData[0].date),
+        new Date(this.fullData[this.fullData.length - 1].date),
+      ];
+    } else {
+      this.amplitudeDateRange = [];
+    }
+    this.renderAmplitudeHeatmap();
+  }
+
+  onAmplitudeBinsChange(): void {
+    this.renderAmplitudeHeatmap();
+  }
+
+  selectAllAmplitudeBins(): void {
+    this.selectedAmplitudeBins = [...(this.availableBins.length > 0 ? this.availableBins : [1])];
+    this.renderAmplitudeHeatmap();
+  }
+
+  clearAllAmplitudeBins(): void {
+    this.selectedAmplitudeBins = [];
+    const element = document.getElementById('amplitudeHeatmapChart');
+    if (element) {
+      echarts.getInstanceByDom(element)?.clear();
+    }
+    this.amplitudeStats = null;
+  }
+
+  setAmplitudeYAxisMode(mode: 'bin' | 'depth'): void {
+    this.amplitudeYAxisMode = mode;
+    this.renderAmplitudeHeatmap();
+  }
+
+  toggleAmplitudeOrientation(): void {
+    this.amplitudeInvertY = !this.amplitudeInvertY;
+    this.renderAmplitudeHeatmap();
+  }
+
+  onAmplitudePaletteChange(): void {
+    this.renderAmplitudeHeatmap();
+  }
+
+  applyAmplitudeColorRange(): void {
+    if (this.amplitudeMinColor != null && this.amplitudeMaxColor != null && this.amplitudeMinColor < this.amplitudeMaxColor) {
+      this.amplitudeAppliedMinColor = this.amplitudeMinColor;
+      this.amplitudeAppliedMaxColor = this.amplitudeMaxColor;
+      this.amplitudeAutoColor = false;
+      this.renderAmplitudeHeatmap();
+    }
+  }
+
+  resetAmplitudeColorRange(): void {
+    this.amplitudeMinColor = null;
+    this.amplitudeMaxColor = null;
+    this.amplitudeAppliedMinColor = null;
+    this.amplitudeAppliedMaxColor = null;
+    this.amplitudeAutoColor = true;
+    this.renderAmplitudeHeatmap();
+  }
+
+  private getFilteredAmplitudeIndicesAndBins() {
+    const matrix = this.getMemoizedAmplitudeMatrix(this.selectedAmplitudeBeam);
+    let startMs: number | null = null;
+    let endMs: number | null = null;
+
+    if (
+      this.amplitudeDateRange &&
+      this.amplitudeDateRange.length === 2 &&
+      this.amplitudeDateRange[0] &&
+      this.amplitudeDateRange[1]
+    ) {
+      startMs = new Date(this.amplitudeDateRange[0]).setHours(0, 0, 0, 0);
+      endMs = new Date(this.amplitudeDateRange[1]).setHours(23, 59, 59, 999);
+    }
+
+    const rowIndices: number[] = [];
+    for (let i = 0; i < matrix.timestamps.length; i++) {
+      const ms = matrix.timestamps[i].ms;
+      if (startMs !== null && endMs !== null && Number.isFinite(ms)) {
+        if (ms < startMs || ms > endMs) continue;
+      }
+      rowIndices.push(i);
+    }
+
+    const targetBins = (
+      this.selectedAmplitudeBins && this.selectedAmplitudeBins.length > 0
+        ? this.selectedAmplitudeBins
+        : matrix.bins
+    )
+      .slice()
+      .sort((a, b) => a - b);
+
+    return { matrix, rowIndices, targetBins };
+  }
+
+  renderAmplitudeHeatmap(): void {
+    const element = document.getElementById('amplitudeHeatmapChart');
+    if (!element) return;
+
+    if (!this.fullData || this.fullData.length === 0 || !this.hasAmplitudeData) {
+      echarts.getInstanceByDom(element)?.clear();
+      this.amplitudeStats = null;
+      return;
+    }
+
+    let chart = echarts.getInstanceByDom(element);
+    if (!chart) {
+      chart = echarts.init(element);
+      this.setupResizeObserver(element, chart);
+    }
+    this.amplitudeHeatmapInstance = chart;
+
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const mainText = isDark ? '#e2e8f0' : '#1e293b';
+    const secondaryText = isDark ? '#94a3b8' : '#64748b';
+    const bgColor = isDark ? '#1e293b' : '#ffffff';
+    const borderColor = isDark ? '#334155' : '#e2e8f0';
+
+    const { matrix, rowIndices, targetBins } = this.getFilteredAmplitudeIndicesAndBins();
+    if (rowIndices.length === 0 || targetBins.length === 0) {
+      chart.clear();
+      this.amplitudeStats = null;
+      return;
+    }
+
+    // Decimate only when display time axis exceeds 3,000 points to keep rendering responsive
+    const MAX_DISPLAY_TIME_POINTS = 3000;
+    const decimated = rowIndices.length > MAX_DISPLAY_TIME_POINTS;
+    const stride = decimated ? Math.ceil(rowIndices.length / MAX_DISPLAY_TIME_POINTS) : 1;
+    const displayIndices = decimated
+      ? rowIndices.filter((_, idx) => idx % stride === 0)
+      : rowIndices;
+
+    const xLabels = displayIndices.map((idx) => matrix.timestamps[idx].label);
+    const yLabels = targetBins.map((b) => {
+      if (this.amplitudeYAxisMode === 'depth' && this.hasPhysicalDepth) {
+        const d = this.binDepthsMap.get(b);
+        if (d != null) return `${d.toFixed(1)} m (Bin ${b})`;
+      }
+      return `Bin ${b}`;
+    });
+
+    const heatmapData: any[] = [];
+    let minVal: number | null = null;
+    let maxVal: number | null = null;
+    let validCells = 0;
+    let missingCells = 0;
+
+    for (let xIdx = 0; xIdx < displayIndices.length; xIdx++) {
+      const rowIdx = displayIndices[xIdx];
+      for (let yIdx = 0; yIdx < targetBins.length; yIdx++) {
+        const bin = targetBins[yIdx];
+        const val = matrix.valuesByBin.get(bin)?.[rowIdx] ?? null;
+        if (val !== null) {
+          validCells++;
+          if (minVal === null || val < minVal) minVal = val;
+          if (maxVal === null || val > maxVal) maxVal = val;
+          heatmapData.push([xIdx, yIdx, val]);
+        } else {
+          missingCells++;
+          heatmapData.push([xIdx, yIdx, '-']);
+        }
+      }
+    }
+
+    let colorMin = minVal ?? 0;
+    let colorMax = maxVal ?? 1;
+    if (colorMin === colorMax) {
+      colorMax = colorMin + 1;
+    }
+    if (
+      !this.amplitudeAutoColor &&
+      this.amplitudeAppliedMinColor != null &&
+      this.amplitudeAppliedMaxColor != null
+    ) {
+      colorMin = this.amplitudeAppliedMinColor;
+      colorMax = this.amplitudeAppliedMaxColor;
+    }
+
+    let depthRange: string | undefined;
+    if (this.hasPhysicalDepth) {
+      const depths = targetBins
+        .map((b) => this.binDepthsMap.get(b))
+        .filter((d): d is number => d != null);
+      if (depths.length > 0) {
+        depthRange = `${Math.min(...depths).toFixed(1)} m - ${Math.max(...depths).toFixed(1)} m`;
+      }
+    }
+
+    this.amplitudeStats = {
+      timeCount: rowIndices.length,
+      binCount: targetBins.length,
+      minVal,
+      maxVal,
+      validCells,
+      missingCells,
+      unit: this.amplitudeUnit,
+      depthRange,
+      startLabel: matrix.timestamps[rowIndices[0]]?.label,
+      endLabel: matrix.timestamps[rowIndices[rowIndices.length - 1]]?.label,
+      decimated,
+    };
+
+    const paletteDef =
+      AMPLITUDE_PALETTES.find((p) => p.key === this.amplitudePalette) || AMPLITUDE_PALETTES[0];
+    const beamLabel =
+      this.availableAmplitudeBeams.find((b) => b.value === this.selectedAmplitudeBeam)?.label ||
+      'Combined';
+    const showBeamInTooltip = this.availableAmplitudeBeams.length > 1;
+    const fileName = this.selectedFiles[0]?.file_name || 'ADCP Dataset';
+
+    const option: EChartsOption = {
+      backgroundColor: 'transparent',
+      title: {
+        text: `Amplitude Heatmap â€” ${fileName}`,
+        subtext: `Acoustic Signal Strength (${this.amplitudeUnit})${showBeamInTooltip ? ` â€¢ ${beamLabel}` : ''}`,
+        left: 'center',
+        top: 6,
+        textStyle: { color: mainText, fontSize: 15, fontWeight: 'bold' },
+        subtextStyle: { color: secondaryText, fontSize: 12 },
+      },
+      tooltip: {
+        trigger: 'item',
+        confine: true,
+        backgroundColor: isDark ? 'rgba(15, 23, 42, 0.96)' : 'rgba(255, 255, 255, 0.97)',
+        borderColor,
+        borderWidth: 1,
+        textStyle: { color: mainText, fontSize: 12.5 },
+        formatter: (params: any) => {
+          const [xIdx, yIdx, val] = params.value || [];
+          const tsLabel = xLabels[xIdx] ?? 'â€”';
+          const binNum = targetBins[yIdx];
+          const depthVal = this.hasPhysicalDepth ? this.binDepthsMap.get(binNum) : null;
+          const valStr =
+            val === '-' || val == null
+              ? '<span style="color:#94a3b8;font-style:italic;">Missing / No Data</span>'
+              : `<b>${Number(val).toFixed(2)} ${this.amplitudeUnit}</b>`;
+          return `
+            <div style="min-width:190px;line-height:1.55;">
+              <div style="font-weight:700;margin-bottom:4px;border-bottom:1px solid ${borderColor};padding-bottom:3px;">${tsLabel}</div>
+              <div><b>Bin:</b> #${binNum}</div>
+              ${depthVal != null ? `<div><b>Physical Depth:</b> ${depthVal.toFixed(2)} m</div>` : ''}
+              ${showBeamInTooltip ? `<div><b>Beam:</b> ${beamLabel}</div>` : ''}
+              <div><b>Amplitude:</b> ${valStr}</div>
+            </div>
+          `;
+        },
+      },
+      grid: {
+        top: 66,
+        left: 95,
+        right: 118,
+        bottom: 92,
+      },
+      xAxis: {
+        type: 'category',
+        data: xLabels,
+        axisLine: { lineStyle: { color: borderColor } },
+        axisLabel: {
+          color: secondaryText,
+          fontSize: 11,
+          rotate: 22,
+          hideOverlap: true,
+        },
+        splitArea: { show: false },
+      },
+      yAxis: {
+        type: 'category',
+        data: yLabels,
+        inverse: this.amplitudeInvertY,
+        name: this.amplitudeYAxisMode === 'depth' && this.hasPhysicalDepth ? 'Depth (m)' : 'ADCP Bin #',
+        nameLocation: 'middle',
+        nameGap: 72,
+        nameTextStyle: { color: mainText, fontSize: 12, fontWeight: 600 },
+        axisLine: { lineStyle: { color: borderColor } },
+        axisLabel: { color: secondaryText, fontSize: 11 },
+      },
+      visualMap: {
+        min: colorMin,
+        max: colorMax,
+        calculable: true,
+        orient: 'vertical',
+        right: 14,
+        top: 'middle',
+        itemHeight: 220,
+        text: [`High (${colorMax.toFixed(1)})`, `Low (${colorMin.toFixed(1)})`],
+        textStyle: { color: mainText, fontSize: 11 },
+        inRange: {
+          color: paletteDef.colors,
+        },
+        outOfRange: {
+          color: ['rgba(148, 163, 184, 0.14)'],
+        },
+      },
+      dataZoom: [
+        {
+          type: 'slider',
+          xAxisIndex: 0,
+          bottom: 24,
+          height: 22,
+          borderColor: 'transparent',
+          backgroundColor: 'rgba(128, 128, 128, 0.08)',
+          fillerColor: 'rgba(59, 130, 246, 0.25)',
+          textStyle: { color: mainText, fontSize: 10 },
+        },
+        {
+          type: 'inside',
+          xAxisIndex: 0,
+          zoomOnMouseWheel: true,
+          moveOnMouseMove: true,
+        },
+        {
+          type: 'slider',
+          yAxisIndex: 0,
+          right: 78,
+          width: 16,
+          borderColor: 'transparent',
+          backgroundColor: 'rgba(128, 128, 128, 0.08)',
+          fillerColor: 'rgba(59, 130, 246, 0.25)',
+          textStyle: { color: mainText, fontSize: 9.5 },
+        },
+        {
+          type: 'inside',
+          yAxisIndex: 0,
+          zoomOnMouseWheel: true,
+          moveOnMouseMove: true,
+        },
+      ],
+      toolbox: {
+        feature: {
+          saveAsImage: {
+            title: 'Save PNG',
+            name: `Amplitude_Heatmap_${fileName}`,
+            backgroundColor: bgColor,
+            pixelRatio: 2,
+          },
+          dataZoom: {
+            title: { zoom: 'Box Zoom', back: 'Reset Zoom' },
+          },
+          restore: { title: 'Reset View' },
+        },
+        itemSize: 16,
+        iconStyle: { borderColor: mainText },
+        emphasis: { iconStyle: { borderColor: '#0284c7' } },
+        top: 6,
+        right: 15,
+      },
+      series: [
+        {
+          name: `Amplitude (${this.amplitudeUnit})`,
+          type: 'heatmap',
+          data: heatmapData,
+          progressive: 4000,
+          progressiveThreshold: 6000,
+          animation: heatmapData.length < 5000,
+          itemStyle: {
+            borderColor: 'rgba(128, 128, 128, 0.08)',
+            borderWidth: 0.5,
+          },
+          emphasis: {
+            itemStyle: {
+              shadowBlur: 6,
+              shadowColor: 'rgba(0, 0, 0, 0.5)',
+              borderColor: '#ffffff',
+              borderWidth: 1,
+            },
+          },
+        },
+      ],
+    };
+
+    chart.setOption(option, true);
+  }
+
+  exportAmplitudeHeatmapPNG(): void {
+    if (!this.amplitudeHeatmapInstance || this.amplitudeHeatmapInstance.isDisposed()) return;
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const url = this.amplitudeHeatmapInstance.getDataURL({
+      type: 'png',
+      pixelRatio: 2,
+      backgroundColor: isDark ? '#1e293b' : '#ffffff',
+    });
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Amplitude_Heatmap_${this.selectedFiles[0]?.file_name || 'ADCP'}.png`;
+    link.click();
+  }
+
+  exportAmplitudeHeatmapCSV(): void {
+    if (!this.hasAmplitudeData || !this.fullData || this.fullData.length === 0) return;
+    const { matrix, rowIndices, targetBins } = this.getFilteredAmplitudeIndicesAndBins();
+    if (rowIndices.length === 0 || targetBins.length === 0) return;
+
+    const includeDepth = this.hasPhysicalDepth;
+    const includeBeam = this.availableAmplitudeBeams.length > 1;
+    const beamLabel =
+      this.availableAmplitudeBeams.find((b) => b.value === this.selectedAmplitudeBeam)?.label ||
+      'Combined';
+
+    const headers = ['Timestamp', 'Bin'];
+    if (includeDepth) headers.push('Physical Depth (m)');
+    if (includeBeam) headers.push('Beam');
+    headers.push(`Amplitude (${this.amplitudeUnit})`);
+
+    const lines = [headers.join(',')];
+    for (const rIdx of rowIndices) {
+      const ts = `"${String(matrix.timestamps[rIdx].label).replace(/"/g, '""')}"`;
+      for (const bin of targetBins) {
+        const val = matrix.valuesByBin.get(bin)?.[rIdx] ?? null;
+        const rowCols: string[] = [ts, String(bin)];
+        if (includeDepth) {
+          const d = this.binDepthsMap.get(bin);
+          rowCols.push(d != null ? d.toFixed(3) : '');
+        }
+        if (includeBeam) {
+          rowCols.push(`"${beamLabel}"`);
+        }
+        rowCols.push(val !== null ? String(val) : '');
+        lines.push(rowCols.join(','));
+      }
+    }
+
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Amplitude_Heatmap_${this.selectedFiles[0]?.file_name || 'ADCP'}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  // ==========================================
+  // INSTRUMENT TILT MONITORING ENGINE
+  // ==========================================
+
+  private parseFiniteAttitude(val: unknown): number | null {
+    if (val === null || val === undefined || val === '' || val === 'N/A' || val === 'NA') return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  getSelectedCoordSystem(): string {
+    const meta = this.getSelectedFileMeta() as any;
+    return meta?.instrument_meta?.coord_system || meta?.coord_system || meta?.type || 'Source';
+  }
+
+  initTiltMonitoringState(): void {
+    this.hasTiltMonitorData = false;
+    this.hasDirectTiltCol = false;
+    this.hasPitchCol = false;
+    this.hasRollCol = false;
+    this.hasHeadingCol = false;
+    this.tiltMonitorStats = null;
+
+    if (!this.fullData || this.fullData.length === 0) return;
+
+    const sampleLimit = Math.min(this.fullData.length, 60);
+    for (let i = 0; i < sampleLimit; i++) {
+      const r = this.fullData[i] as any;
+      if (!this.hasDirectTiltCol && this.parseFiniteAttitude(r?.['tilt'] ?? r?.['Tilt']) !== null) {
+        this.hasDirectTiltCol = true;
+      }
+      if (!this.hasPitchCol && this.parseFiniteAttitude(r?.['pitch'] ?? r?.['Pitch']) !== null) {
+        this.hasPitchCol = true;
+      }
+      if (!this.hasRollCol && this.parseFiniteAttitude(r?.['roll'] ?? r?.['Roll']) !== null) {
+        this.hasRollCol = true;
+      }
+      if (!this.hasHeadingCol && this.parseFiniteAttitude(r?.['heading'] ?? r?.['Heading']) !== null) {
+        this.hasHeadingCol = true;
+      }
+    }
+
+    this.hasTiltMonitorData =
+      this.hasDirectTiltCol || this.hasPitchCol || this.hasRollCol || this.hasHeadingCol;
+
+    if (!this.tiltMonitorDateRange || this.tiltMonitorDateRange.length === 0 || !this.tiltMonitorDateRange[0]) {
+      const firstDate = new Date(this.fullData[0].date);
+      const lastDate = new Date(this.fullData[this.fullData.length - 1].date);
+      if (!isNaN(firstDate.getTime()) && !isNaN(lastDate.getTime())) {
+        this.tiltMonitorDateRange = [firstDate, lastDate];
+      }
+    }
+  }
+
+  onTiltMonitorDateReset(): void {
+    if (this.fullData && this.fullData.length > 0) {
+      this.tiltMonitorDateRange = [
+        new Date(this.fullData[0].date),
+        new Date(this.fullData[this.fullData.length - 1].date),
+      ];
+    } else {
+      this.tiltMonitorDateRange = [];
+    }
+    this.renderTiltMonitoringChart();
+  }
+
+  renderTiltMonitoringChart(): void {
+    const element = document.getElementById('tiltMonitoringChart');
+    if (!element) return;
+
+    if (!this.fullData || this.fullData.length === 0 || !this.hasTiltMonitorData) {
+      echarts.getInstanceByDom(element)?.clear();
+      this.tiltMonitorStats = null;
+      return;
+    }
+
+    let chart = echarts.getInstanceByDom(element);
+    if (!chart) {
+      chart = echarts.init(element);
+      this.setupResizeObserver(element, chart);
+    }
+    this.tiltChartInstance = chart;
+
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const mainText = isDark ? '#e2e8f0' : '#1e293b';
+    const secondaryText = isDark ? '#94a3b8' : '#64748b';
+    const borderColor = isDark ? '#334155' : '#e2e8f0';
+    const bgColor = isDark ? '#1e293b' : '#ffffff';
+
+    let startMs: number | null = null;
+    let endMs: number | null = null;
+    if (
+      this.tiltMonitorDateRange &&
+      this.tiltMonitorDateRange.length === 2 &&
+      this.tiltMonitorDateRange[0] &&
+      this.tiltMonitorDateRange[1]
+    ) {
+      startMs = new Date(this.tiltMonitorDateRange[0]).setHours(0, 0, 0, 0);
+      endMs = new Date(this.tiltMonitorDateRange[1]).setHours(23, 59, 59, 999);
+    }
+
+    const xLabels: string[] = [];
+    const pitchArr: (number | null)[] = [];
+    const rollArr: (number | null)[] = [];
+    const tiltArr: (number | null)[] = [];
+    const headingArr: (number | null)[] = [];
+
+    let maxAbsPitch: number | null = null;
+    let maxAbsRoll: number | null = null;
+    let maxTilt: number | null = null;
+    let exceedCount = 0;
+    const threshold = Math.max(0, Number(this.tiltWarningThresholdDeg) || 15);
+
+    for (const row of this.fullData) {
+      const dt = new Date(row.date);
+      const ms = dt.getTime();
+      if (startMs !== null && endMs !== null && Number.isFinite(ms)) {
+        if (ms < startMs || ms > endMs) continue;
+      }
+
+      let label = String(row.date || '');
+      if (!isNaN(ms)) {
+        try {
+          label = formatDate(dt, this.dateFormat || 'yyyy-MM-dd HH:mm:ss', 'en-US', this.timezone);
+        } catch {
+          label = String(row.date || '');
+        }
+      }
+      xLabels.push(label);
+
+      const rowAny = row as any;
+      const p = this.parseFiniteAttitude(rowAny['pitch'] ?? rowAny['Pitch']);
+      const r = this.parseFiniteAttitude(rowAny['roll'] ?? rowAny['Roll']);
+      const directT = this.parseFiniteAttitude(rowAny['tilt'] ?? rowAny['Tilt']);
+      const h = this.parseFiniteAttitude(rowAny['heading'] ?? rowAny['Heading']);
+
+      // Preserve directly supplied Tilt; derive only when direct Tilt is absent and Pitch/Roll exist
+      let t: number | null = directT;
+      if (!this.hasDirectTiltCol && (p !== null || r !== null)) {
+        t = Number(evaluateTilt(p, r).totalTiltDeg.toFixed(2));
+      }
+
+      pitchArr.push(p);
+      rollArr.push(r);
+      tiltArr.push(t);
+      headingArr.push(h);
+
+      if (p !== null) {
+        const ap = Math.abs(p);
+        if (maxAbsPitch === null || ap > maxAbsPitch) maxAbsPitch = ap;
+      }
+      if (r !== null) {
+        const ar = Math.abs(r);
+        if (maxAbsRoll === null || ar > maxAbsRoll) maxAbsRoll = ar;
+      }
+      if (t !== null && (maxTilt === null || t > maxTilt)) maxTilt = t;
+
+      const checkVal = Math.max(Math.abs(p ?? 0), Math.abs(r ?? 0), t ?? 0);
+      if ((p !== null || r !== null || t !== null) && checkVal >= threshold) {
+        exceedCount++;
+      }
+    }
+
+    const tiltSeriesName = this.hasDirectTiltCol ? 'Tilt (Measured)' : 'Tilt (Derived from Pitch/Roll)';
+    this.tiltMonitorStats = {
+      count: xLabels.length,
+      maxAbsPitch,
+      maxAbsRoll,
+      maxTilt,
+      exceedCount,
+      tiltSourceLabel: this.hasDirectTiltCol ? 'Directly Measured' : 'Derived from Pitch & Roll',
+    };
+
+    const series: any[] = [];
+    if (this.hasPitchCol && this.tiltShowPitch) {
+      series.push({
+        name: 'Pitch (Â°)',
+        type: 'line',
+        yAxisIndex: 0,
+        data: pitchArr,
+        showSymbol: false,
+        connectNulls: false,
+        lineStyle: { width: 2, color: '#3b82f6' },
+        itemStyle: { color: '#3b82f6' },
+      });
+    }
+    if (this.hasRollCol && this.tiltShowRoll) {
+      series.push({
+        name: 'Roll (Â°)',
+        type: 'line',
+        yAxisIndex: 0,
+        data: rollArr,
+        showSymbol: false,
+        connectNulls: false,
+        lineStyle: { width: 2, color: '#10b981' },
+        itemStyle: { color: '#10b981' },
+      });
+    }
+    if ((this.hasDirectTiltCol || this.hasPitchCol || this.hasRollCol) && this.tiltShowTilt) {
+      series.push({
+        name: tiltSeriesName,
+        type: 'line',
+        yAxisIndex: 0,
+        data: tiltArr,
+        showSymbol: false,
+        connectNulls: false,
+        lineStyle: { width: 2.4, color: '#f59e0b' },
+        itemStyle: { color: '#f59e0b' },
+        markLine: this.tiltShowThreshold
+          ? {
+              silent: true,
+              symbol: 'none',
+              lineStyle: { color: '#ef4444', type: 'dashed', width: 1.5 },
+              label: { formatter: `Threshold Â±${threshold}Â°`, color: '#ef4444', fontSize: 11 },
+              data: [{ yAxis: threshold }, { yAxis: -threshold }],
+            }
+          : undefined,
+      });
+    }
+    if (this.hasHeadingCol && this.tiltShowHeading) {
+      series.push({
+        name: 'Heading (Â°)',
+        type: 'line',
+        yAxisIndex: 1,
+        data: headingArr,
+        showSymbol: false,
+        connectNulls: false,
+        lineStyle: { width: 1.8, type: 'dotted', color: '#8b5cf6' },
+        itemStyle: { color: '#8b5cf6' },
+      });
+    }
+
+    const option: EChartsOption = {
+      backgroundColor: 'transparent',
+      title: {
+        text: `Instrument Tilt Monitoring â€” ${this.selectedFiles[0]?.file_name || 'ADCP'}`,
+        subtext: `Pitch / Roll / ${this.tiltMonitorStats.tiltSourceLabel} (Â°)${this.hasHeadingCol && this.tiltShowHeading ? ' & Heading (0â€“360Â°)' : ''}`,
+        left: 'center',
+        top: 6,
+        textStyle: { color: mainText, fontSize: 15, fontWeight: 'bold' },
+        subtextStyle: { color: secondaryText, fontSize: 12 },
+      },
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        backgroundColor: isDark ? 'rgba(15, 23, 42, 0.96)' : 'rgba(255, 255, 255, 0.97)',
+        borderColor,
+        textStyle: { color: mainText, fontSize: 12.5 },
+      },
+      legend: {
+        top: 52,
+        textStyle: { color: mainText, fontSize: 11.5 },
+      },
+      grid: { top: 92, left: 68, right: this.hasHeadingCol && this.tiltShowHeading ? 68 : 34, bottom: 82 },
+      xAxis: {
+        type: 'category',
+        data: xLabels,
+        axisLine: { lineStyle: { color: borderColor } },
+        axisLabel: { color: secondaryText, fontSize: 11, hideOverlap: true },
+      },
+      yAxis: [
+        {
+          type: 'value',
+          name: 'Tilt / Pitch / Roll (Â°)',
+          nameTextStyle: { color: mainText, fontSize: 11.5 },
+          axisLine: { lineStyle: { color: borderColor } },
+          axisLabel: { color: secondaryText, formatter: '{value}Â°' },
+          splitLine: { lineStyle: { color: borderColor, opacity: 0.45 } },
+        },
+        {
+          type: 'value',
+          name: 'Heading (Â°)',
+          min: 0,
+          max: 360,
+          show: this.hasHeadingCol && this.tiltShowHeading,
+          nameTextStyle: { color: '#8b5cf6', fontSize: 11.5 },
+          axisLine: { lineStyle: { color: '#8b5cf6' } },
+          axisLabel: { color: '#8b5cf6', formatter: '{value}Â°' },
+          splitLine: { show: false },
+        },
+      ],
+      dataZoom: [
+        { type: 'slider', xAxisIndex: 0, bottom: 20, height: 22 },
+        { type: 'inside', xAxisIndex: 0, zoomOnMouseWheel: true, moveOnMouseMove: true },
+      ],
+      toolbox: {
+        feature: {
+          saveAsImage: {
+            title: 'Save PNG',
+            name: `Tilt_Monitoring_${this.selectedFiles[0]?.file_name || 'ADCP'}`,
+            backgroundColor: bgColor,
+            pixelRatio: 2,
+          },
+          restore: { title: 'Reset Zoom' },
+        },
+        iconStyle: { borderColor: mainText },
+        top: 6,
+        right: 15,
+      },
+      series,
+    };
+
+    chart.setOption(option, true);
+  }
+
+  // ==========================================
+  // CURRENT VELOCITY PROFILE (VERTICAL SNAPSHOT)
+  // ==========================================
+
+  initCurrentProfileState(): void {
+    this.profileFilteredIndices = [];
+    this.profileStats = null;
+    if (!this.fullData || this.fullData.length === 0) return;
+
+    this.profileYAxisMode = this.hasPhysicalDepth ? 'depth' : 'bin';
+    this.profileInvertY = this.getSelectedFileOrientation() !== 'upward';
+    if (this.selectedProfileBins.length === 0 && this.availableBins.length > 0) {
+      this.selectedProfileBins = [...this.availableBins];
+    } else if (this.availableBins.length > 0) {
+      this.selectedProfileBins = this.selectedProfileBins.filter((b) =>
+        this.availableBins.includes(b)
+      );
+      if (this.selectedProfileBins.length === 0) {
+        this.selectedProfileBins = [...this.availableBins];
+      }
+    }
+
+    if (!this.profileDateRange || this.profileDateRange.length === 0 || !this.profileDateRange[0]) {
+      const firstDate = new Date(this.fullData[0].date);
+      const lastDate = new Date(this.fullData[this.fullData.length - 1].date);
+      if (!isNaN(firstDate.getTime()) && !isNaN(lastDate.getTime())) {
+        this.profileDateRange = [firstDate, lastDate];
+      }
+    }
+    this.rebuildProfileIndices();
+  }
+
+  rebuildProfileIndices(): void {
+    this.profileFilteredIndices = [];
+    if (!this.fullData || this.fullData.length === 0) return;
+
+    let startMs: number | null = null;
+    let endMs: number | null = null;
+    if (
+      this.profileDateRange &&
+      this.profileDateRange.length === 2 &&
+      this.profileDateRange[0] &&
+      this.profileDateRange[1]
+    ) {
+      startMs = new Date(this.profileDateRange[0]).setHours(0, 0, 0, 0);
+      endMs = new Date(this.profileDateRange[1]).setHours(23, 59, 59, 999);
+    }
+
+    for (let i = 0; i < this.fullData.length; i++) {
+      const ms = new Date(this.fullData[i].date).getTime();
+      if (startMs !== null && endMs !== null && Number.isFinite(ms)) {
+        if (ms < startMs || ms > endMs) continue;
+      }
+      this.profileFilteredIndices.push(i);
+    }
+
+    if (this.selectedProfileIndex >= this.profileFilteredIndices.length) {
+      this.selectedProfileIndex = 0;
+    }
+  }
+
+  onProfileDateChange(): void {
+    this.stopProfileAnimTimer();
+    this.rebuildProfileIndices();
+    this.renderCurrentProfileChart();
+  }
+
+  onProfileBinsChange(): void {
+    this.renderCurrentProfileChart();
+  }
+
+  selectAllProfileBins(): void {
+    this.selectedProfileBins = [...this.availableBins];
+    this.renderCurrentProfileChart();
+  }
+
+  clearAllProfileBins(): void {
+    this.selectedProfileBins = [];
+    const element = document.getElementById('currentProfileChart');
+    if (element) {
+      echarts.getInstanceByDom(element)?.clear();
+    }
+    this.profileStats = null;
+  }
+
+  onProfileDateReset(): void {
+    this.stopProfileAnimTimer();
+    if (this.fullData && this.fullData.length > 0) {
+      this.profileDateRange = [
+        new Date(this.fullData[0].date),
+        new Date(this.fullData[this.fullData.length - 1].date),
+      ];
+    } else {
+      this.profileDateRange = [];
+    }
+    this.rebuildProfileIndices();
+    this.renderCurrentProfileChart();
+  }
+
+  stepProfileTimestamp(delta: number): void {
+    if (this.profileFilteredIndices.length === 0) return;
+    const next = Math.min(
+      Math.max(0, this.selectedProfileIndex + delta),
+      this.profileFilteredIndices.length - 1
+    );
+    if (next !== this.selectedProfileIndex) {
+      this.selectedProfileIndex = next;
+      this.renderCurrentProfileChart();
+    }
+  }
+
+  toggleProfilePlay(): void {
+    if (this.profileFilteredIndices.length <= 1) return;
+    if (this.profileIsPlaying) {
+      this.stopProfileAnimTimer();
+      return;
+    }
+    if (this.selectedProfileIndex >= this.profileFilteredIndices.length - 1) {
+      this.selectedProfileIndex = 0;
+    }
+    this.profileIsPlaying = true;
+    const intervalMs = Math.max(80, Math.round(450 / (this.profileAnimSpeed || 1)));
+    this.profileAnimTimer = setInterval(() => {
+      if (this.selectedProfileIndex >= this.profileFilteredIndices.length - 1) {
+        this.stopProfileAnimTimer();
+        return;
+      }
+      this.selectedProfileIndex++;
+      this.renderCurrentProfileChart();
+    }, intervalMs);
+  }
+
+  setProfileAnimSpeed(speed: number): void {
+    this.profileAnimSpeed = speed;
+    if (this.profileIsPlaying) {
+      this.stopProfileAnimTimer();
+      this.toggleProfilePlay();
+    }
+  }
+
+  stopProfileAnimTimer(): void {
+    if (this.profileAnimTimer) {
+      clearInterval(this.profileAnimTimer);
+      this.profileAnimTimer = null;
+    }
+    this.profileIsPlaying = false;
+  }
+
+  get selectedProfileTimestampLabel(): string {
+    if (this.profileFilteredIndices.length === 0) return 'â€”';
+    const row = this.fullData[this.profileFilteredIndices[this.selectedProfileIndex]];
+    if (!row) return 'â€”';
+    try {
+      return formatDate(new Date(row.date), this.dateFormat || 'yyyy-MM-dd HH:mm:ss', 'en-US', this.timezone);
+    } catch {
+      return String(row.date || 'â€”');
+    }
+  }
+
+  renderCurrentProfileChart(): void {
+    const element = document.getElementById('currentProfileChart');
+    if (!element) return;
+
+    if (
+      !this.fullData ||
+      this.fullData.length === 0 ||
+      this.availableBins.length === 0 ||
+      this.profileFilteredIndices.length === 0
+    ) {
+      echarts.getInstanceByDom(element)?.clear();
+      this.profileStats = null;
+      return;
+    }
+
+    let chart = echarts.getInstanceByDom(element);
+    if (!chart) {
+      chart = echarts.init(element);
+      this.setupResizeObserver(element, chart);
+    }
+    this.currentProfileInstance = chart;
+
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const mainText = isDark ? '#e2e8f0' : '#1e293b';
+    const secondaryText = isDark ? '#94a3b8' : '#64748b';
+    const borderColor = isDark ? '#334155' : '#e2e8f0';
+    const bgColor = isDark ? '#1e293b' : '#ffffff';
+
+    const rowIdx = this.profileFilteredIndices[this.selectedProfileIndex] ?? 0;
+    const row = this.fullData[rowIdx];
+    const bins = (
+      this.selectedProfileBins && this.selectedProfileBins.length > 0
+        ? this.selectedProfileBins.filter((b) => this.availableBins.includes(b))
+        : []
+    )
+      .slice()
+      .sort((a, b) => a - b);
+
+    if (bins.length === 0) {
+      chart.clear();
+      this.profileStats = null;
+      return;
+    }
+    const speedUnit = this.units.currentSpeed || 'm/s';
+    const coordSystem = this.getSelectedCoordSystem();
+    const tsLabel = this.selectedProfileTimestampLabel;
+
+    const yLabels: string[] = [];
+    const speedVals: (number | null)[] = [];
+    const uVals: (number | null)[] = [];
+    const vVals: (number | null)[] = [];
+    const dirVals: (number | null)[] = [];
+    const arrowPoints: any[] = [];
+
+    let maxSpeed: number | null = null;
+    let sumSpeed = 0;
+    let validSpeedCount = 0;
+
+    bins.forEach((b, idx) => {
+      const depthVal = this.hasPhysicalDepth ? this.binDepthsMap.get(b) : null;
+      yLabels.push(
+        this.profileYAxisMode === 'depth' && depthVal != null
+          ? `${depthVal.toFixed(1)} m (Bin ${b})`
+          : `Bin ${b}`
+      );
+
+      const spd = this.getBinParamValue(row, b, 'speed');
+      const dir = this.getBinParamValue(row, b, 'direction');
+      let u = this.getBinParamValue(row, b, 'u');
+      let v = this.getBinParamValue(row, b, 'v');
+      if (u == null && v == null && spd != null && dir != null) {
+        const rad = (dir * Math.PI) / 180;
+        u = Number((spd * Math.sin(rad)).toFixed(4));
+        v = Number((spd * Math.cos(rad)).toFixed(4));
+      }
+
+      speedVals.push(spd != null ? Number(spd.toFixed(3)) : null);
+      uVals.push(u != null ? Number(u.toFixed(3)) : null);
+      vVals.push(v != null ? Number(v.toFixed(3)) : null);
+      dirVals.push(dir != null ? Number(dir.toFixed(1)) : null);
+
+      if (spd != null) {
+        if (maxSpeed === null || spd > maxSpeed) maxSpeed = spd;
+        sumSpeed += spd;
+        validSpeedCount++;
+        if (dir != null && this.profileShowArrows) {
+          arrowPoints.push({
+            value: [Number(spd.toFixed(3)), idx],
+            symbolRotate: -dir,
+          });
+        }
+      }
+    });
+
+    this.profileStats = {
+      timestampLabel: tsLabel,
+      binCount: bins.length,
+      maxSpeed,
+      meanSpeed: validSpeedCount > 0 ? sumSpeed / validSpeedCount : null,
+      unit: speedUnit,
+      coordSystem,
+    };
+
+    const series: any[] = [];
+    if (this.profileMode === 'speed' || this.profileMode === 'all') {
+      series.push({
+        name: `Current Speed (${speedUnit})`,
+        type: 'line',
+        data: speedVals.map((v, idx) => (v !== null ? [v, idx] : ['-', idx])),
+        smooth: false,
+        connectNulls: false,
+        symbolSize: 6,
+        lineStyle: { width: 2.5, color: '#0284c7' },
+        itemStyle: { color: '#0284c7' },
+      });
+    }
+    if (this.profileMode === 'uv' || this.profileMode === 'all') {
+      series.push({
+        name: `East Velocity U (${speedUnit})`,
+        type: 'line',
+        data: uVals.map((v, idx) => (v !== null ? [v, idx] : ['-', idx])),
+        smooth: false,
+        connectNulls: false,
+        symbolSize: 5,
+        lineStyle: { width: 2, color: '#10b981' },
+        itemStyle: { color: '#10b981' },
+      });
+      series.push({
+        name: `North Velocity V (${speedUnit})`,
+        type: 'line',
+        data: vVals.map((v, idx) => (v !== null ? [v, idx] : ['-', idx])),
+        smooth: false,
+        connectNulls: false,
+        symbolSize: 5,
+        lineStyle: { width: 2, color: '#f59e0b' },
+        itemStyle: { color: '#f59e0b' },
+      });
+    }
+    if (this.profileShowArrows && arrowPoints.length > 0 && (this.profileMode === 'speed' || this.profileMode === 'all')) {
+      series.push({
+        name: 'Flow Direction (TO)',
+        type: 'scatter',
+        symbol: 'arrow',
+        symbolSize: 13,
+        data: arrowPoints,
+        itemStyle: { color: '#ef4444' },
+      });
+    }
+
+    const option: EChartsOption = {
+      backgroundColor: 'transparent',
+      title: {
+        text: `Vertical Current Velocity Profile â€” ${tsLabel}`,
+        subtext: `Coord: ${coordSystem} â€¢ Orientation: ${this.getSelectedFileOrientation()} â€¢ Units: ${speedUnit}`,
+        left: 'center',
+        top: 6,
+        textStyle: { color: mainText, fontSize: 15, fontWeight: 'bold' },
+        subtextStyle: { color: secondaryText, fontSize: 12 },
+      },
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'cross' },
+        confine: true,
+        backgroundColor: isDark ? 'rgba(15, 23, 42, 0.96)' : 'rgba(255, 255, 255, 0.97)',
+        borderColor,
+        textStyle: { color: mainText, fontSize: 12.5 },
+        formatter: (params: any) => {
+          const idx = params?.[0]?.dataIndex ?? 0;
+          const b = bins[idx];
+          const depthVal = this.hasPhysicalDepth ? this.binDepthsMap.get(b) : null;
+          const spd = speedVals[idx];
+          const dir = dirVals[idx];
+          const u = uVals[idx];
+          const v = vVals[idx];
+          return `
+            <div style="min-width:195px;line-height:1.55;">
+              <div style="font-weight:700;margin-bottom:4px;border-bottom:1px solid ${borderColor};padding-bottom:3px;">${tsLabel}</div>
+              <div><b>Bin:</b> #${b}${depthVal != null ? ` (Depth: ${depthVal.toFixed(2)} m)` : ''}</div>
+              <div><b>Speed:</b> ${spd != null ? `${spd} ${speedUnit}` : 'Missing'}</div>
+              <div><b>Direction:</b> ${dir != null ? `${dir}Â°` : 'Missing'}</div>
+              <div><b>East (U):</b> ${u != null ? `${u} ${speedUnit}` : 'Missing'}</div>
+              <div><b>North (V):</b> ${v != null ? `${v} ${speedUnit}` : 'Missing'}</div>
+            </div>
+          `;
+        },
+      },
+      legend: {
+        top: 52,
+        textStyle: { color: mainText, fontSize: 11.5 },
+      },
+      grid: { top: 92, left: 105, right: 42, bottom: 56 },
+      xAxis: {
+        type: 'value',
+        name: `Velocity (${speedUnit})`,
+        nameLocation: 'middle',
+        nameGap: 32,
+        nameTextStyle: { color: mainText, fontSize: 12, fontWeight: 600 },
+        axisLine: { lineStyle: { color: borderColor } },
+        axisLabel: { color: secondaryText },
+        splitLine: { lineStyle: { color: borderColor, opacity: 0.45 } },
+      },
+      yAxis: {
+        type: 'category',
+        data: yLabels,
+        inverse: this.profileInvertY,
+        name: this.profileYAxisMode === 'depth' && this.hasPhysicalDepth ? 'Depth (m)' : 'ADCP Bin #',
+        nameLocation: 'middle',
+        nameGap: 78,
+        nameTextStyle: { color: mainText, fontSize: 12, fontWeight: 600 },
+        axisLine: { lineStyle: { color: borderColor } },
+        axisLabel: { color: secondaryText, fontSize: 11 },
+      },
+      dataZoom: [
+        { type: 'inside', yAxisIndex: 0, zoomOnMouseWheel: true, moveOnMouseMove: true },
+        { type: 'inside', xAxisIndex: 0, zoomOnMouseWheel: false },
+      ],
+      toolbox: {
+        feature: {
+          saveAsImage: {
+            title: 'Save PNG',
+            name: `Current_Profile_${this.selectedFiles[0]?.file_name || 'ADCP'}`,
+            backgroundColor: bgColor,
+            pixelRatio: 2,
+          },
+          restore: { title: 'Reset Zoom' },
+        },
+        iconStyle: { borderColor: mainText },
+        top: 6,
+        right: 15,
+      },
+      series,
+    };
+
+    chart.setOption(option, true);
+    this.renderCurrentProfileRoller(bins);
+  }
+
+  private renderCurrentProfileRoller(bins: number[]): void {
+    const rollerEl = document.getElementById('currentProfileRoller');
+    if (!rollerEl || this.profileFilteredIndices.length === 0) return;
+
+    let roller = echarts.getInstanceByDom(rollerEl);
+    const isNew = !roller;
+    if (!roller) {
+      roller = echarts.init(rollerEl);
+      this.setupResizeObserver(rollerEl, roller);
+    }
+    this.profileRollerInstance = roller;
+
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const mainText = isDark ? '#e2e8f0' : '#1e293b';
+
+    const times: string[] = [];
+    const meanSpeeds: (number | null)[] = [];
+    for (const rIdx of this.profileFilteredIndices) {
+      const r = this.fullData[rIdx];
+      let lbl = String(r?.date || '');
+      try {
+        lbl = formatDate(new Date(r.date), this.dateFormat || 'yyyy-MM-dd HH:mm:ss', 'en-US', this.timezone);
+      } catch {}
+      times.push(lbl);
+
+      let sum = 0;
+      let cnt = 0;
+      for (const b of bins) {
+        const s = this.getBinParamValue(r, b, 'speed');
+        if (s != null && Number.isFinite(s)) {
+          sum += s;
+          cnt++;
+        }
+      }
+      meanSpeeds.push(cnt > 0 ? Number((sum / cnt).toFixed(3)) : null);
+    }
+
+    const total = this.profileFilteredIndices.length;
+    const windowHalf = Math.max(1, Math.floor(total * 0.04));
+    const startIdx = Math.max(0, this.selectedProfileIndex - windowHalf);
+    const endIdx = Math.min(total - 1, this.selectedProfileIndex + windowHalf);
+
+    roller.setOption(
+      {
+        animation: false,
+        grid: { top: 2, left: 40, right: 40, bottom: 38, height: 1 },
+        xAxis: {
+          type: 'category',
+          data: times,
+          show: false,
+        },
+        yAxis: {
+          type: 'value',
+          show: false,
+        },
+        dataZoom: [
+          {
+            type: 'slider',
+            xAxisIndex: 0,
+            bottom: 6,
+            height: 28,
+            startValue: startIdx,
+            endValue: endIdx,
+            showDataShadow: true,
+            borderColor: 'rgba(148, 163, 184, 0.35)',
+            fillerColor: 'rgba(59, 130, 246, 0.22)',
+            handleSize: '110%',
+            textStyle: { color: mainText, fontSize: 10 },
+          },
+        ],
+        series: [
+          {
+            type: 'line',
+            data: meanSpeeds,
+            showSymbol: false,
+            lineStyle: { width: 1, opacity: 0.4, color: '#3b82f6' },
+          },
+        ],
+      },
+      true
+    );
+
+    if (isNew) {
+      roller.on('dataZoom', (params: any) => {
+        const opt = roller?.getOption() as any;
+        const dz = opt?.dataZoom?.[0];
+        if (!dz) return;
+        let nextIdx = this.selectedProfileIndex;
+        if (typeof dz.startValue === 'number' && typeof dz.endValue === 'number') {
+          nextIdx = Math.round((dz.startValue + dz.endValue) / 2);
+        } else if (typeof params?.start === 'number' && typeof params?.end === 'number') {
+          const midPct = (params.start + params.end) / 200;
+          nextIdx = Math.round(midPct * (this.profileFilteredIndices.length - 1));
+        }
+        nextIdx = Math.min(Math.max(0, nextIdx), this.profileFilteredIndices.length - 1);
+        if (nextIdx !== this.selectedProfileIndex) {
+          this.ngZone.run(() => {
+            this.selectedProfileIndex = nextIdx;
+            this.renderCurrentProfileChart();
+          });
+        }
+      });
+    }
+  }
+
+  // ==========================================
+  // ENVIRONMENTAL & SENSOR TRENDS ENGINE
+  // ==========================================
+
+  initEnvTrendsState(): void {
+    this.hasEnvData = false;
+    this.hasTempCol = false;
+    this.hasPressCol = false;
+    this.hasBattCol = false;
+
+    if (!this.fullData || this.fullData.length === 0) return;
+
+    const sample = this.fullData.slice(0, Math.min(this.fullData.length, 50));
+    for (const r of sample) {
+      const row = r as any;
+      if (!this.hasTempCol && this.parseFiniteAttitude(row['temperature'] ?? row['water_temp']) !== null) {
+        this.hasTempCol = true;
+      }
+      if (!this.hasPressCol && this.parseFiniteAttitude(row['pressure'] ?? row['water_level']) !== null) {
+        this.hasPressCol = true;
+      }
+      if (!this.hasBattCol && this.parseFiniteAttitude(row['battery'] ?? row['voltage']) !== null) {
+        this.hasBattCol = true;
+      }
+    }
+    this.hasEnvData = this.hasTempCol || this.hasPressCol || this.hasBattCol;
+
+    if (!this.envDateRange || this.envDateRange.length === 0 || !this.envDateRange[0]) {
+      const firstDate = new Date(this.fullData[0].date);
+      const lastDate = new Date(this.fullData[this.fullData.length - 1].date);
+      if (!isNaN(firstDate.getTime()) && !isNaN(lastDate.getTime())) {
+        this.envDateRange = [firstDate, lastDate];
+      }
+    }
+  }
+
+  onEnvDateReset(): void {
+    if (this.fullData && this.fullData.length > 0) {
+      this.envDateRange = [
+        new Date(this.fullData[0].date),
+        new Date(this.fullData[this.fullData.length - 1].date),
+      ];
+    } else {
+      this.envDateRange = [];
+    }
+    this.renderEnvTrendsChart();
+  }
+
+  renderEnvTrendsChart(): void {
+    const el = document.getElementById('envTrendsChart');
+    if (!el) return;
+    if (!this.fullData || this.fullData.length === 0 || !this.hasEnvData) {
+      echarts.getInstanceByDom(el)?.clear();
+      return;
+    }
+
+    let chart = echarts.getInstanceByDom(el);
+    if (!chart) {
+      chart = echarts.init(el);
+      this.setupResizeObserver(el, chart);
+    }
+    this.envChartInstance = chart;
+
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const mainText = isDark ? '#e2e8f0' : '#1e293b';
+    const secondaryText = isDark ? '#94a3b8' : '#64748b';
+    const borderColor = isDark ? '#334155' : '#e2e8f0';
+    const bgColor = isDark ? '#1e293b' : '#ffffff';
+
+    let startMs: number | null = null;
+    let endMs: number | null = null;
+    if (this.envDateRange?.length === 2 && this.envDateRange[0] && this.envDateRange[1]) {
+      startMs = new Date(this.envDateRange[0]).setHours(0, 0, 0, 0);
+      endMs = new Date(this.envDateRange[1]).setHours(23, 59, 59, 999);
+    }
+
+    const xLabels: string[] = [];
+    const tempArr: (number | null)[] = [];
+    const pressArr: (number | null)[] = [];
+    const battArr: (number | null)[] = [];
+
+    for (const r of this.fullData) {
+      const dt = new Date(r.date);
+      const ms = dt.getTime();
+      if (startMs !== null && endMs !== null && Number.isFinite(ms)) {
+        if (ms < startMs || ms > endMs) continue;
+      }
+      let lbl = String(r.date || '');
+      try {
+        lbl = formatDate(dt, this.dateFormat || 'yyyy-MM-dd HH:mm:ss', 'en-US', this.timezone);
+      } catch {}
+      xLabels.push(lbl);
+
+      const row = r as any;
+      tempArr.push(this.parseFiniteAttitude(row['temperature'] ?? row['water_temp']));
+      pressArr.push(this.parseFiniteAttitude(row['pressure'] ?? row['water_level']));
+      battArr.push(this.parseFiniteAttitude(row['battery'] ?? row['voltage']));
+    }
+
+    const series: any[] = [];
+    if (this.hasTempCol && this.envShowTemp) {
+      series.push({
+        name: 'Temperature (°C)',
+        type: 'line',
+        yAxisIndex: 0,
+        data: tempArr,
+        showSymbol: false,
+        connectNulls: false,
+        lineStyle: { width: 2, color: '#ef4444' },
+        itemStyle: { color: '#ef4444' },
+      });
+      if (this.envShowMovingAvg) {
+        series.push({
+          name: 'Temp Moving Avg (6-pt)',
+          type: 'line',
+          yAxisIndex: 0,
+          data: computeMovingAverage(tempArr, 6),
+          showSymbol: false,
+          connectNulls: false,
+          lineStyle: { width: 2, type: 'dashed', color: '#f97316' },
+          itemStyle: { color: '#f97316' },
+        });
+      }
+    }
+    if (this.hasPressCol && this.envShowPress) {
+      series.push({
+        name: `Pressure / Water Level (${this.units.waterLevel || 'dbar'})`,
+        type: 'line',
+        yAxisIndex: 1,
+        data: pressArr,
+        showSymbol: false,
+        connectNulls: false,
+        lineStyle: { width: 2, color: '#0284c7' },
+        itemStyle: { color: '#0284c7' },
+      });
+    }
+    if (this.hasBattCol && this.envShowBatt) {
+      series.push({
+        name: `Battery (${this.units.battery || 'V'})`,
+        type: 'line',
+        yAxisIndex: 0,
+        data: battArr,
+        showSymbol: false,
+        connectNulls: false,
+        lineStyle: { width: 1.8, color: '#10b981' },
+        itemStyle: { color: '#10b981' },
+      });
+    }
+
+    chart.setOption(
+      {
+        backgroundColor: 'transparent',
+        title: {
+          text: `Environmental & Sensor Trends — ${this.selectedFiles[0]?.file_name || 'ADCP'}`,
+          left: 'center',
+          top: 6,
+          textStyle: { color: mainText, fontSize: 15, fontWeight: 'bold' },
+        },
+        tooltip: {
+          trigger: 'axis',
+          confine: true,
+          backgroundColor: isDark ? 'rgba(15,23,42,0.96)' : 'rgba(255,255,255,0.97)',
+          borderColor,
+          textStyle: { color: mainText, fontSize: 12.5 },
+        },
+        legend: { top: 36, textStyle: { color: mainText, fontSize: 11.5 } },
+        grid: { top: 76, left: 68, right: 68, bottom: 78 },
+        xAxis: {
+          type: 'category',
+          data: xLabels,
+          axisLine: { lineStyle: { color: borderColor } },
+          axisLabel: { color: secondaryText, fontSize: 11, hideOverlap: true },
+        },
+        yAxis: [
+          {
+            type: 'value',
+            name: 'Temp (°C) / Batt (V)',
+            nameTextStyle: { color: mainText, fontSize: 11 },
+            axisLine: { lineStyle: { color: borderColor } },
+            axisLabel: { color: secondaryText },
+            splitLine: { lineStyle: { color: borderColor, opacity: 0.4 } },
+          },
+          {
+            type: 'value',
+            name: `Pressure (${this.units.waterLevel || 'dbar'})`,
+            nameTextStyle: { color: '#0284c7', fontSize: 11 },
+            axisLine: { lineStyle: { color: '#0284c7' } },
+            axisLabel: { color: '#0284c7' },
+            splitLine: { show: false },
+          },
+        ],
+        dataZoom: [
+          { type: 'slider', xAxisIndex: 0, bottom: 18, height: 22 },
+          { type: 'inside', xAxisIndex: 0, zoomOnMouseWheel: true, moveOnMouseMove: true },
+        ],
+        toolbox: {
+          feature: {
+            saveAsImage: {
+              title: 'Save PNG',
+              name: `Environmental_Trends_${this.selectedFiles[0]?.file_name || 'ADCP'}`,
+              backgroundColor: bgColor,
+              pixelRatio: 2,
+            },
+            restore: { title: 'Reset Zoom' },
+          },
+          iconStyle: { borderColor: mainText },
+          top: 6,
+          right: 15,
+        },
+        series,
+      },
+      true
+    );
+  }
+
+  // ==========================================
+  // STATISTICS & CORRELATION ANALYSIS ENGINE
+  // ==========================================
+
+  initStatsAndCorrelationState(): void {
+    this.availableStatParams = [];
+    this.paramStatsTable = [];
+    if (!this.fullData || this.fullData.length === 0) return;
+
+    const candidates: { key: string; label: string; unit: string }[] = [
+      { key: 'speed', label: 'Current Speed', unit: this.units.currentSpeed || 'm/s' },
+      { key: 'u', label: 'East Velocity (U)', unit: this.units.currentSpeed || 'm/s' },
+      { key: 'v', label: 'North Velocity (V)', unit: this.units.currentSpeed || 'm/s' },
+      { key: 'w', label: 'Vertical Velocity (W)', unit: this.units.currentSpeed || 'm/s' },
+      { key: 'pressure', label: 'Pressure / Water Level', unit: this.units.waterLevel || 'dbar' },
+      { key: 'temperature', label: 'Temperature', unit: '°C' },
+      { key: 'battery', label: 'Battery Voltage', unit: this.units.battery || 'V' },
+      { key: 'heading', label: 'Heading', unit: '°' },
+      { key: 'pitch', label: 'Pitch', unit: '°' },
+      { key: 'roll', label: 'Roll', unit: '°' },
+      { key: 'bin_1_amplitude', label: 'Bin 1 Amplitude', unit: 'counts' },
+    ];
+
+    for (const c of candidates) {
+      const stat = computeSingleParamStats(this.fullData, c.key, c.label, c.unit);
+      if (stat.count > 0) {
+        this.availableStatParams.push(c);
+        this.paramStatsTable.push(stat);
+      }
+    }
+
+    if (!this.availableStatParams.some((p) => p.key === this.selectedHistParam)) {
+      this.selectedHistParam = this.availableStatParams[0]?.key || 'speed';
+    }
+  }
+
+  renderHistogramChart(): void {
+    const el = document.getElementById('statsHistogramChart');
+    if (!el) return;
+    if (!this.fullData || this.fullData.length === 0 || this.availableStatParams.length === 0) {
+      echarts.getInstanceByDom(el)?.clear();
+      return;
+    }
+
+    let chart = echarts.getInstanceByDom(el);
+    if (!chart) {
+      chart = echarts.init(el);
+      this.setupResizeObserver(el, chart);
+    }
+    this.histogramChartInstance = chart;
+
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const mainText = isDark ? '#e2e8f0' : '#1e293b';
+    const secondaryText = isDark ? '#94a3b8' : '#64748b';
+    const borderColor = isDark ? '#334155' : '#e2e8f0';
+
+    const meta = this.availableStatParams.find((p) => p.key === this.selectedHistParam) || this.availableStatParams[0];
+    const vals = this.fullData.map((r: any) => this.parseFiniteAttitude(r?.[meta.key]));
+    const hist = computeHistogram(vals, 15);
+
+    chart.setOption(
+      {
+        backgroundColor: 'transparent',
+        title: {
+          text: `Frequency Distribution — ${meta.label} (${meta.unit})`,
+          left: 'center',
+          top: 6,
+          textStyle: { color: mainText, fontSize: 14, fontWeight: 'bold' },
+        },
+        tooltip: {
+          trigger: 'axis',
+          confine: true,
+          formatter: (params: any) => {
+            const p = params?.[0];
+            if (!p) return '';
+            const pct = hist.percentages[p.dataIndex] ?? 0;
+            return `<b>Range:</b> ${p.name} ${meta.unit}<br/><b>Count:</b> ${p.value} (${pct}%)`;
+          },
+        },
+        grid: { top: 64, left: 68, right: 24, bottom: 74 },
+        xAxis: {
+          type: 'category',
+          data: hist.labels,
+          axisLine: { lineStyle: { color: borderColor } },
+          axisLabel: { color: secondaryText, fontSize: 10.5, rotate: 28 },
+        },
+        yAxis: {
+          type: 'value',
+          name: 'Frequency (Records)',
+          nameLocation: 'middle',
+          nameGap: 48,
+          nameTextStyle: { color: mainText, fontSize: 11.5, fontWeight: 600 },
+          axisLine: { lineStyle: { color: borderColor } },
+          axisLabel: { color: secondaryText },
+          splitLine: { lineStyle: { color: borderColor, opacity: 0.4 } },
+        },
+        series: [
+          {
+            name: meta.label,
+            type: 'bar',
+            data: hist.counts,
+            itemStyle: { color: '#0284c7', borderRadius: [4, 4, 0, 0] },
+          },
+        ],
+      },
+      true
+    );
+  }
+
+  renderCorrelationHeatmap(): void {
+    const el = document.getElementById('statsCorrelationChart');
+    if (!el) return;
+    if (!this.fullData || this.fullData.length === 0 || this.availableStatParams.length < 2) {
+      echarts.getInstanceByDom(el)?.clear();
+      return;
+    }
+
+    let chart = echarts.getInstanceByDom(el);
+    if (!chart) {
+      chart = echarts.init(el);
+      this.setupResizeObserver(el, chart);
+    }
+    this.correlationChartInstance = chart;
+
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const mainText = isDark ? '#e2e8f0' : '#1e293b';
+    const secondaryText = isDark ? '#94a3b8' : '#64748b';
+    const borderColor = isDark ? '#334155' : '#e2e8f0';
+
+    const shortLabelMap: Record<string, string> = {
+      speed: 'Speed',
+      u: 'Vel U',
+      v: 'Vel V',
+      w: 'Vel W',
+      pressure: 'Pressure',
+      temperature: 'Temp',
+      battery: 'Battery',
+      heading: 'Heading',
+      pitch: 'Pitch',
+      roll: 'Roll',
+      bin_1_amplitude: 'Amp (B1)',
+    };
+
+    const corr = computeCorrelationMatrix(
+      this.fullData,
+      this.availableStatParams.map((p) => ({
+        key: p.key,
+        label: shortLabelMap[p.key] || p.label,
+      }))
+    );
+
+    chart.setOption(
+      {
+        backgroundColor: 'transparent',
+        title: {
+          text: 'Pearson Correlation Matrix (r)',
+          left: 'center',
+          top: 6,
+          textStyle: { color: mainText, fontSize: 14, fontWeight: 'bold' },
+        },
+        tooltip: {
+          position: 'top',
+          confine: true,
+          formatter: (params: any) => {
+            const [x, y, val] = params.value || [];
+            return `<b>${corr.labels[x]}</b> vs <b>${corr.labels[y]}</b><br/>Pearson r: <b>${val === '-' || val == null ? 'N/A' : Number(val).toFixed(3)}</b>`;
+          },
+        },
+        grid: { top: 52, left: 82, right: 76, bottom: 72 },
+        xAxis: {
+          type: 'category',
+          data: corr.labels,
+          axisLabel: { color: secondaryText, fontSize: 10.5, rotate: 30, interval: 0 },
+          splitArea: { show: true },
+        },
+        yAxis: {
+          type: 'category',
+          data: corr.labels,
+          axisLabel: { color: secondaryText, fontSize: 10.5, interval: 0 },
+          splitArea: { show: true },
+        },
+        visualMap: {
+          min: -1,
+          max: 1,
+          calculable: true,
+          orient: 'vertical',
+          right: 8,
+          top: 'middle',
+          itemHeight: 200,
+          inRange: {
+            color: ['#2563eb', '#93c5fd', '#f8fafc', '#fca5a5', '#dc2626'],
+          },
+          textStyle: { color: mainText, fontSize: 10 },
+        },
+        series: [
+          {
+            name: 'Correlation',
+            type: 'heatmap',
+            data: corr.matrix.map(([x, y, r]) => [x, y, r ?? '-']),
+            label: {
+              show: true,
+              fontSize: 9.5,
+              formatter: (p: any) => {
+                const v = p.value?.[2];
+                return v === '-' || v == null ? '' : Number(v).toFixed(2);
+              },
+              color: '#0f172a',
+            },
+          },
+        ],
+      },
+      true
+    );
+  }
+
+  exportStatsSummaryCSV(): void {
+    if (!this.paramStatsTable || this.paramStatsTable.length === 0) return;
+    const headers = [
+      'Parameter', 'Unit', 'Valid Count', 'Missing', 'Min', 'Max', 'Mean', 'Median', 'Std Dev', 'Variance', 'RMS', 'P5', 'P25', 'P75', 'P95',
+    ];
+    const lines = [headers.join(',')];
+    for (const s of this.paramStatsTable) {
+      lines.push(
+        [
+          `"${s.label}"`, `"${s.unit}"`, s.count, s.missing,
+          s.min ?? '', s.max ?? '', s.mean ?? '', s.median ?? '',
+          s.stdDev ?? '', s.variance ?? '', s.rms ?? '',
+          s.p5 ?? '', s.p25 ?? '', s.p75 ?? '', s.p95 ?? '',
+        ].join(',')
+      );
+    }
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Statistical_Summary_${this.selectedFiles[0]?.file_name || 'ADCP'}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   // ==========================================
@@ -5794,7 +7988,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
               return `<div style="padding:4px 8px;font-family:inherit;">
                 <div style="font-size:12px;font-weight:700;color:#ef4444;margin-bottom:3px;">Net Displacement Vector</div>
                 <div style="font-size:11px;">Magnitude: <b>${s.netMagnitude.toFixed(2)} ${s.unit}</b></div>
-                <div style="font-size:11px;">Bearing: <b>${s.netBearing.toFixed(1)}° (${s.compassBearing})</b></div>
+                <div style="font-size:11px;">Bearing: <b>${s.netBearing.toFixed(1)}Â° (${s.compassBearing})</b></div>
                 <div style="font-size:11px;color:#94a3b8;">East: <b>${s.netX.toFixed(2)} ${s.unit}</b> | North: <b>${s.netY.toFixed(2)} ${s.unit}</b></div>
               </div>`;
             }
@@ -5817,7 +8011,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
           const gapBadge = p.isGap
             ? `<div style="font-size:10.5px;color:#f59e0b;font-weight:600;margin-top:3px;background:rgba(245,158,11,0.12);padding:2px 4px;border-radius:3px;">
-                ⚠️ Data Gap (&gt;${this.pvdGapThresholdHours}h) - Displacement paused
+                âš ï¸ Data Gap (&gt;${this.pvdGapThresholdHours}h) - Displacement paused
               </div>`
             : '';
 
@@ -5830,7 +8024,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
               <span>Current Speed:</span> <b>${p.speed.toFixed(3)} m/s (${p.speedKnots.toFixed(2)} kn)</b>
             </div>
             <div style="font-size:11.5px;display:flex;justify-content:space-between;">
-              <span>Direction (${this.pvdDirectionConvention}):</span> <b>${p.directionTo.toFixed(1)}° (${p.compassTo})</b>
+              <span>Direction (${this.pvdDirectionConvention}):</span> <b>${p.directionTo.toFixed(1)}Â° (${p.compassTo})</b>
             </div>
             <div style="font-size:11px;color:#94a3b8;margin-top:2px;">
               East Velocity (U): <b>${p.u.toFixed(3)} m/s</b> | North (V): <b>${p.v.toFixed(3)} m/s</b>
@@ -5845,7 +8039,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
               Cumul. North (Y): <b>${p.cumY.toFixed(3)} ${this.pvdUnit}</b>
             </div>
             <div style="font-size:11px;color:#64748b;margin-top:2px;">
-              Net Drift: <b>${p.netDist.toFixed(3)} ${this.pvdUnit}</b> @ <b>${p.netBearing.toFixed(1)}°</b>
+              Net Drift: <b>${p.netDist.toFixed(3)} ${this.pvdUnit}</b> @ <b>${p.netBearing.toFixed(1)}Â°</b>
             </div>
             ${gapBadge}
           </div>`;
@@ -6584,7 +8778,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const style = getComputedStyle(document.body);
     const mainText = style.getPropertyValue('--text-color').trim() || '#334155';
-    const dUnit = this.waveMeta?.wave_direction_unit_to || '°';
+    const dUnit = this.waveMeta?.wave_direction_unit_to || 'Â°';
 
     const valid = this.waveData.filter((w) => w && w.is_valid !== false);
     const peakDir = valid.map((w) => [w.datetime, w.peak_direction]);
@@ -6601,7 +8795,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       dataZoom: [{ type: 'inside' }, { type: 'slider' }],
       xAxis: { type: 'time', axisLabel: { color: mainText } },
       yAxis: [
-        { type: 'value', name: `Direction (${dUnit})`, min: 0, max: dUnit === '°' ? 360 : undefined, axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
+        { type: 'value', name: `Direction (${dUnit})`, min: 0, max: dUnit === 'Â°' ? 360 : undefined, axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
         { type: 'value', name: `Spread (${dUnit})`, axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
       ],
       series: [
@@ -6640,12 +8834,12 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         formatter: (params: any) => {
           const pt = params?.[0];
           if (!pt?.data) return '';
-          return `Freq: <b>${pt.data[0]} Hz</b><br/>Energy: <b>${Number(pt.data[1]).toFixed(4)} m²/Hz</b>`;
+          return `Freq: <b>${pt.data[0]} Hz</b><br/>Energy: <b>${Number(pt.data[1]).toFixed(4)} mÂ²/Hz</b>`;
         },
       },
       grid: { left: '7%', right: '5%', top: '12%', bottom: '14%', containLabel: true },
       xAxis: { type: 'value', name: 'Frequency (Hz)', axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
-      yAxis: { type: 'value', name: 'Energy Density (m²/Hz)', axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
+      yAxis: { type: 'value', name: 'Energy Density (mÂ²/Hz)', axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
       series: [
         {
           name: 'Wave Energy Spectrum',

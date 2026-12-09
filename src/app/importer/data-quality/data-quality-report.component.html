@@ -42,6 +42,11 @@
           <span class="tab-badge" *ngIf="liveSummary">{{ liveSummary.waterLevelIssuesCount }}</span>
         </button>
 
+        <button *ngIf="liveSummary && liveSummary.tiltIssuesCount > 0" class="tab-btn" [class.active]="activeTab === 'tilt'" (click)="setTab('tilt')">
+          Tilt (Pitch/Roll)
+          <span class="tab-badge">{{ liveSummary.tiltIssuesCount }}</span>
+        </button>
+
         <button *ngIf="liveSummary && liveSummary.otherIssuesCount > 0" class="tab-btn" [class.active]="activeTab === 'other'" (click)="setTab('other')">
           Other Bins
           <span class="tab-badge">{{ liveSummary.otherIssuesCount }}</span>

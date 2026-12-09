@@ -106,7 +106,12 @@
   </div>
   <div class="parent">
     <div class="dash-toolbar-row">
-      <div class="toggle">
+      <div class="wave-mode-banner" *ngIf="isWaveView">
+        <span class="wave-mode-dot"></span>
+        <span>Wave Burst Telemetry &bull; {{ waveDataList.length }} Bursts</span>
+      </div>
+
+      <div class="toggle" *ngIf="!isWaveView">
         <p>Live</p>
         <!-- <p-toggleswitch [(ngModel)]="isLive" (onChange)="toggle_tap()" /> -->
         <div class="tog" [ngStyle]="{
@@ -152,23 +157,66 @@
           <p>Before</p>
         </div>
       </div>
+
+      <button type="button" class="wave-view-toggle-btn" [class.active]="isWaveView"
+        [class.disabled]="!waveDataList || waveDataList.length === 0" (click)="toggleWaveView()"
+        [title]="waveDataList.length > 0 ? 'Switch between Current and Wave Telemetry Views' : 'No wave burst data available in this file'">
+        <i class="pi" [ngClass]="isWaveView ? 'pi-arrow-left' : 'pi-wave-pulse'"></i>
+        <span>{{ isWaveView ? 'Current View' : 'Wave Details' }}</span>
+        <span class="wave-count-badge" *ngIf="waveDataList.length > 0">{{ waveDataList.length }}</span>
+      </button>
     </div>
     <div class="dash-content-row">
-      <div class="left" *ngIf="isLive">
-        <h4>{{ selected_folder_name }} -> {{ selectedFiles[0].file_name }}</h4>
-        <div class="content" (scroll)="onTimestampScroll($event)">
-          <p *ngFor="let dates of visibleTimestamps; trackBy: trackByDate"
-            (click)="tap_date(dates.date, dates.time, dates)" [ngStyle]="{
-            'background-color':
-              selected_data.dateTime === dates.date
-                ? 'rgba(165, 198, 240, 0.851)'
-                : 'transparent'
-          }">
-            {{ dates.date | date : (unitssTo!.datetime || dateFormat) : timezone }}
-          </p>
+      <!-- Current Meter Timestamps (unified card design matching Wave Bursts) -->
+      <div class="left wave-left-panel" *ngIf="isLive && !isWaveView">
+        <div class="wave-list-header">
+          <h4>🕒 {{ selectedFiles[0]?.file_name || 'Timestamps' }}</h4>
+          <span class="wave-list-count">{{ uniqueTimestamps.length }}</span>
+        </div>
+        <div class="content wave-burst-list" (scroll)="onTimestampScroll($event)">
+          <div *ngFor="let dates of visibleTimestamps; trackBy: trackByDate" class="wave-burst-item"
+            [class.active]="selected_data.dateTime === dates.date" (click)="tap_date(dates.date, dates.time, dates)">
+            <div class="wave-item-top">
+              <span class="wave-valid-dot"></span>
+              <span class="wave-item-time">
+                {{ dates.date | date : (unitssTo!.datetime || dateFormat) : timezone }}
+              </span>
+            </div>
+            <div class="wave-item-sub">
+              <span>WL: <b>{{ dates.pressure != null ? dates.pressure : '—' }}</b> {{ unitssTo!.waterLevel || wat_unit
+                }}</span>
+              <span>Spd: <b>{{ (dates.speed ?? dates.bin_1_speed) != null ? (dates.speed ?? dates.bin_1_speed) : '—'
+                  }}</b> {{ unitssTo!.currentSpeed || speed_unit }}</span>
+            </div>
+          </div>
         </div>
       </div>
-      <div class="right">
+
+      <!-- Wave Burst Timestamps (replaces timestamp list in Wave View) -->
+      <div class="left wave-left-panel" *ngIf="isWaveView">
+        <div class="wave-list-header">
+          <h4>🌊 Wave Bursts</h4>
+          <span class="wave-list-count">{{ waveDataList.length }}</span>
+        </div>
+        <div class="content wave-burst-list">
+          <div *ngFor="let burst of waveDataList; trackBy: trackByWaveBurst" class="wave-burst-item"
+            [class.active]="selectedWaveBurst?.id === burst.id && selectedWaveBurst?.datetime === burst.datetime"
+            (click)="selectWaveBurst(burst)">
+            <div class="wave-item-top">
+              <span class="wave-valid-dot" [class.invalid]="burst.is_valid === false"></span>
+              <span class="wave-item-time">
+                {{ burst.datetime | date : (unitssTo!.datetime || dateFormat) : timezone }}
+              </span>
+            </div>
+            <div class="wave-item-sub">
+              <span>Hm0: <b>{{ burst.hm0 ?? '—' }}</b> {{ waveUnitMeta.height }}</span>
+              <span>Tp: <b>{{ burst.tp ?? '—' }}</b> {{ waveUnitMeta.period }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="right" *ngIf="!isWaveView">
         <div class="ids">
           <div class="station-id">
             <h5 class="title">Station ID</h5>
@@ -322,6 +370,12 @@
                   <span class="sensor-label">Pitch</span>
                   <span class="sensor-val">{{ selected_data.pitch != null && selected_data.pitch !== '' ?
                     selected_data.pitch + '°' : 'N/A' }}</span>
+                  <span *ngIf="selectedTiltEval.hasTilt" class="tilt-badge"
+                    [ngClass]="'tilt-' + selectedTiltEval.status"
+                    [pTooltip]="'Combined Tilt: ' + selectedTiltEval.totalTiltDeg.toFixed(2) + '° (Normal < 15°, Warning 15–20°, Excessive >= 20°)'"
+                    tooltipPosition="top">
+                    {{ selectedTiltEval.label }}
+                  </span>
                 </div>
                 <div class="sensor-card-ab">
                   <span class="sensor-label">Roll</span>
@@ -346,6 +400,11 @@
                 <span class="sensor-label">Pitch</span>
                 <span class="sensor-val">{{ selected_data.pitch != null && selected_data.pitch !== '' ?
                   selected_data.pitch + '°' : 'N/A' }}</span>
+                <span *ngIf="selectedTiltEval.hasTilt" class="tilt-badge" [ngClass]="'tilt-' + selectedTiltEval.status"
+                  [pTooltip]="'Combined Tilt: ' + selectedTiltEval.totalTiltDeg.toFixed(2) + '° (Normal < 15°, Warning 15–20°, Excessive >= 20°)'"
+                  tooltipPosition="top">
+                  {{ selectedTiltEval.label }}
+                </span>
               </div>
               <div class="sensor-card">
                 <span class="sensor-label">Roll</span>
@@ -365,6 +424,41 @@
               </div>
             </div>
           </div>
+
+          <!-- Dedicated Tilt Check & Correction Section (shown when Pitch/Roll data exists) -->
+          <div class="tilt-section-card" *ngIf="selectedTiltEval.hasTilt">
+            <div class="tilt-section-header">
+              <span class="tilt-section-title">📐 Tilt Check &amp; Correction</span>
+              <span class="tilt-badge" [ngClass]="'tilt-' + selectedTiltEval.status"
+                [pTooltip]="'Operational Limits: Normal < 15°, Warning 15–20°, Excessive >= 20°'" tooltipPosition="top">
+                {{ selectedTiltEval.label }}
+              </span>
+            </div>
+            <div class="tilt-metrics-grid">
+              <div class="tilt-metric-box">
+                <span class="tilt-metric-label">Pitch</span>
+                <span class="tilt-metric-val">{{ selectedTiltEval.pitch.toFixed(2) }}°</span>
+              </div>
+              <div class="tilt-metric-box">
+                <span class="tilt-metric-label">Roll</span>
+                <span class="tilt-metric-val">{{ selectedTiltEval.roll.toFixed(2) }}°</span>
+              </div>
+              <div class="tilt-metric-box">
+                <span class="tilt-metric-label">Total Tilt</span>
+                <span class="tilt-metric-val">{{ selectedTiltEval.totalTiltDeg.toFixed(2) }}°</span>
+              </div>
+            </div>
+            <div class="tilt-correction-footer">
+              <span *ngIf="tiltCorrectedSpeedDisplay !== null">
+                Corrected Speed: <b>{{ tiltCorrectedSpeedDisplay }} {{ unitssTo!.currentSpeed }}</b>
+                (cos: {{ selectedTiltEval.cosTilt.toFixed(4) }})
+              </span>
+              <span *ngIf="tiltDatasetSummary.total > 0" class="tilt-dataset-counts"
+                [pTooltip]="'Dataset Tilt Checks across ' + tiltDatasetSummary.total + ' ensembles'">
+                Warn: {{ tiltDatasetSummary.warnCount }} &bull; High: {{ tiltDatasetSummary.critCount }}
+              </span>
+            </div>
+          </div>
         </div>
         <div class="centers">
           <!--  @for (item of Array_item; track $index) {
@@ -374,7 +468,9 @@
                 </div>
                 } -->
 
-          <div class="tide" *ngIf="isLive">
+          <div class="tide" *ngIf="isLive"
+            [pTooltip]="'Water Level: ' + convertcoored(parseFloat(selected_data.tide || '0'), wat_unit, unitssTo!.waterLevel) + ' ' + unitssTo!.waterLevel"
+            tooltipPosition="top">
             <h5 class="title-tide">Water Level</h5>
             <!-- <img src="../../assets/tide.png" alt=""> -->
             <svg width="120" height="120" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
@@ -489,7 +585,9 @@
                 </div> -->
           <div class="centers-bottom" *ngIf="isLive">
             <!-- Wave Burst in place of Battery -->
-            <div class="wave-burst-card" *ngIf="selectedWaveBurst">
+            <div class="wave-burst-card" *ngIf="selectedWaveBurst"
+              [pTooltip]="'Wave Burst | Hm0: ' + (selectedWaveBurst.hm0 ?? '—') + ' ' + waveUnitMeta.height + ' | Tp: ' + (selectedWaveBurst.tp ?? '—') + ' ' + waveUnitMeta.period + ' | Dir: ' + (selectedWaveBurst.mean_direction ?? '—') + waveUnitMeta.direction"
+              tooltipPosition="top">
               <div class="wave-burst-header">
                 <h5 class="title">🌊 Wave Burst</h5>
                 <span class="wave-burst-time">
@@ -516,7 +614,9 @@
             </div>
 
             <!-- Battery in place of Wave Burst section -->
-            <div class="battery">
+            <div class="battery"
+              [pTooltip]="'Battery Voltage: ' + convertcoored(parseFloat(selected_data.battery), bet_unit, unitssTo!.battery) + ' ' + unitssTo!.battery"
+              tooltipPosition="top">
               <h5 class="title-tide">Battery</h5>
               <div class="bat-live">
                 <app-battery [isLive]="isLive" [voltage]="
@@ -647,7 +747,9 @@
                     <h4>Water Level <br> <span>1.23</span></h4>
                 </div>
                 } -->
-          <div class="current_speed" *ngIf="isLive">
+          <div class="current_speed" *ngIf="isLive"
+            [pTooltip]="'Current Speed: ' + convertcoored(parseFloat(selected_data.current_speed), speed_unit, unitssTo!.currentSpeed) + ' ' + unitssTo!.currentSpeed"
+            tooltipPosition="top">
             <h5 class="title-tide">Current Speed</h5>
             <!-- <img src="../../assets/speed.png" alt=""> -->
             <svg width="120" height="120" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
@@ -677,8 +779,15 @@
               }}
               {{ unitssTo!.currentSpeed }}
             </p>
+            <span *ngIf="tiltCorrectedSpeedDisplay !== null" class="tilt-corr-sub"
+              [pTooltip]="'Tilt-corrected horizontal speed (Pitch: ' + (selected_data.pitch ?? 0) + '°, Roll: ' + (selected_data.roll ?? 0) + '°)'"
+              tooltipPosition="top">
+              Tilt-corr: {{ tiltCorrectedSpeedDisplay }} {{ unitssTo!.currentSpeed }}
+            </span>
           </div>
-          <div class="current_direction" *ngIf="isLive">
+          <div class="current_direction" *ngIf="isLive"
+            [pTooltip]="'Current Direction: ' + convertcoored(parseFloat(selected_data.current_direction), directtion_unit, unitssTo!.currentDirection) + ' ' + unitssTo!.currentDirection + ' (towards ' + directionTo + ')'"
+            tooltipPosition="top">
             <h5 class="title-tide">Current Direction</h5>
             <!-- <img src="../../assets/dire.png" alt=""> -->
             <app-direction1 *ngIf="dir" [direction]="
@@ -931,6 +1040,261 @@
                         </tbody>
                     </table>
                 </div> -->
+        </div>
+      </div>
+
+      <!-- ==========================================================
+           DEDICATED WAVE TELEMETRY DASHBOARD (isWaveView === true)
+           ========================================================== -->
+      <div class="wave-dashboard-panel" *ngIf="isWaveView && selectedWaveBurst">
+        <!-- Top Hero Strip -->
+        <div class="wave-hero-strip">
+          <div class="wave-hero-left">
+            <div class="wave-hero-icon">🌊</div>
+            <div>
+              <div class="wave-hero-title">{{ opened_file }} &mdash; Wave Burst Telemetry</div>
+              <div class="wave-hero-sub">
+                {{ selectedWaveBurst.datetime | date : (unitssTo!.datetime || dateFormat) : timezone }}
+                &bull; Samples: <b>{{ selectedWaveBurst.sample_count || '—' }}</b>
+              </div>
+            </div>
+          </div>
+          <div class="wave-hero-badges">
+            <span class="wave-state-pill" [style.borderColor]="getWaveSeverityColor(selectedWaveBurst.hm0)">
+              Sea State: <b>{{ getDouglasSeaState(selectedWaveBurst.hm0) }}</b>
+            </span>
+            <span class="wave-validity-pill" [class.invalid]="selectedWaveBurst.is_valid === false">
+              <i class="pi"
+                [ngClass]="selectedWaveBurst.is_valid === false ? 'pi-exclamation-triangle' : 'pi-check-circle'"></i>
+              {{ selectedWaveBurst.is_valid === false ? ('Flagged (Code ' + (selectedWaveBurst.error_code ?? '?') + ')')
+              : 'Valid Burst' }}
+            </span>
+          </div>
+        </div>
+
+        <!-- Row 1: 4 Primary Precision Wave Gauges -->
+        <div class="wave-gauges-grid">
+          <!-- 1. Wave Height Semicircular Arc Gauge (Hm0, Hmax, H3, H10, Hmean) -->
+          <div class="wave-gauge-card"
+            [pTooltip]="'Significant Wave Height (Hm0): ' + (selectedWaveBurst.hm0 ?? '—') + ' ' + waveUnitMeta.height + ' | Max (Hmax): ' + (selectedWaveBurst.hmax ?? '—') + ' ' + waveUnitMeta.height + ' | Sea State: ' + getDouglasSeaState(selectedWaveBurst.hm0)"
+            tooltipPosition="top">
+            <div class="wave-card-head">
+              <span class="wave-card-title">Significant Wave Height</span>
+              <span class="wave-card-tag">H<sub>m0</sub></span>
+            </div>
+            <div class="wave-arc-wrapper">
+              <svg viewBox="0 0 200 120" class="wave-arc-svg">
+                <defs>
+                  <linearGradient id="waveHeightGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#06b6d4" />
+                    <stop offset="50%" stop-color="#10b981" />
+                    <stop offset="80%" stop-color="#f59e0b" />
+                    <stop offset="100%" stop-color="#ef4444" />
+                  </linearGradient>
+                </defs>
+                <path d="M 24 102 A 76 76 0 0 1 176 102" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="14"
+                  stroke-linecap="round" />
+                <path d="M 24 102 A 76 76 0 0 1 176 102" fill="none" stroke="url(#waveHeightGrad)" stroke-width="14"
+                  stroke-linecap="round"
+                  [attr.stroke-dasharray]="getWaveArcDash(selectedWaveBurst.hm0, getWaveHeightMax(), 238.76)"
+                  style="transition: stroke-dasharray 0.55s cubic-bezier(0.22,1,0.36,1);" />
+                <text x="24" y="117" font-size="9" fill="currentColor" opacity="0.6" text-anchor="middle">0</text>
+                <text x="176" y="117" font-size="9" fill="currentColor" opacity="0.6" text-anchor="middle">{{
+                  getWaveHeightMax() }}{{ waveUnitMeta.height }}</text>
+              </svg>
+              <div class="wave-arc-readout">
+                <span class="wave-big-val">{{ selectedWaveBurst.hm0 != null ? toNum(selectedWaveBurst.hm0).toFixed(2) :
+                  '—' }}</span>
+                <span class="wave-big-unit">{{ waveUnitMeta.height }}</span>
+              </div>
+            </div>
+            <div class="wave-submetrics-grid">
+              <div class="wave-submetric"><span>H<sub>max</sub></span><b>{{ selectedWaveBurst.hmax ?? '—' }} {{
+                  waveUnitMeta.height }}</b></div>
+              <div class="wave-submetric"><span>H<sub>1/3</sub></span><b>{{ selectedWaveBurst.h3 ?? '—' }} {{
+                  waveUnitMeta.height }}</b></div>
+              <div class="wave-submetric"><span>H<sub>1/10</sub></span><b>{{ selectedWaveBurst.h10 ?? '—' }} {{
+                  waveUnitMeta.height }}</b></div>
+              <div class="wave-submetric"><span>H<sub>mean</sub></span><b>{{ selectedWaveBurst.hmean ?? '—' }} {{
+                  waveUnitMeta.height }}</b></div>
+            </div>
+          </div>
+
+          <!-- 2. Peak Wave Period Circular Dial Gauge (Tp, Tm01, Tm02, Tz, fp) -->
+          <div class="wave-gauge-card"
+            [pTooltip]="'Peak Period (Tp): ' + (selectedWaveBurst.tp ?? '—') + ' ' + waveUnitMeta.period + ' | Peak Freq (fp): ' + (selectedWaveBurst.peak_frequency ?? '—') + ' Hz | Mean (Tm02): ' + (selectedWaveBurst.tm02 ?? '—') + ' ' + waveUnitMeta.period"
+            tooltipPosition="top">
+            <div class="wave-card-head">
+              <span class="wave-card-title">Wave Period &amp; Frequency</span>
+              <span class="wave-card-tag">T<sub>p</sub></span>
+            </div>
+            <div class="wave-dial-wrapper">
+              <svg viewBox="0 0 160 160" class="wave-dial-svg">
+                <defs>
+                  <linearGradient id="wavePeriodGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#38bdf8" />
+                    <stop offset="100%" stop-color="#6366f1" />
+                  </linearGradient>
+                </defs>
+                <circle cx="80" cy="80" r="60" fill="none" stroke="rgba(148,163,184,0.2)" stroke-width="12" />
+                <circle cx="80" cy="80" r="60" fill="none" stroke="url(#wavePeriodGrad)" stroke-width="12"
+                  stroke-linecap="round" transform="rotate(-90 80 80)"
+                  [attr.stroke-dasharray]="getWaveArcDash(selectedWaveBurst.tp, 25, 376.99)"
+                  style="transition: stroke-dasharray 0.55s cubic-bezier(0.22,1,0.36,1);" />
+              </svg>
+              <div class="wave-dial-center">
+                <span class="wave-big-val">{{ selectedWaveBurst.tp != null ? toNum(selectedWaveBurst.tp).toFixed(1) :
+                  '—' }}</span>
+                <span class="wave-big-unit">{{ waveUnitMeta.period }}</span>
+                <span class="wave-freq-sub" *ngIf="selectedWaveBurst.peak_frequency != null">
+                  {{ toNum(selectedWaveBurst.peak_frequency).toFixed(3) }} Hz
+                </span>
+              </div>
+            </div>
+            <div class="wave-submetrics-grid">
+              <div class="wave-submetric"><span>T<sub>m01</sub></span><b>{{ selectedWaveBurst.tm01 ?? '—' }} {{
+                  waveUnitMeta.period }}</b></div>
+              <div class="wave-submetric"><span>T<sub>m02</sub></span><b>{{ selectedWaveBurst.tm02 ?? '—' }} {{
+                  waveUnitMeta.period }}</b></div>
+              <div class="wave-submetric"><span>T<sub>z</sub></span><b>{{ selectedWaveBurst.tz ?? '—' }} {{
+                  waveUnitMeta.period }}</b></div>
+              <div class="wave-submetric"><span>f<sub>p</sub></span><b>{{ selectedWaveBurst.peak_frequency ?? '—' }}
+                  Hz</b></div>
+            </div>
+          </div>
+
+          <!-- 3. Wave Direction & Directional Spread Compass Gauge -->
+          <div class="wave-gauge-card"
+            [pTooltip]="'Mean Direction: ' + (selectedWaveBurst.mean_direction ?? '—') + waveUnitMeta.direction + ' (' + directionValue(toNum(selectedWaveBurst.mean_direction)) + ') | Peak Dir: ' + (selectedWaveBurst.peak_direction ?? '—') + waveUnitMeta.direction + ' | Spread: ' + (selectedWaveBurst.directional_spread ?? '—') + '°'"
+            tooltipPosition="top">
+            <div class="wave-card-head">
+              <span class="wave-card-title">Wave Direction &amp; Spread</span>
+              <span class="wave-card-tag">{{ directionValue(toNum(selectedWaveBurst.mean_direction)) || 'DIR' }}</span>
+            </div>
+            <div class="wave-compass-wrapper">
+              <svg viewBox="0 0 200 200" class="wave-compass-svg">
+                <circle cx="100" cy="100" r="82" fill="rgba(14,165,233,0.04)" stroke="rgba(148,163,184,0.3)"
+                  stroke-width="2" />
+                <circle cx="100" cy="100" r="54" fill="none" stroke="rgba(148,163,184,0.16)" stroke-dasharray="3 3" />
+                <circle cx="100" cy="100" r="28" fill="none" stroke="rgba(148,163,184,0.12)" />
+
+                <path *ngIf="selectedWaveBurst.mean_direction != null"
+                  [attr.d]="getWaveSpreadSectorPath(selectedWaveBurst.mean_direction, selectedWaveBurst.directional_spread)"
+                  fill="rgba(6, 182, 212, 0.22)" stroke="rgba(6, 182, 212, 0.55)" stroke-width="1" />
+
+                <text x="100" y="14" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">N</text>
+                <text x="190" y="104" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">E</text>
+                <text x="100" y="196" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">S</text>
+                <text x="10" y="104" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">W</text>
+
+                <g *ngIf="selectedWaveBurst.peak_direction != null"
+                  [attr.transform]="'rotate(' + toNum(selectedWaveBurst.peak_direction) + ' 100 100)'">
+                  <polygon points="100,22 95,33 105,33" fill="#f59e0b" />
+                </g>
+
+                <g *ngIf="selectedWaveBurst.mean_direction != null"
+                  [attr.transform]="'rotate(' + toNum(selectedWaveBurst.mean_direction) + ' 100 100)'"
+                  style="transition: transform 0.5s cubic-bezier(0.22,1,0.36,1);">
+                  <line x1="100" y1="100" x2="100" y2="28" stroke="#0284c7" stroke-width="3.5" stroke-linecap="round" />
+                  <polygon points="100,20 94,35 106,35" fill="#0284c7" />
+                </g>
+                <circle cx="100" cy="100" r="5" fill="#0284c7" stroke="#ffffff" stroke-width="1.5" />
+              </svg>
+            </div>
+            <div class="wave-submetrics-grid three-col">
+              <div class="wave-submetric"><span>Mean Dir</span><b>{{ selectedWaveBurst.mean_direction ?? '—' }}{{
+                  waveUnitMeta.direction }}</b></div>
+              <div class="wave-submetric"><span>Peak Dir</span><b>{{ selectedWaveBurst.peak_direction ?? '—' }}{{
+                  waveUnitMeta.direction }}</b></div>
+              <div class="wave-submetric"><span>Spread</span><b>{{ selectedWaveBurst.directional_spread ?? '—' }}°</b>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Wave Energy Spectrum / Sea State Visual Card -->
+          <div class="wave-gauge-card"
+            [pTooltip]="'Wave Energy Spectrum E(f) & Water Column | Depth: ' + (selectedWaveBurst.water_depth ?? '—') + ' m | Mean Pressure: ' + (selectedWaveBurst.mean_pressure ?? '—') + ' dbar'"
+            tooltipPosition="top">
+            <div class="wave-card-head">
+              <span class="wave-card-title">Energy Spectrum E(f)</span>
+              <span class="wave-card-tag">Spectral</span>
+            </div>
+
+            <ng-container *ngIf="getWaveSpectrumSparkline(selectedWaveBurst) as spec; else noSpectrumGraphic">
+              <div class="wave-spectrum-box">
+                <svg viewBox="0 0 280 110" class="wave-spectrum-svg">
+                  <defs>
+                    <linearGradient id="specAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.5" />
+                      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.03" />
+                    </linearGradient>
+                  </defs>
+                  <path [attr.d]="spec.areaPath" fill="url(#specAreaGrad)" />
+                  <path [attr.d]="spec.linePath" fill="none" stroke="#0284c7" stroke-width="2.5"
+                    stroke-linejoin="round" />
+                  <circle [attr.cx]="spec.peakX" [attr.cy]="spec.peakY" r="4.5" fill="#ef4444" stroke="#ffffff"
+                    stroke-width="1.5" />
+                </svg>
+                <div class="wave-spec-axes">
+                  <span>{{ spec.minF.toFixed(2) }} Hz</span>
+                  <span>Peak E: <b>{{ spec.maxE.toFixed(3) }}</b></span>
+                  <span>{{ spec.maxF.toFixed(2) }} Hz</span>
+                </div>
+              </div>
+            </ng-container>
+
+            <ng-template #noSpectrumGraphic>
+              <div class="wave-sea-state-visual">
+                <svg viewBox="0 0 240 100" class="wave-profile-svg">
+                  <defs>
+                    <linearGradient id="seaWaveGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.45" />
+                      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.08" />
+                    </linearGradient>
+                  </defs>
+                  <path d="M0,55 Q30,25 60,55 T120,55 T180,55 T240,55 L240,100 L0,100 Z" fill="url(#seaWaveGrad)" />
+                  <path d="M0,55 Q30,25 60,55 T120,55 T180,55 T240,55" fill="none" stroke="#0284c7" stroke-width="3" />
+                </svg>
+                <span class="sea-state-desc">{{ getDouglasSeaState(selectedWaveBurst.hm0) }}</span>
+              </div>
+            </ng-template>
+
+            <div class="wave-submetrics-grid two-col">
+              <div class="wave-submetric"><span>Depth</span><b>{{ selectedWaveBurst.water_depth ?? '—' }} m</b></div>
+              <div class="wave-submetric"><span>Pressure</span><b>{{ selectedWaveBurst.mean_pressure ?? '—' }} dbar</b>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 2: Secondary Burst Context & Instrument Diagnostics -->
+        <div class="wave-context-row">
+          <div class="wave-ctx-card">
+            <span class="ctx-label"><i class="pi pi-compass"></i> Burst Current</span>
+            <span class="ctx-value">
+              {{ selectedWaveBurst.current_speed ?? '—' }} m/s
+              <small>&#64; {{ selectedWaveBurst.current_direction ?? '—' }}°</small>
+            </span>
+          </div>
+          <div class="wave-ctx-card">
+            <span class="ctx-label"><i class="pi pi-sliders-h"></i> Heading / Tilt</span>
+            <span class="ctx-value">
+              H: {{ selectedWaveBurst.heading ?? '—' }}° &bull; P: {{ selectedWaveBurst.pitch ?? '—' }}° &bull; R: {{
+              selectedWaveBurst.roll ?? '—' }}°
+            </span>
+          </div>
+          <div class="wave-ctx-card">
+            <span class="ctx-label"><i class="pi pi-sun"></i> Water Temp</span>
+            <span class="ctx-value">{{ selectedWaveBurst.temperature ?? '—' }} °C</span>
+          </div>
+          <div class="wave-ctx-card">
+            <span class="ctx-label"><i class="pi pi-bolt"></i> Battery</span>
+            <span class="ctx-value">{{ selectedWaveBurst.battery ?? '—' }} V</span>
+          </div>
+          <div class="wave-ctx-card">
+            <span class="ctx-label"><i class="pi pi-database"></i> Burst Samples</span>
+            <span class="ctx-value">{{ selectedWaveBurst.sample_count || '—' }}</span>
+          </div>
         </div>
       </div>
     </div>
