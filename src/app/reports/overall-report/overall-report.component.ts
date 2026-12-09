@@ -23,13 +23,13 @@ import { OverallReportPdfService } from './overall-report-pdf.service';
 })
 export class OverallReportComponent implements OnInit, OnChanges {
   @Input() folders: any[] = [];
+  @Input() useProcessed: boolean = false;
 
   internalFolders: any[] = [];
   selectedFolderKey: string = '';
   isLoadingFiles: boolean = false;
   selectedFiles: OverallReportDbFileItem[] = [];
   searchQuery: string = '';
-  useProcessed: boolean = false;
   isGenerating: boolean = false;
   progressMessage: string = '';
   errorMessage: string = '';

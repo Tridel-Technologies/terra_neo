@@ -74,11 +74,11 @@ export class OverallReportService {
 
   async fetchDbFileRows(
     fileId: number,
-    isProcessed: boolean,
+    _isProcessed: boolean,
     useProcessed: boolean,
     baseUrl: string
   ): Promise<any[]> {
-    const endpoint = useProcessed && isProcessed ? 'get_processed_data' : 'fetch_data_by_file';
+    const endpoint = useProcessed ? 'get_processed_data' : 'fetch_data_by_file';
     const cacheKey = `${fileId}_${endpoint}`;
     const cached = this.dbRowCache.get(cacheKey);
     if (cached) return cached;

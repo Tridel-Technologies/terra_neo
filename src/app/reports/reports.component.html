@@ -233,7 +233,8 @@
       </button>
     </div>
 
-    <app-overall-report *ngIf="customReportMode === 'overall'" [folders]="files_list"></app-overall-report>
+    <app-overall-report *ngIf="customReportMode === 'overall'" [folders]="files_list"
+      [useProcessed]="selectedData.value === 'processed'"></app-overall-report>
 
     <ng-container *ngIf="customReportMode === 'single'">
 
