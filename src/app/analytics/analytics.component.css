@@ -576,7 +576,7 @@ tr.temp-highlight td {
 
 .bin-action-btn:hover {
     background-color: var(--button-bg, #007ad9);
-    color: #fff;
+    color: var(--button-text-color);
     border-color: transparent;
 }
 

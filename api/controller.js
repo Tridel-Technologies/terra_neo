@@ -688,7 +688,9 @@ const createFolderAndFile = async (req, res) => {
         fileType = "spc";
       } else if (
         combinedSampleRows.some((r) => r?.type === "arg") ||
-        String(fname || "").toLowerCase().endsWith(".arg")
+        String(fname || "")
+          .toLowerCase()
+          .endsWith(".arg")
       ) {
         fileType = "arg";
       }
@@ -696,15 +698,23 @@ const createFolderAndFile = async (req, res) => {
       const fileMeta =
         metadata && typeof metadata === "object" ? metadata[fname] : null;
       const resolvedBlankSpace =
-        fileMeta?.blankSpace !== undefined && fileMeta?.blankSpace !== null && fileMeta?.blankSpace !== ""
+        fileMeta?.blankSpace !== undefined &&
+        fileMeta?.blankSpace !== null &&
+        fileMeta?.blankSpace !== ""
           ? String(fileMeta.blankSpace)
-          : blank_space !== undefined && blank_space !== null && blank_space !== ""
+          : blank_space !== undefined &&
+              blank_space !== null &&
+              blank_space !== ""
             ? String(blank_space)
             : null;
       const resolvedBinInterval =
-        fileMeta?.binInterval !== undefined && fileMeta?.binInterval !== null && fileMeta?.binInterval !== ""
+        fileMeta?.binInterval !== undefined &&
+        fileMeta?.binInterval !== null &&
+        fileMeta?.binInterval !== ""
           ? String(fileMeta.binInterval)
-          : bin_interval !== undefined && bin_interval !== null && bin_interval !== ""
+          : bin_interval !== undefined &&
+              bin_interval !== null &&
+              bin_interval !== ""
             ? String(bin_interval)
             : null;
       const resolvedDepth =
@@ -813,6 +823,8 @@ const createFolderAndFile = async (req, res) => {
       if (!columnsToCreate.includes("lon")) columnsToCreate.push("lon");
       if (!columnsToCreate.includes("station_id"))
         columnsToCreate.push("station_id");
+      if (!columnsToCreate.includes("high_water_level"))
+        columnsToCreate.push("high_water_level");
 
       // Inspect existing database structure before inserting
       const tableName = `tb_${fileId}`;
@@ -1205,21 +1217,33 @@ const addNewRow = async (req, res) => {
       insertObj["type"] = rowType;
     }
 
-    // Tide / Pressure
+    // Tide / Pressure / Water Level
+    const wlBody = req.body.water_level;
+    if (
+      wlBody !== undefined &&
+      wlBody !== null &&
+      wlBody !== "" &&
+      !isNaN(wlBody) &&
+      existingCols.has("water_level")
+    ) {
+      insertObj["water_level"] = parseFloat(wlBody);
+    }
+
     const tideVal =
       tide !== undefined && tide !== null && tide !== "" && !isNaN(tide)
         ? parseFloat(tide)
         : pressure !== undefined &&
-          pressure !== null &&
-          pressure !== "" &&
-          !isNaN(pressure)
+            pressure !== null &&
+            pressure !== "" &&
+            !isNaN(pressure)
           ? parseFloat(pressure)
           : null;
 
     if (tideVal !== null) {
-      if (existingCols.has("pressure")) insertObj["pressure"] = tideVal;
+      if (existingCols.has("pressure") && (pressure !== undefined || !existingCols.has("water_level")))
+        insertObj["pressure"] = tideVal;
       else if (existingCols.has("tide")) insertObj["tide"] = tideVal;
-      else if (existingCols.has("water_level"))
+      else if (existingCols.has("water_level") && insertObj["water_level"] === undefined)
         insertObj["water_level"] = tideVal;
     }
 
@@ -1230,22 +1254,22 @@ const addNewRow = async (req, res) => {
       speed !== undefined && speed !== null && speed !== "" && !isNaN(speed)
         ? parseFloat(speed)
         : req.body[binSpeedKey] !== undefined &&
-          req.body[binSpeedKey] !== null &&
-          req.body[binSpeedKey] !== "" &&
-          !isNaN(req.body[binSpeedKey])
+            req.body[binSpeedKey] !== null &&
+            req.body[binSpeedKey] !== "" &&
+            !isNaN(req.body[binSpeedKey])
           ? parseFloat(req.body[binSpeedKey])
           : null;
 
     const rawDir =
       direction !== undefined &&
-        direction !== null &&
-        direction !== "" &&
-        !isNaN(direction)
+      direction !== null &&
+      direction !== "" &&
+      !isNaN(direction)
         ? parseFloat(direction)
         : req.body[binDirKey] !== undefined &&
-          req.body[binDirKey] !== null &&
-          req.body[binDirKey] !== "" &&
-          !isNaN(req.body[binDirKey])
+            req.body[binDirKey] !== null &&
+            req.body[binDirKey] !== "" &&
+            !isNaN(req.body[binDirKey])
           ? parseFloat(req.body[binDirKey])
           : null;
 
@@ -1379,6 +1403,16 @@ const updateData = async (req, res) => {
 
         // 1. Pressure / Tide / Water level (only if provided and valid)
         if (
+          item.water_level !== undefined &&
+          item.water_level !== null &&
+          item.water_level !== "" &&
+          !isNaN(item.water_level) &&
+          existingCols.has("water_level")
+        ) {
+          updateObj["water_level"] = parseFloat(item.water_level);
+        }
+
+        if (
           item.pressure !== undefined &&
           item.pressure !== null &&
           item.pressure !== "" &&
@@ -1387,7 +1421,7 @@ const updateData = async (req, res) => {
           const prs = parseFloat(item.pressure);
           if (existingCols.has("pressure")) updateObj["pressure"] = prs;
           else if (existingCols.has("tide")) updateObj["tide"] = prs;
-          else if (existingCols.has("water_level"))
+          else if (existingCols.has("water_level") && updateObj["water_level"] === undefined)
             updateObj["water_level"] = prs;
         }
 
@@ -1397,27 +1431,27 @@ const updateData = async (req, res) => {
 
         const speedVal =
           item.speed !== undefined &&
-            item.speed !== null &&
-            item.speed !== "" &&
-            !isNaN(item.speed)
+          item.speed !== null &&
+          item.speed !== "" &&
+          !isNaN(item.speed)
             ? parseFloat(item.speed)
             : item[binSpeedKey] !== undefined &&
-              item[binSpeedKey] !== null &&
-              item[binSpeedKey] !== "" &&
-              !isNaN(item[binSpeedKey])
+                item[binSpeedKey] !== null &&
+                item[binSpeedKey] !== "" &&
+                !isNaN(item[binSpeedKey])
               ? parseFloat(item[binSpeedKey])
               : null;
 
         const dirVal =
           item.direction !== undefined &&
-            item.direction !== null &&
-            item.direction !== "" &&
-            !isNaN(item.direction)
+          item.direction !== null &&
+          item.direction !== "" &&
+          !isNaN(item.direction)
             ? parseFloat(item.direction)
             : item[binDirKey] !== undefined &&
-              item[binDirKey] !== null &&
-              item[binDirKey] !== "" &&
-              !isNaN(item[binDirKey])
+                item[binDirKey] !== null &&
+                item[binDirKey] !== "" &&
+                !isNaN(item[binDirKey])
               ? parseFloat(item[binDirKey])
               : null;
 
@@ -2207,8 +2241,8 @@ const processFileHandler = async (req, res) => {
     const binsToProcess =
       Array.isArray(selected_bins) && selected_bins.length > 0
         ? selected_bins
-          .map((b) => parseInt(b, 10))
-          .filter((b) => !isNaN(b) && b > 0)
+            .map((b) => parseInt(b, 10))
+            .filter((b) => !isNaN(b) && b > 0)
         : [];
 
     const isRowBased =
@@ -2380,7 +2414,9 @@ const saveWaveData = async (req, res) => {
       : [];
 
   if (payload.length === 0) {
-    return res.status(400).json({ message: "files or file_id with wave_data is required" });
+    return res
+      .status(400)
+      .json({ message: "files or file_id with wave_data is required" });
   }
 
   const client = await pool.connect();
@@ -2426,7 +2462,9 @@ const saveWaveData = async (req, res) => {
       const rows = Array.isArray(item.wave_data) ? item.wave_data : [];
       if (!fileId || rows.length === 0) continue;
 
-      await client.query(`DELETE FROM tb_wave_data WHERE file_id = $1`, [fileId]);
+      await client.query(`DELETE FROM tb_wave_data WHERE file_id = $1`, [
+        fileId,
+      ]);
 
       const prepared = rows.map((r) => [
         fileId,
@@ -2483,7 +2521,9 @@ const saveWaveData = async (req, res) => {
   } catch (error) {
     await client.query("ROLLBACK");
     console.error("saveWaveData error:", error);
-    return res.status(500).json({ message: `Error saving wave data: ${error.message}` });
+    return res
+      .status(500)
+      .json({ message: `Error saving wave data: ${error.message}` });
   } finally {
     client.release();
   }
@@ -2516,7 +2556,9 @@ const getWaveDataByFileId = async (req, res) => {
     });
   } catch (error) {
     console.error("getWaveDataByFileId error:", error);
-    return res.status(500).json({ message: `Error fetching wave data: ${error.message}` });
+    return res
+      .status(500)
+      .json({ message: `Error fetching wave data: ${error.message}` });
   }
 };
 

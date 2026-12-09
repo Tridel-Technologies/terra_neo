@@ -8,6 +8,7 @@
   flex-direction: row;
   /* filter: blur(8px); */
 }
+
 .home_base_main {
   height: 100%;
   width: 100%;
@@ -17,6 +18,7 @@
   align-items: center;
   /* flex-direction: row; */
 }
+
 .poup {
   min-height: 25%;
   min-width: 280px;
@@ -36,14 +38,17 @@
   box-shadow: 2px 2px 6px rgba(152, 151, 151, 0.666);
   z-index: 100;
 }
+
 .lab {
   color: var(--font-color);
 }
+
 .poup h4 {
   margin: 2px;
   align-self: center;
   text-align: center;
 }
+
 .buttonns {
   height: 100px;
   width: 100%;
@@ -52,6 +57,7 @@
   align-items: end;
   justify-content: end;
 }
+
 .buttonns button {
   margin: 8px;
   height: 25px;
@@ -61,6 +67,7 @@
   background-color: var(--button-bg);
   color: var(--button-text-color);
 }
+
 .files_container {
   width: 22%;
   min-width: 260px;
@@ -75,7 +82,7 @@
   background-color: var(--background-secondary);
 }
 
-.files_container > * {
+.files_container>* {
   flex-shrink: 0;
 }
 
@@ -95,6 +102,7 @@
   padding: 10px;
   box-sizing: border-box;
 }
+
 .home_main {
   height: 85vh;
   width: 90vw;
@@ -113,11 +121,13 @@
   z-index: 1000;
   overflow: hidden;
 }
+
 .table_container {
   flex: 1 1 auto;
   min-width: 0;
   height: 100%;
   margin-top: 0;
+  color: var(--font-color);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -126,10 +136,12 @@
   box-sizing: border-box;
   overflow: hidden;
 }
+
 .land {
   height: 100vh;
   width: 100%;
 }
+
 .chip-text {
   position: absolute;
   bottom: 15px;
@@ -141,7 +153,9 @@
   line-height: 1.4;
   pointer-events: none;
 }
+
 .file_upload_container {
+  color: var(--font-color);
   height: 100%;
   width: 340px;
   min-width: 340px;
@@ -159,6 +173,7 @@
   padding: 24px 16px;
   gap: 14px;
 }
+
 .file_upload_container h1 {
   position: absolute;
   top: -10px;
@@ -166,6 +181,7 @@
   font-size: 20px;
   cursor: pointer;
 }
+
 .file-upload {
   width: 90%;
   text-align: center;
@@ -174,6 +190,7 @@
 .file-upload input[type="file"] {
   display: none;
 }
+
 .import_button {
   height: 30px;
   width: 150px;
@@ -191,10 +208,12 @@
 
   z-index: 1000;
 }
+
 .importtt {
   background-color: var(--button-bg);
   color: var(--button-text-color);
 }
+
 .import_button:hover {
   cursor: pointer;
   background-color: var(--button-bg-hover);
@@ -215,12 +234,15 @@
   font-weight: 500;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
 }
+
 .nameField {
   height: 30px;
   width: 85%;
-  border: 1px solid grey;
+  border: 1px solid var(--border-color, grey);
   border-radius: 8px;
   padding-left: 12px;
+  background-color: var(--background-color);
+  color: var(--font-color);
 }
 
 .file-upload label:hover {
@@ -272,6 +294,7 @@ button[type="submit"]:hover {
   border: 1px solid #dddddd55;
   border-radius: 8px;
 }
+
 .head {
   width: 100%;
   height: 12%;
@@ -281,9 +304,11 @@ button[type="submit"]:hover {
   padding-left: 5%;
   justify-content: space-evenly;
 }
+
 .head p {
   font-size: 10px;
 }
+
 .head input {
   height: 40px;
   width: 100px;
@@ -314,8 +339,10 @@ button[type="submit"]:hover {
 
 .styled-table th,
 .styled-table td {
-  padding: 12px 20px; /* Horizontal and vertical spacing */
-  border: 1px solid #dddddd72; /* Light border */
+  padding: 12px 20px;
+  /* Horizontal and vertical spacing */
+  border: 1px solid #dddddd72;
+  /* Light border */
   align-items: center;
   justify-content: center;
   text-align: center;
@@ -335,6 +362,7 @@ button[type="submit"]:hover {
 .styled-table tbody tr:nth-child(even) {
   background-color: #f9f9f934;
 }
+
 .styled-table tbody tr.selected:nth-child(even) {
   background-color: #518bf0f5;
 }
@@ -342,6 +370,7 @@ button[type="submit"]:hover {
 .styled-table tbody tr:hover {
   background-color: #f9f9f934;
 }
+
 .styled-table tbody tr.selected:hover {
   background-color: #8bc1eea3;
 }
@@ -355,19 +384,31 @@ button[type="submit"]:hover {
   align-items: start;
   margin-left: 20px;
 }
+
 .uploaded_files p {
   font-size: 13px;
   font-weight: 400;
   margin-bottom: 10px;
   color: var(--font-color);
 }
+
 .styled-table tr.selected {
-  background-color: #1e8fffd6; /* Light blue highlight */
+  background-color: rgba(30, 143, 255, 0.25);
   color: var(--font-color);
 }
+
 .styled-table tr:hover {
   cursor: pointer;
-  background-color: #badff6cd;
+  background-color: rgba(59, 130, 246, 0.14);
+}
+
+:host-context([data-theme="dark"]) .styled-table tr.selected {
+  background-color: rgba(0, 180, 255, 0.28);
+  color: var(--font-color);
+}
+
+:host-context([data-theme="dark"]) .styled-table tr:hover {
+  background-color: rgba(0, 229, 255, 0.14);
 }
 
 /* configs */
@@ -382,6 +423,7 @@ button[type="submit"]:hover {
   align-items: stretch;
   flex-direction: column;
 }
+
 .coordinates h4 {
   font-size: 14px;
   font-weight: 400;
@@ -389,6 +431,7 @@ button[type="submit"]:hover {
   margin-top: 20px;
   color: var(--font-color);
 }
+
 .coordinates input {
   height: 30px;
   width: 80%;
@@ -398,6 +441,7 @@ button[type="submit"]:hover {
   color: var(--font-color);
   background-color: var(--background-secondary);
 }
+
 .coordinates select {
   height: 30px;
   width: 91%;
@@ -407,6 +451,7 @@ button[type="submit"]:hover {
   color: var(--font-color);
   background-color: var(--background-secondary);
 }
+
 .error {
   display: flex;
   position: fixed;
@@ -415,6 +460,7 @@ button[type="submit"]:hover {
   margin-top: 13px;
   margin-left: 10px;
 }
+
 .error1 {
   display: flex;
   position: fixed;
@@ -423,6 +469,7 @@ button[type="submit"]:hover {
   margin-top: -125px;
   margin-left: 10px;
 }
+
 .error2 {
   display: flex;
   position: fixed;
@@ -431,6 +478,7 @@ button[type="submit"]:hover {
   margin-top: 1px;
   margin-left: 10px;
 }
+
 .error3 {
   display: flex;
   position: fixed;
@@ -439,11 +487,13 @@ button[type="submit"]:hover {
   margin-top: 1px;
   margin-left: 10px;
 }
+
 .spacer {
   /* height: 40%;
     width: 100%; */
   flex-grow: 0.5;
 }
+
 .update {
   height: 30px;
   width: 200px;
@@ -455,10 +505,12 @@ button[type="submit"]:hover {
   /* color: var(--font-color); */
   color: var(--button-text-color);
 }
+
 .update:hover {
   cursor: pointer;
   background-color: var(--button-bg-hover);
 }
+
 /* dashboard */
 .dashboard {
   display: grid;
@@ -468,6 +520,7 @@ button[type="submit"]:hover {
   max-width: 1200px;
   margin: auto;
 }
+
 .widget {
   background-color: #182637;
   padding: 20px;
@@ -478,23 +531,28 @@ button[type="submit"]:hover {
   align-items: flex-start;
   min-height: 120px;
 }
+
 .widget h3 {
   margin: 0 0 8px;
   font-size: 14px;
   color: #b0bec5;
 }
+
 .widget p {
   margin: 0;
   font-size: 24px;
   font-weight: bold;
 }
+
 .wide {
   grid-column: span 2;
 }
+
 .center {
   align-items: center;
   text-align: center;
 }
+
 .gauge,
 .line-chart,
 .battery-icon,
@@ -505,17 +563,20 @@ button[type="submit"]:hover {
   border-radius: 50%;
   margin-top: 10px;
 }
+
 .label-group {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+
 .profiles {
   grid-column: span 4;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 12px;
 }
+
 .unit-selection {
   flex: 1;
   display: flex;
@@ -588,6 +649,7 @@ button[type="submit"]:hover {
   border-style: solid;
   border-color: var(--tooltip-bg, #333) transparent transparent transparent;
 }
+
 .parameter-row {
   display: flex;
   align-items: center;
@@ -646,6 +708,7 @@ button[type="submit"]:hover {
   justify-content: space-evenly;
   align-items: center;
 }
+
 .multiDeleteBox p {
   font-size: 13px;
   font-weight: 400;
@@ -795,7 +858,7 @@ button[type="submit"]:hover {
 
 .main-table-pagination .pagination-btn:hover:not(:disabled) {
   background-color: var(--button-bg, #0088cc);
-  color: #fff;
+  color: var(--button-text-color);
   border-color: var(--button-bg, #0088cc);
 }
 

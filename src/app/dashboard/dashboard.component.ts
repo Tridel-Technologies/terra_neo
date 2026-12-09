@@ -235,7 +235,7 @@ export class DashboardComponent implements OnInit {
     const validData = this.main_table
       .map((d) => ({
         datetime: d.date,
-        water_level: parseFloat(d.pressure),
+        water_level: parseFloat(d.water_level ?? d.pressure),
       }))
       .filter((d) => !isNaN(d.water_level));
 
@@ -390,7 +390,7 @@ export class DashboardComponent implements OnInit {
 
       const data: dashdata = {
         id: stationId,
-        tide: matchingEntry.pressure,
+        tide: matchingEntry.water_level ?? matchingEntry.pressure,
         dateTime: matchingEntry.date,
         battery: matchingEntry.battery,
         depth: matchingEntry.depth,
@@ -693,9 +693,10 @@ export class DashboardComponent implements OnInit {
     }
 
     const currentBins = this.isVrs ? this.extractBinsFromRow(this.currentData) : [];
+    const currentWl = this.currentData.water_level ?? this.currentData.pressure;
     this.avgData.push({
       name: 'Current',
-      tide: this.currentData.pressure?.toString() || 'N/A',
+      tide: currentWl?.toString() || 'N/A',
       speed: this.currentData.speed?.toString() || 'N/A',
       direction: this.currentData.direction?.toString() || 'N/A',
       pitch: this.currentData.pitch != null && this.currentData.pitch !== '' ? parseFloat(this.currentData.pitch).toFixed(2) : 'N/A',
@@ -784,7 +785,7 @@ export class DashboardComponent implements OnInit {
     let totalHeading = 0, countHeading = 0;
 
     for (let entry of entries) {
-      totalPressure += parseFloat(entry?.pressure) || 0;
+      totalPressure += parseFloat(entry?.water_level ?? entry?.pressure) || 0;
       totalSpeed += parseFloat(entry?.speed) || 0;
       totalDirection += parseFloat(entry?.direction) || 0;
 
@@ -1030,11 +1031,12 @@ export class DashboardComponent implements OnInit {
     }
     this.syncClosestWaveBurst(row?.date || row?.datetime);
 
+    const wlVal = row.water_level ?? row.pressure;
     const data: dashdata = {
       id: row.station_id || row.fileName || row.file_name || this.opened_file || this.selectedFiles[0]?.file_name || '',
-      tide: row.pressure != null ? row.pressure : '',
+      tide: wlVal != null ? wlVal : '',
       dateTime: row.date,
-      depth: (row.depth != null && row.depth !== '') ? row.depth : (row.pressure != null ? row.pressure : 0),
+      depth: (row.depth != null && row.depth !== '') ? row.depth : (this.cachedFileMeta?.depth ?? wlVal ?? 0),
       battery: row.battery != null ? row.battery : '',
       current_speed: row.speed ?? row.bin_1_speed ?? row.speed_bin1 ?? '',
       current_direction: row.direction ?? row.bin_1_direction ?? row.direction_bin1 ?? '',

@@ -241,7 +241,7 @@
                 readonly />
               <button *ngIf="high_water_level" type="button" (click)="high_water_level = ''"
                 title="Clear High Water Time"
-                style="padding: 4px 8px; border-radius: 6px; border: 1px solid #cbd5e1; background: transparent; cursor: pointer;">
+                style="padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border-color, #cbd5e1); background: transparent; color: var(--font-color); cursor: pointer;">
                 ×
               </button>
             </div>
@@ -377,9 +377,12 @@
         </div>
         <div *ngIf="activeArgMetadata as argMeta"
           style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; padding: 6px 12px; border-radius: 8px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.25);">
-          <span><strong>{{ argMeta.metadata.instrumentModel }}</strong> ({{ argMeta.metadata.serialNumber }} · FW {{ argMeta.metadata.firmwareVersion }} · {{ argMeta.metadata.coordSystem }})</span>
-          <span>| Bins: {{ argMeta.metadata.nBins }} × {{ argMeta.metadata.binInterval }}m (Blank {{ argMeta.metadata.blankSpace }}m)</span>
-          <span>| Valid: <b>{{ argMeta.summary.validRecords }}</b> | Skipped: <b>{{ argMeta.summary.skippedRecords }}</b> | Checksum Err: <b>{{ argMeta.summary.checksumErrors }}</b></span>
+          <span><strong>{{ argMeta.metadata.instrumentModel }}</strong> ({{ argMeta.metadata.serialNumber }} · FW {{
+            argMeta.metadata.firmwareVersion }} · {{ argMeta.metadata.coordSystem }})</span>
+          <span>| Bins: {{ argMeta.metadata.nBins }} × {{ argMeta.metadata.binInterval }}m (Blank {{
+            argMeta.metadata.blankSpace }}m)</span>
+          <span>| Valid: <b>{{ argMeta.summary.validRecords }}</b> | Skipped: <b>{{ argMeta.summary.skippedRecords
+              }}</b> | Checksum Err: <b>{{ argMeta.summary.checksumErrors }}</b></span>
           <span>| Columns: <b>{{ argMeta.columns.length }}</b></span>
           <button type="button" (click)="showArgAnalysisSummary = !showArgAnalysisSummary"
             style="padding: 3px 9px; border-radius: 6px; border: 1px solid rgba(16,185,129,0.4); background: transparent; color: inherit; font-size: 11px; font-weight: 600; cursor: pointer;">
@@ -388,7 +391,9 @@
         </div>
         <div *ngIf="activeArgMetadata as argMeta" [hidden]="!showArgAnalysisSummary"
           style="width: 100%; margin-top: 6px; padding: 10px 14px; border-radius: 8px; background: var(--background-secondary); border: 1px solid var(--border-color, rgba(128,128,128,0.25)); font-size: 12px; line-height: 1.55;">
-          <div><b>Time Coverage:</b> {{ argMeta.capabilities.startIso }} → {{ argMeta.capabilities.endIso }} ({{ argMeta.capabilities.durationHours }}h · Interval: {{ argMeta.capabilities.samplingIntervalSec }}s · Gaps: {{ argMeta.capabilities.gapCount }})</div>
+          <div><b>Time Coverage:</b> {{ argMeta.capabilities.startIso }} → {{ argMeta.capabilities.endIso }} ({{
+            argMeta.capabilities.durationHours }}h · Interval: {{ argMeta.capabilities.samplingIntervalSec }}s · Gaps:
+            {{ argMeta.capabilities.gapCount }})</div>
           <div><b>Supported Analyses:</b> {{ argMeta.capabilities.supportedFeatures.join(' • ') }}</div>
           <div *ngIf="argMeta.capabilities.unsupportedFeatures.length > 0">
             <b>Unsupported:</b>
@@ -586,9 +591,9 @@
       <input class="nameField" type="text" autocomplete="off" data-1p-ignore="true" data-lpignore="true"
         placeholder="Folder Name" [(ngModel)]="FileName" />
       <div style="width: 90%; margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
-        <p style="margin: 0; font-size: 13px; font-weight: 600;">ADCP Orientation</p>
+        <p style="margin: 0; font-size: 13px; font-weight: 600; color: var(--font-color);">ADCP Orientation</p>
         <select [(ngModel)]="adcpOrientation"
-          style="width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.45); background: var(--input-bg, #ffffff); color: var(--text-color, #1e293b); font-size: 13px;">
+          style="width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-color, rgba(148, 163, 184, 0.45)); background: var(--background-color); color: var(--font-color); font-size: 13px;">
           <option value="downward">Downward</option>
           <option value="upward">Upward</option>
         </select>

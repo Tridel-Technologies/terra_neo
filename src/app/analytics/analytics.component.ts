@@ -1980,7 +1980,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
         const spdRaw = this.getBinValue(newRow, this.activeProcessBin, 'speed') ?? newRow.speed;
         const dirRaw = this.getBinValue(newRow, this.activeProcessBin, 'direction') ?? newRow.direction;
-        const prsRaw = newRow.pressure;
+        const prsRaw = this.getWaterLevelValue(newRow);
 
         let spdVal = parseFloat(spdRaw);
         let dirVal = parseFloat(dirRaw);
@@ -2003,6 +2003,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           '';
 
         const hasMultipleBins = this.availableBins && this.availableBins.length > 1;
+        const hasSeparateWl = (newRow as any).water_level !== undefined;
         const newRowPayload: any = {
           id: newRow.id,
           file_id: newRow.file_id,
@@ -2012,7 +2013,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           time: timeString,
           bin_number: this.activeProcessBin,
           tide: prsVal,
-          pressure: prsVal,
+          ...(hasSeparateWl ? { water_level: prsVal } : { pressure: prsVal }),
           type: existingType,
         };
 
@@ -2043,7 +2044,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       const updatePayload = changedRows.map((row) => {
         const spdRaw = this.getBinValue(row, this.activeProcessBin, 'speed') ?? row.speed;
         const dirRaw = this.getBinValue(row, this.activeProcessBin, 'direction') ?? row.direction;
-        const prsRaw = row.pressure;
+        const prsRaw = this.getWaterLevelValue(row);
 
         let spdVal = parseFloat(spdRaw);
         let dirVal = parseFloat(dirRaw);
@@ -2060,11 +2061,12 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         }
 
         const hasMultipleBins = this.availableBins && this.availableBins.length > 1;
+        const hasSeparateWl = (row as any).water_level !== undefined;
         const rowPayload: any = {
           id: row.id,
           file_id: row.file_id,
           bin_number: this.activeProcessBin,
-          pressure: prsVal,
+          ...(hasSeparateWl ? { water_level: prsVal } : { pressure: prsVal }),
           tide: prsVal,
         };
 
@@ -2450,7 +2452,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
   getWaterLevelValue(row: any): any {
     if (!row) return null;
-    return row.pressure ?? row.water_level ?? row.tide ?? null;
+    return row.water_level ?? row.pressure ?? row.tide ?? null;
   }
 
   getDisplayBinValue(item: any, bin: number, type: 'speed' | 'direction'): string {
@@ -2641,14 +2643,20 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
         // if waterLevel unit mismatches â†’ convert pressure
         if (sourceUnits['waterLevel'] !== this.units['waterLevel']) {
-          if (newItem.pressure !== null && newItem.pressure !== undefined) {
+          const hasSeparateWl =
+            (newItem as any).water_level !== null &&
+            (newItem as any).water_level !== undefined &&
+            (newItem as any).water_level !== '';
+          const wlKey = hasSeparateWl ? 'water_level' : 'pressure';
+          const rawVal = (item as any)[wlKey];
+          if (rawVal !== null && rawVal !== undefined && rawVal !== '') {
             const converted = this.convertValues(
-              +item.pressure,
+              +rawVal,
               sourceUnits['waterLevel'],
               this.units['waterLevel']
             );
-            newItem.pressure = converted.toString();
-            this.fullData[index].pressure = converted.toString();
+            (newItem as any)[wlKey] = converted.toString();
+            (this.fullData[index] as any)[wlKey] = converted.toString();
           }
         }
 
@@ -2777,7 +2785,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
       // Compute dynamic y-axis bounds from data
       const pressureValues = (this.fullData || [])
-        .map((item) => parseFloat(item.pressure))
+        .map((item) => parseFloat(this.getWaterLevelValue(item)))
         .filter((v) => !isNaN(v));
       let yMin: number | undefined = undefined;
       let yMax: number | undefined = undefined;
@@ -2969,7 +2977,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           {
             name: 'Water Level',
             data: this.fullData.map((item) => {
-              return [item.date, this.formatValue(item.pressure)];
+              return [item.date, this.formatValue(this.getWaterLevelValue(item))];
             }),
             type: chartType === 'bar' ? 'bar' : chartType,
             barWidth: chartType === 'bar' ? '50%' : undefined,
@@ -2990,7 +2998,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             name: 'High Water Time',
             data: this.fullData
               .filter((item) => item.high_water_level === 1)
-              .map((item) => [item.date, this.formatValue(item.pressure)]),
+              .map((item) => [item.date, this.formatValue(this.getWaterLevelValue(item))]),
             type: 'scatter',
             symbolSize: 16,
             itemStyle: {
@@ -4080,7 +4088,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           {
             name: 'Water Level',
             data: this.fullData.map((item) => ({
-              value: [item.date, this.formatValue(item.pressure)],
+              value: [item.date, this.formatValue(this.getWaterLevelValue(item))],
               parameter: 'Water Level',
               id: item.id,
             })),
@@ -7268,8 +7276,13 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       }
     }
     if (this.hasPressCol && this.envShowPress) {
+      const hasSeparateWl = (this.fullData || []).some(
+        (r: any) => r?.water_level != null && r?.water_level !== '' && r?.pressure != null && r?.pressure !== ''
+      );
       series.push({
-        name: `Pressure / Water Level (${this.units.waterLevel || 'dbar'})`,
+        name: hasSeparateWl
+          ? 'Pressure (dbar)'
+          : `Pressure / Water Level (${this.units.waterLevel || 'dbar'})`,
         type: 'line',
         yAxisIndex: 1,
         data: pressArr,

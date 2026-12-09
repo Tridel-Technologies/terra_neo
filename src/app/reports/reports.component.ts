@@ -31,6 +31,7 @@ import { LoaderComponent } from '../widget/loader/loader.component';
 import { ScientificExportService } from './scientific-export.service';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
+import { OverallReportComponent } from './overall-report/overall-report.component';
 
 export interface CustomReportTemplate {
   name: string;
@@ -144,6 +145,7 @@ export interface HighWaterTime {
     DialogModule,
     InputTextModule,
     LoaderComponent,
+    OverallReportComponent,
   ],
   templateUrl: './reports.component.html',
   styleUrl: './reports.component.css',
@@ -202,6 +204,8 @@ export class ReportsComponent implements OnInit, OnChanges {
   globalFilterFields!: string[];
   searchQuery: string = '';
   exportSelectedOption: any = null;
+  customReportMode: 'single' | 'overall' = 'single';
+
 
   private baseUrl: string;
   private convertValues;
@@ -380,10 +384,26 @@ export class ReportsComponent implements OnInit, OnChanges {
 
   formatHeaderLabel(key: string): string {
     if (key === 'lat' || key === 'lon') return key.toUpperCase();
-    return key
-      .replace(/[_s]+/g, ' ')
+    const label = key
+      .replace(/[_\s]+/g, ' ')
       .trim()
       .replace(/\b\w/g, (c) => c.toUpperCase());
+    if (/^bin_\d+_std_b[123]$/i.test(key)) {
+      return `${label} (${this.units.currentSpeed || 'm/s'})`;
+    }
+    if (/^bin_\d+_depth$/i.test(key)) {
+      return `${label} (${this.units.depth || 'm'})`;
+    }
+    if (/^bin_\d+_[uvw]$/i.test(key) || /^[uvw]$/i.test(key)) {
+      return `${label} (${this.units.currentSpeed || 'm/s'})`;
+    }
+    if (key === 'cell_begin' || key === 'cell_end') {
+      return `${label} (${this.units.depth || 'm'})`;
+    }
+    if (key === 'press_stdev') {
+      return 'Press Stdev (dbar)';
+    }
+    return label;
   }
 
   buildDynamicColumns(data: ApiData[]): Column[] {
@@ -494,21 +514,29 @@ export class ReportsComponent implements OnInit, OnChanges {
       addedKeys.add('depth');
     }
 
-    // 5. Water level / Pressure — only show if file has pressure or water_level
-    if (allKeys.has('pressure') && hasColumnData('pressure')) {
-      cols.push({
-        field: 'pressure',
-        header: `Water Level (${this.units.waterLevel || 'm'})`,
-        type: 'text',
-      });
-      addedKeys.add('pressure');
-    } else if (allKeys.has('water_level') && hasColumnData('water_level')) {
+    // 5. Water level (m) & Pressure (dbar)
+    if (allKeys.has('water_level') && hasColumnData('water_level')) {
       cols.push({
         field: 'water_level',
         header: `Water Level (${this.units.waterLevel || 'm'})`,
         type: 'text',
       });
       addedKeys.add('water_level');
+      if (allKeys.has('pressure') && hasColumnData('pressure')) {
+        cols.push({
+          field: 'pressure',
+          header: 'Pressure (dbar)',
+          type: 'text',
+        });
+        addedKeys.add('pressure');
+      }
+    } else if (allKeys.has('pressure') && hasColumnData('pressure')) {
+      cols.push({
+        field: 'pressure',
+        header: `Water Level (${this.units.waterLevel || 'm'})`,
+        type: 'text',
+      });
+      addedKeys.add('pressure');
     }
 
     // 6. Single Speed & Direction — only show if file has speed / direction
@@ -675,10 +703,17 @@ export class ReportsComponent implements OnInit, OnChanges {
       addedKeys.add(k);
     });
 
-    // 12. Remaining unhandled keys — only show if file has them
+    // 12. Remaining unhandled keys — only show if file has them (exclude duplicate aliases)
+    const redundantAliases = new Set<string>();
+    if (addedKeys.has('speed')) redundantAliases.add('current_speed');
+    if (addedKeys.has('direction')) redundantAliases.add('current_direction');
+    if (allKeys.has('w')) redundantAliases.add('vertical_velocity');
+
     const remainingKeys = Array.from(allKeys)
-      .filter((k) => !addedKeys.has(k) && hasColumnData(k))
-      .sort();
+      .filter((k) => !addedKeys.has(k) && !redundantAliases.has(k) && hasColumnData(k))
+      .sort((a, b) =>
+        a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+      );
     remainingKeys.forEach((k) => {
       cols.push({ field: k, header: this.formatHeaderLabel(k), type: 'text' });
       addedKeys.add(k);
@@ -693,10 +728,13 @@ export class ReportsComponent implements OnInit, OnChanges {
       { field: 'name', header: 'Sequence', type: 'text' },
     ];
 
+    const hasWaterLevelCol = this.main_table.some((r) =>
+      this.isValidColumnValue(r['water_level'])
+    );
     const hasPressure = this.main_table.some((r) =>
       this.isValidColumnValue(r.pressure)
     );
-    if (hasPressure) {
+    if (hasWaterLevelCol || hasPressure) {
       this.summaryColumns.push({
         field: 'pressure',
         header: `Water Level (${this.units.waterLevel || 'm'})`,
@@ -1026,7 +1064,7 @@ export class ReportsComponent implements OnInit, OnChanges {
               if (dt) {
                 dt = formatDate(new Date(dt), this.dateFormat, 'en-US', this.timezone);
               }
-            } catch {}
+            } catch { }
             return {
               ...w,
               datetime: dt,
@@ -1228,24 +1266,29 @@ export class ReportsComponent implements OnInit, OnChanges {
       this.main_table = this.main_table.map((item, index) => {
         const newItem = { ...item } as ApiData;
 
-        // if waterLevel unit mismatches → convert pressure
+        // if waterLevel unit mismatches → convert water_level (if separate) or pressure
         if (
           sourceUnits['waterLevel'] &&
           this.units['waterLevel'] &&
           sourceUnits['waterLevel'] !== this.units['waterLevel']
         ) {
+          const hasSeparateWl =
+            newItem['water_level'] !== null &&
+            newItem['water_level'] !== undefined &&
+            newItem['water_level'] !== '';
+          const wlTargetKey = hasSeparateWl ? 'water_level' : 'pressure';
           if (
-            newItem.pressure !== null &&
-            newItem.pressure !== undefined &&
-            newItem.pressure !== ''
+            newItem[wlTargetKey] !== null &&
+            newItem[wlTargetKey] !== undefined &&
+            newItem[wlTargetKey] !== ''
           ) {
             const converted = this.convertValues(
-              +newItem.pressure,
+              +newItem[wlTargetKey],
               sourceUnits['waterLevel'],
               this.units['waterLevel']
             );
-            newItem.pressure = this.formatValue(converted);
-            this.main_table[index].pressure = newItem.pressure;
+            newItem[wlTargetKey] = this.formatValue(converted);
+            this.main_table[index][wlTargetKey] = newItem[wlTargetKey];
           }
         }
 
@@ -1504,7 +1547,7 @@ export class ReportsComponent implements OnInit, OnChanges {
     const validData = this.main_table
       .map((d) => ({
         datetime: d.date,
-        water_level: parseFloat(d.pressure),
+        water_level: parseFloat(d['water_level'] ?? d.pressure),
       }))
       .filter((d) => !isNaN(d.water_level));
 
@@ -1599,7 +1642,7 @@ export class ReportsComponent implements OnInit, OnChanges {
       .map((r: any) => ({
         rank: r.tide_rank,
         datetime: r.date,
-        water_level: parseFloat(r.pressure),
+        water_level: parseFloat(r.water_level ?? r.pressure),
         dateFormatted: this.formatHighWaterTimeDisplay(r.date),
       }))
       .filter((h) => !isNaN(h.water_level))
@@ -1613,7 +1656,7 @@ export class ReportsComponent implements OnInit, OnChanges {
       .map((r: any) => ({
         rank: r.tide_rank,
         datetime: r.date,
-        water_level: parseFloat(r.pressure),
+        water_level: parseFloat(r.water_level ?? r.pressure),
         dateFormatted: this.formatHighWaterTimeDisplay(r.date),
       }))
       .filter((l) => !isNaN(l.water_level))
@@ -1763,6 +1806,12 @@ export class ReportsComponent implements OnInit, OnChanges {
           r.direction !== ''
       );
 
+      const wlKey = this.main_table.some((r: any) =>
+        this.isValidColumnValue(r['water_level'])
+      )
+        ? 'water_level'
+        : 'pressure';
+
       for (let i = 0; i < 6; i++) {
         const timestamp = new Date(targetDateTime);
         timestamp.setHours(timestamp.getHours() - (6 - i));
@@ -1774,7 +1823,7 @@ export class ReportsComponent implements OnInit, OnChanges {
           timestamp: formattedDate,
           rowType: 'before',
           pressure: bf[i].length
-            ? this.getAverageSpeed(bf[i], 'pressure')
+            ? this.getAverageSpeed(bf[i], wlKey)
             : NaN,
         };
 
@@ -1814,7 +1863,7 @@ export class ReportsComponent implements OnInit, OnChanges {
       const highWaterRow: any = {
         name: highWaterLabel,
         timestamp: currentFormattedDate,
-        pressure: currentData.pressure ?? NaN,
+        pressure: currentData[wlKey] ?? currentData.pressure ?? NaN,
         highlight: true,
         rowType: 'high',
       };
@@ -1846,7 +1895,7 @@ export class ReportsComponent implements OnInit, OnChanges {
           timestamp: formattedDate,
           rowType: 'after',
           pressure: af[i].length
-            ? this.getAverageSpeed(af[i], 'pressure')
+            ? this.getAverageSpeed(af[i], wlKey)
             : NaN,
         };
 

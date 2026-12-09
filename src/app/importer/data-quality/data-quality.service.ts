@@ -641,6 +641,29 @@ export class DataQualityService {
       }
     }
 
+    // =========================================================================
+    // 9. ADCP PROFILE VALIDITY CHECKS (ZERO PROFILING SPAN / OUT-OF-WATER)
+    // =========================================================================
+    for (const item of sortedRows) {
+      const cellBegin = this.getNumericValue(item.data.cell_begin);
+      const cellEnd = this.getNumericValue(item.data.cell_end);
+      if (cellBegin !== null && cellEnd !== null && cellEnd <= cellBegin) {
+        const pressureVal = this.getNumericValue(item.data.pressure);
+        const speedVal = this.getNumericValue(item.data.speed ?? item.data.current_speed);
+        const pressureNote = pressureVal !== null ? `, Pressure=${pressureVal} dbar` : '';
+        const speedNote = speedVal !== null ? `, Overall Speed=${speedVal} m/s` : '';
+        getOrCreateRowIssue(
+          item.originalRow,
+          item.timestampStr,
+          item.data,
+          'invalid_profile',
+          'high',
+          `Invalid / out-of-water ADCP profile (zero profiling span: CellBegin=${cellBegin} m, CellEnd=${cellEnd} m${pressureNote}${speedNote}). Bin velocities may contain acoustic noise.`,
+          'other'
+        );
+      }
+    }
+
     // Sort issues by row number
     return Array.from(rowIssuesMap.values()).sort((a, b) => a.rowIndex - b.rowIndex);
   }

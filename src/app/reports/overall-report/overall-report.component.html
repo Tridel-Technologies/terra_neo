@@ -1,0 +1,122 @@
+<div class="overall-report-wrapper">
+  <!-- Project & Cover Metadata -->
+  <div class="or-config-grid">
+    <div class="or-field">
+      <label class="or-label"><i class="pi pi-bookmark"></i> Project / Site Name</label>
+      <input type="text" pInputText [(ngModel)]="config.projectName" placeholder="e.g. Bahrain Coastal Survey" class="or-input" />
+    </div>
+    <div class="or-field">
+      <label class="or-label"><i class="pi pi-file-pdf"></i> Report Title</label>
+      <input type="text" pInputText [(ngModel)]="config.reportTitle" placeholder="Current Meter / ADCP Observation Report" class="or-input" />
+    </div>
+  </div>
+
+  <!-- Step 1: Folder Selection -->
+  <div class="or-folder-row">
+    <div class="or-field or-folder-field">
+      <label class="or-label"><i class="pi pi-folder"></i> 1. Select Folder</label>
+      <select
+        [(ngModel)]="selectedFolderKey"
+        (ngModelChange)="onFolderChange()"
+        class="or-folder-select"
+        [disabled]="isLoadingFiles">
+        <option value="">-- Select a Folder --</option>
+        <option *ngFor="let folder of availableFolders" [value]="folder.key">
+          {{ folder.folder_name }} ({{ folder.fileCount }} {{ folder.fileCount === 1 ? 'file' : 'files' }})
+        </option>
+      </select>
+    </div>
+    <button type="button" class="or-mini-btn or-refresh-btn" (click)="loadDbFiles()" [disabled]="isLoadingFiles" title="Refresh database folders & files">
+      <i class="pi" [ngClass]="isLoadingFiles ? 'pi-spin pi-spinner' : 'pi-refresh'"></i>
+    </button>
+  </div>
+
+  <!-- Step 2: Database Files Picker Header -->
+  <div class="or-db-toolbar">
+    <input
+      type="text"
+      pInputText
+      [(ngModel)]="searchQuery"
+      [disabled]="!selectedFolderKey"
+      placeholder="2. Search files in selected folder..."
+      class="or-search-input" />
+    <label class="or-processed-toggle" title="Use processed data when available">
+      <input type="checkbox" [(ngModel)]="useProcessed" />
+      <span>Use Processed Data</span>
+    </label>
+    <span class="or-ext-badge" *ngIf="activeFormat">Locked Format: .{{ activeFormat }}</span>
+  </div>
+
+  <!-- Existing Database Files List (Filtered by Selected Folder) -->
+  <div class="or-db-list">
+    <div *ngIf="isLoadingFiles" class="or-empty-db">
+      <i class="pi pi-spin pi-spinner"></i> Loading database folders & files...
+    </div>
+    <div *ngIf="!isLoadingFiles && !selectedFolderKey" class="or-empty-db">
+      Please select a folder above to view its files.
+    </div>
+    <div *ngIf="!isLoadingFiles && selectedFolderKey && allDbFiles.length === 0" class="or-empty-db">
+      No matching files found in this folder.
+    </div>
+    <div *ngFor="let f of allDbFiles" class="or-db-item"
+      [class.selected]="isSelected(f.file_id)"
+      [class.incompatible]="!isFormatCompatible(f.format) && !isSelected(f.file_id)"
+      (click)="toggleDbFile(f)">
+      <input type="checkbox" [checked]="isSelected(f.file_id)" (click)="$event.stopPropagation()" (change)="toggleDbFile(f)" />
+      <div class="or-db-info">
+        <span class="or-db-name">{{ f.file_name }}</span>
+        <span class="or-db-folder">{{ f.folder_name }}</span>
+      </div>
+      <span class="or-fmt-pill">.{{ f.format }}</span>
+      <span class="or-proc-pill" *ngIf="f.is_processed">Processed</span>
+    </div>
+  </div>
+
+  <!-- Validation / Error Alert -->
+  <div class="or-alert error" *ngIf="errorMessage">
+    <i class="pi pi-exclamation-triangle"></i>
+    <span>{{ errorMessage }}</span>
+  </div>
+
+  <!-- Selected Locations Order & Metadata -->
+  <div class="or-file-list" *ngIf="selectedFiles.length > 0">
+    <div class="or-list-header">
+      <span>Selected Locations ({{ selectedFiles.length }})</span>
+      <span class="or-ext-badge">.{{ activeFormat }}</span>
+    </div>
+
+    <div class="or-file-row" *ngFor="let item of selectedFiles; let i = index">
+      <div class="or-row-top">
+        <span class="or-file-name" [title]="item.fileName">
+          <i class="pi pi-map-marker"></i> {{ item.fileName }}
+        </span>
+        <div class="or-row-actions">
+          <button type="button" class="or-mini-btn" (click)="moveFile(i, -1)" [disabled]="i === 0" title="Move Up">↑</button>
+          <button type="button" class="or-mini-btn" (click)="moveFile(i, 1)" [disabled]="i === selectedFiles.length - 1" title="Move Down">↓</button>
+          <button type="button" class="or-mini-btn danger" (click)="removeFile(i)" title="Remove File">✕</button>
+        </div>
+      </div>
+
+      <div class="or-row-meta">
+        <input type="text" pInputText [(ngModel)]="item.locationName" placeholder="Location / File Name" class="or-meta-input" />
+        <input type="text" pInputText [(ngModel)]="item.latitude" [placeholder]="item.coordsLoading ? 'Loading Lat...' : 'Latitude'" class="or-meta-input" />
+        <input type="text" pInputText [(ngModel)]="item.longitude" [placeholder]="item.coordsLoading ? 'Loading Lon...' : 'Longitude'" class="or-meta-input" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Progress Indicator -->
+  <div class="or-progress" *ngIf="isGenerating">
+    <i class="pi pi-spin pi-spinner"></i>
+    <span>{{ progressMessage }}</span>
+  </div>
+
+  <!-- Generate & Auto-Download Action -->
+  <div class="or-footer">
+    <button type="button" class="or-generate-btn" [disabled]="selectedFiles.length === 0 || isGenerating"
+      (click)="generateReport()">
+      <i class="pi" [ngClass]="isGenerating ? 'pi-spin pi-spinner' : 'pi-file-pdf'"></i>
+      <span>{{ isGenerating ? 'Generating PDF...' : 'Generate Overall Report (PDF)' }}</span>
+    </button>
+  </div>
+</div>

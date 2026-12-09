@@ -405,7 +405,7 @@ export class ImporterComponent implements OnChanges {
   formatHeaderLabel(key: string): string {
     if (key === 'lat' || key === 'lon') return key;
     return key
-      .replace(/[_s]+/g, ' ')
+      .replace(/[_\s]+/g, ' ')
       .trim()
       .replace(/\b\w/g, (c) => c.toUpperCase());
   }
@@ -442,6 +442,7 @@ export class ImporterComponent implements OnChanges {
       }
     });
 
+    const hasSeparateWaterLevel = allKeys.has('water_level');
     const standardOrder = [
       { key: 'station_id', name: 'Station' },
       { key: 'datetime', name: 'Date' },
@@ -449,7 +450,12 @@ export class ImporterComponent implements OnChanges {
       { key: 'speed', name: 'Speed' },
       { key: 'direction', name: 'Direction' },
       { key: 'depth', name: 'Depth' },
-      { key: 'pressure', name: 'Water Level' },
+      ...(hasSeparateWaterLevel
+        ? [
+            { key: 'water_level', name: 'Water Level' },
+            { key: 'pressure', name: 'Pressure' },
+          ]
+        : [{ key: 'pressure', name: 'Water Level' }]),
       { key: 'battery', name: 'Battery' },
       { key: 'pitch', name: 'Pitch' },
       { key: 'roll', name: 'Roll' },
@@ -531,7 +537,9 @@ export class ImporterComponent implements OnChanges {
     });
 
     const remainingKeys = Array.from(allKeys).filter((k) => !addedKeys.has(k));
-    remainingKeys.sort();
+    remainingKeys.sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }),
+    );
     remainingKeys.forEach((k) => {
       headers.push({
         name: this.formatHeaderLabel(k),
@@ -1313,8 +1321,9 @@ export class ImporterComponent implements OnChanges {
       case 'battery':
         return row.battery ?? '';
       case 'pressure':
-      case 'water level':
         return row.pressure ?? '';
+      case 'water level':
+        return row.water_level ?? row.pressure ?? '';
       case 'temperature':
         return row.temperature ?? '';
       default: {
@@ -1819,15 +1828,19 @@ export class ImporterComponent implements OnChanges {
         });
       }
 
-      // ✅ Find row with max pressure
+      // ✅ Find row with max water level / pressure
       let maxPressureIndex = 0;
       let maxPressureValue = parseFloat(
-        this.filterhistorydata[0]?.pressure ?? 0,
+        this.filterhistorydata[0]?.water_level ??
+          this.filterhistorydata[0]?.pressure ??
+          0,
       );
 
       for (let i = 1; i < this.filterhistorydata.length; i++) {
         let currentPressure = parseFloat(
-          this.filterhistorydata[i]?.pressure ?? 0,
+          this.filterhistorydata[i]?.water_level ??
+            this.filterhistorydata[i]?.pressure ??
+            0,
         );
         if (currentPressure > maxPressureValue) {
           maxPressureValue = currentPressure;
@@ -1889,16 +1902,17 @@ export class ImporterComponent implements OnChanges {
                 binCount: parsed.metadata.nBins,
               }),
             };
+            this.adcpOrientation = parsed.metadata.orientation;
             if (parsed.metadata.blankSpace > 0) {
               this.adcpBlankSpace = parsed.metadata.blankSpace;
             }
             if (parsed.metadata.binInterval > 0) {
               this.adcpBinInterval = parsed.metadata.binInterval;
             }
-            this.selectedUnitsFrom['waterLevel'] = 'dbar';
+            this.selectedUnitsFrom['waterLevel'] = 'm';
             this.selectedUnitsFrom['currentSpeed'] = 'm/s';
             this.selectedUnitsFrom['currentDirection'] = '°';
-            this.selectedUnitsFrom['battery'] = 'V';
+            this.selectedUnitsFrom['battery'] = 'volts';
             this.selectedUnitsFrom['depth'] = 'm';
             if (!this.uploaded_files.includes(file.name)) {
               this.uploaded_files.push(file.name);
@@ -3049,10 +3063,12 @@ export class ImporterComponent implements OnChanges {
     }
 
     let maxPressureIndex = 0;
-    let maxPressureValue = filteredData[0].pressure;
+    let maxPressureValue =
+      filteredData[0].water_level ?? filteredData[0].pressure;
 
     for (let i = 1; i < filteredData.length; i++) {
-      let currentPressure = filteredData[i].pressure;
+      let currentPressure =
+        filteredData[i].water_level ?? filteredData[i].pressure;
       if (currentPressure > maxPressureValue) {
         maxPressureValue = currentPressure;
         maxPressureIndex = i;
@@ -3161,10 +3177,11 @@ export class ImporterComponent implements OnChanges {
   }
 
   private applyUnitConversions(dataset: { [fileName: string]: any[] }): void {
-    const unitFieldMap = {
-      pressure: 'waterLevel',
+    const simpleFieldMap = {
       speed: 'currentSpeed',
+      current_speed: 'currentSpeed',
       direction: 'currentDirection',
+      current_direction: 'currentDirection',
       battery: 'battery',
       depth: 'depth',
     };
@@ -3172,14 +3189,31 @@ export class ImporterComponent implements OnChanges {
       const rows = dataset[fileName];
       if (!Array.isArray(rows)) return;
       rows.forEach((row: any) => {
-        Object.entries(unitFieldMap).forEach(([field, unitKey]) => {
-          // Skip if either unit is missing
+        const wlFrom = this.selectedUnitsFrom['waterLevel'];
+        const wlTo = this.selectedUnitsTo['waterLevel'];
+        if (wlFrom !== undefined && wlTo !== undefined && wlFrom !== wlTo) {
+          // If row has separate water_level (m) and pressure (dbar), convert water_level and keep pressure in dbar
+          const wlField =
+            row.water_level !== undefined &&
+            row.water_level !== null &&
+            row.water_level !== ''
+              ? 'water_level'
+              : 'pressure';
+          if (
+            row[wlField] !== null &&
+            row[wlField] !== undefined &&
+            row[wlField] !== ''
+          ) {
+            row[wlField] = this.convertValues(Number(row[wlField]), wlFrom, wlTo);
+          }
+        }
+
+        Object.entries(simpleFieldMap).forEach(([field, unitKey]) => {
           if (
             this.selectedUnitsFrom[unitKey] !== undefined &&
             this.selectedUnitsTo[unitKey] !== undefined &&
             this.selectedUnitsFrom[unitKey] !== this.selectedUnitsTo[unitKey]
           ) {
-            // Only convert if value is not null/undefined/empty
             if (
               row[field] !== null &&
               row[field] !== undefined &&
@@ -3191,6 +3225,35 @@ export class ImporterComponent implements OnChanges {
                 this.selectedUnitsTo[unitKey],
               );
             }
+          }
+        });
+
+        const spdFrom = this.selectedUnitsFrom['currentSpeed'];
+        const spdTo = this.selectedUnitsTo['currentSpeed'];
+        const dirFrom = this.selectedUnitsFrom['currentDirection'];
+        const dirTo = this.selectedUnitsTo['currentDirection'];
+        Object.keys(row).forEach((k) => {
+          if (
+            spdFrom !== undefined &&
+            spdTo !== undefined &&
+            spdFrom !== spdTo &&
+            /^bin_\d+_(speed|u|v|w|std_b[123])$/i.test(k) &&
+            row[k] !== null &&
+            row[k] !== undefined &&
+            row[k] !== ''
+          ) {
+            row[k] = this.convertValues(Number(row[k]), spdFrom, spdTo);
+          }
+          if (
+            dirFrom !== undefined &&
+            dirTo !== undefined &&
+            dirFrom !== dirTo &&
+            /^bin_\d+_direction$/i.test(k) &&
+            row[k] !== null &&
+            row[k] !== undefined &&
+            row[k] !== ''
+          ) {
+            row[k] = this.convertValues(Number(row[k]), dirFrom, dirTo);
           }
         });
       });
@@ -3682,8 +3745,10 @@ export class ImporterComponent implements OnChanges {
         val = row.datetime ?? row.date;
       } else if (lowerName === 'battery') {
         val = row.battery;
-      } else if (lowerName === 'water level' || lowerName === 'pressure') {
+      } else if (lowerName === 'pressure') {
         val = row.pressure;
+      } else if (lowerName === 'water level') {
+        val = row.water_level ?? row.pressure;
       } else if (lowerName === 'pitch') {
         val = row.pitch;
       } else if (lowerName === 'roll') {

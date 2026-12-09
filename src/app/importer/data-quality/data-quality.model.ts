@@ -6,7 +6,8 @@ export type IssueType =
   | 'gap'
   | 'missing_role'
   | 'invalid_role'
-  | 'tilt';
+  | 'tilt'
+  | 'invalid_profile';
 
 export type IssueSeverity = 'low' | 'medium' | 'high';
 
@@ -65,7 +66,7 @@ export interface QualityIssue {
   rowIndex: number; // 1-based original row index
   rawRowRef: any; // direct reference to the row object
   timestamp: string;
-  primaryType: 'spike' | 'drop' | 'trend' | 'gap' | 'missing_role' | 'invalid_role' | 'tilt';
+  primaryType: 'spike' | 'drop' | 'trend' | 'gap' | 'missing_role' | 'invalid_role' | 'tilt' | 'invalid_profile';
   severity: IssueSeverity;
   description: string;
   paramCategory?: 'speed' | 'direction' | 'water_level' | 'gap' | 'role' | 'tilt' | 'other';

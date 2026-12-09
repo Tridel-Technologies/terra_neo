@@ -203,8 +203,9 @@
                     <i *ngIf="issue.primaryType === 'gap'" class="pi pi-clock"></i>
                     <i *ngIf="issue.primaryType === 'missing_role' || issue.primaryType === 'invalid_role'"
                       class="pi pi-user"></i>
+                    <i *ngIf="issue.primaryType === 'invalid_profile'" class="pi pi-exclamation-triangle"></i>
                     {{ issue.primaryType === 'missing_role' ? 'Missing Role' : issue.primaryType === 'invalid_role' ?
-                    'Invalid Role' : issue.primaryType | titlecase }}
+                    'Invalid Role' : issue.primaryType === 'invalid_profile' ? 'Invalid Profile' : issue.primaryType | titlecase }}
                   </span>
                   <span *ngIf="issue.paramCategory && issue.paramCategory !== 'other'"
                     class="badge-param" [ngClass]="'param-' + issue.paramCategory">

@@ -8,6 +8,7 @@ export interface ArgDeploymentInfo {
   boardRev: string;
   configDate: string;
   deploymentName: string;
+  orientation: 'upward' | 'downward';
   coordSystem: 'ENU' | 'XYZ' | 'BEAM';
   nBins: number;
   binInterval: number;
@@ -48,8 +49,10 @@ export class ArgParserService {
   private static readonly ADCM_OPER_TYPE = 0x41;
   private static readonly USER_SETUP_TYPE = 0x42;
   private static readonly SYNC_BYTE_0 = 0xb0;
-  private static readonly SYNC_BYTE_1 = 0xa1;
   private static readonly CHECKSUM_SEED = 0xa5;
+  private static readonly SONTEK_EPOCH_MS = Date.UTC(1980, 0, 1);
+  private static readonly MIN_VALID_UTC_MS = Date.UTC(1990, 0, 1);
+  private static readonly MAX_VALID_UTC_MS = Date.UTC(2100, 0, 1);
   private static readonly INVALID_INT16_POS = 32767;
   private static readonly INVALID_INT16_NEG = -32768;
 
@@ -131,20 +134,36 @@ export class ArgParserService {
     const boardRev = String.fromCharCode(view.getUint8(14) || 63);
     const serialNumber = readAscii(15, 10) || 'Unknown';
     const deploymentName = readAscii(209, 10) || serialNumber;
+    const orientationByte = view.getUint8(30);
+    const orientation: 'upward' | 'downward' =
+      orientationByte === 1 ? 'upward' : 'downward';
 
-    // Pressure calibration constants stored in AdcmConf
+    // Pressure calibration constants stored in AdcmConf:
+    // PressScale at byte 70 (uint16 * 1e-8 dbar/count), PressOffset at byte 74 (int32 * 1e-5 dbar),
+    // PressScale_2 at byte 84 (int16 * 1e-12 dbar/count^2).
+    const pressScaleRaw = view.getUint16(70, true);
     const pressOffsetDbar = view.getInt32(74, true) * 1e-5;
-    const pressScaleDbarPerCount = view.getInt32(78, true) * 1e-10;
+    const pressScaleDbarPerCount =
+      pressScaleRaw > 0
+        ? pressScaleRaw * 1e-8
+        : view.getInt32(78, true) * 1e-10;
     const pressScale2 = view.getInt16(84, true) * 1e-12;
 
-    // AdcmOper (offset 96..159)
+    // AdcmOper (offset 96..159) & UserSetup (offset 160..417)
     const coordRaw = view.getUint16(96 + 16, true);
     const coordSystem: 'ENU' | 'XYZ' | 'BEAM' =
       coordRaw === 0 ? 'BEAM' : coordRaw === 2 ? 'XYZ' : 'ENU';
     const blankSpace = Number((view.getUint16(96 + 18, true) / 100).toFixed(3));
-    const binInterval = Number((view.getUint16(96 + 22, true) / 10).toFixed(3));
+    const cellSizeOperM = Number((view.getUint16(96 + 54, true) / 100).toFixed(3));
+    const cellSizeUserM = Number((view.getUint16(160 + 250, true) / 1000).toFixed(3));
+    const binInterval =
+      cellSizeOperM > 0
+        ? cellSizeOperM
+        : cellSizeUserM > 0
+          ? cellSizeUserM
+          : Number((view.getUint16(96 + 22, true) / 10).toFixed(3));
     const nBins = Math.max(0, Math.min(128, view.getUint16(96 + 24, true)));
-    const nPings = view.getUint16(96 + 54, true);
+    const nPings = view.getUint16(96 + 26, true);
 
     // Optional ASCII system banner at offset 487 if diagnostic header follows 418
     let instrumentModel = 'SonTek Argonaut';
@@ -166,6 +185,7 @@ export class ArgParserService {
       boardRev,
       configDate,
       deploymentName,
+      orientation,
       coordSystem,
       nBins,
       binInterval,
@@ -179,7 +199,7 @@ export class ArgParserService {
   }
 
   /**
-   * Scans records starting after the 418-byte header, verifying 0xB0 0xA1 sync
+   * Scans records starting after the 418-byte header, verifying 0xB0 + Nbytes sync
    * and 8-bit checksum (0xA5 + sum(bytes[0..len-2])) & 0xFF.
    */
   private decodeRecords(
@@ -189,7 +209,7 @@ export class ArgParserService {
     fileName: string
   ): ArgParseResult {
     const recLen = metadata.recordLengthBytes;
-    const nBins = metadata.nBins;
+    const expectedNbytes = recLen & 0xff;
     const len = bytes.length;
     const warnings: string[] = [];
 
@@ -208,7 +228,7 @@ export class ArgParserService {
     while (pos < len - 1) {
       if (
         bytes[pos] === ArgParserService.SYNC_BYTE_0 &&
-        bytes[pos + 1] === ArgParserService.SYNC_BYTE_1
+        bytes[pos + 1] === expectedNbytes
       ) {
         if (pos + recLen > len) {
           truncatedTailBytes = len - pos;
@@ -238,7 +258,11 @@ export class ArgParserService {
         }
 
         const timeSec = view.getUint32(pos + 2, true);
-        if (timeSec < 631152000 || timeSec > 4102444800) {
+        const utcMs = ArgParserService.SONTEK_EPOCH_MS + timeSec * 1000;
+        if (
+          utcMs < ArgParserService.MIN_VALID_UTC_MS ||
+          utcMs > ArgParserService.MAX_VALID_UTC_MS
+        ) {
           invalidRecords++;
           skippedRecords++;
           if (warnings.length < 15) {
@@ -248,7 +272,7 @@ export class ArgParserService {
           continue;
         }
 
-        const isoTs = new Date(timeSec * 1000).toISOString();
+        const isoTs = new Date(utcMs).toISOString();
         if (seenTimestamps.has(isoTs) && warnings.length < 15) {
           warnings.push(`Duplicate timestamp ${isoTs} at offset ${pos}.`);
         }
@@ -267,7 +291,7 @@ export class ArgParserService {
         pos < len - 1 &&
         !(
           bytes[pos] === ArgParserService.SYNC_BYTE_0 &&
-          bytes[pos + 1] === ArgParserService.SYNC_BYTE_1
+          bytes[pos + 1] === expectedNbytes
         )
       ) {
         pos++;
@@ -335,21 +359,29 @@ export class ArgParserService {
     }
 
     const heading = Number((view.getInt16(pos + 19, true) * 0.1).toFixed(1));
-    const pitch = Number((view.getInt8(pos + 21) * 0.1).toFixed(1));
-    const roll = Number((view.getInt8(pos + 22) * 0.1).toFixed(1));
+    const pitch = Number((view.getInt8(pos + 21) * 0.4).toFixed(1));
+    const roll = Number((view.getInt8(pos + 22) * 0.4).toFixed(1));
     const temperature = Number((view.getInt16(pos + 23, true) * 0.01).toFixed(2));
 
-    const pressCounts = view.getUint16(pos + 25, true);
+    const pressCounts = view.getInt32(pos + 25, true);
     const pressureDbar = Number(
       (
         meta.pressOffsetDbar +
         meta.pressScaleDbarPerCount * pressCounts +
         meta.pressScale2 * pressCounts * pressCounts
-      ).toFixed(3)
+      ).toFixed(4)
+    );
+    const waterLevelM = Number(
+      ((pressureDbar * 10000) / (1025.0 * 9.81)).toFixed(4)
     );
 
-    const goodPings = view.getUint16(pos + 29, true);
-    const battery = Number((view.getUint16(pos + 31, true) * 0.01).toFixed(2));
+    const pressStDevCounts = view.getUint16(pos + 29, true);
+    const pressStDev = Number(
+      (pressStDevCounts * meta.pressScaleDbarPerCount).toFixed(4)
+    );
+    const battery = Number((bytes[pos + 31] * 0.2).toFixed(2));
+    const cellBegin = Number((bytes[pos + 32] * 0.1).toFixed(2));
+    const cellEnd = Number((bytes[pos + 33] * 0.1).toFixed(2));
 
     const meanAmpB1 = bytes[pos + 15];
     const meanAmpB2 = bytes[pos + 16];
@@ -366,20 +398,18 @@ export class ArgParserService {
       u: vx,
       v: vy,
       w: vz,
-      vertical_velocity: vz,
       speed,
-      current_speed: speed,
       direction,
-      current_direction: direction,
       pressure: pressureDbar,
-      water_level: pressureDbar,
-      depth: pressureDbar,
+      water_level: waterLevelM,
       temperature,
       battery,
       heading,
       pitch,
       roll,
-      good_pings: goodPings,
+      press_stdev: pressStDev,
+      cell_begin: cellBegin,
+      cell_end: cellEnd,
       mean_amp_b1: meanAmpB1,
       mean_amp_b2: meanAmpB2,
       mean_amp_b3: meanAmpB3,
@@ -408,9 +438,9 @@ export class ArgParserService {
         cDir = Number(d.toFixed(2));
       }
 
-      const std1 = bytes[cellMetaBase + b];
-      const std2 = bytes[cellMetaBase + nBins + b];
-      const std3 = bytes[cellMetaBase + nBins * 2 + b];
+      const std1 = Number((bytes[cellMetaBase + b] * 0.001).toFixed(3));
+      const std2 = Number((bytes[cellMetaBase + nBins + b] * 0.001).toFixed(3));
+      const std3 = Number((bytes[cellMetaBase + nBins * 2 + b] * 0.001).toFixed(3));
       const amp1 = bytes[cellMetaBase + nBins * 3 + b];
       const amp2 = bytes[cellMetaBase + nBins * 4 + b];
       const amp3 = bytes[cellMetaBase + nBins * 5 + b];
