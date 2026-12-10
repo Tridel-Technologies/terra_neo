@@ -217,8 +217,8 @@
   [subMessage]="isFilesLoading ? 'Retrieving survey files from server...' : 'Processing acoustic ensembles & telemetry data...'"></app-loader>
 
 <!-- Custom Report Template Builder Dialog -->
-<p-dialog [(visible)]="showCustomReportDialog" [modal]="true" [draggable]="false" [resizable]="false"
-  [style]="{ width: '740px', maxWidth: '95vw' }" header="Custom Report Builder">
+<p-dialog [(visible)]="showCustomReportDialog" (onHide)="onCustomReportDialogHide()" [modal]="true" [draggable]="false"
+  [resizable]="false" [style]="{ width: '740px', maxWidth: '95vw' }" header="Custom Report Builder">
   <div class="custom-report-body">
     <!-- Custom Report Mode Switcher -->
     <div
@@ -229,12 +229,13 @@
       </button>
       <button type="button" class="cr-btn" [ngClass]="customReportMode === 'overall' ? 'primary' : 'secondary'"
         (click)="customReportMode = 'overall'">
-        <i class="pi pi-copy"></i> Overall Report (Multi-File PDF)
+        <i class="pi pi-copy"></i> Overall Report (PDF & Word)
       </button>
     </div>
 
     <app-overall-report *ngIf="customReportMode === 'overall'" [folders]="files_list"
-      [useProcessed]="selectedData.value === 'processed'"></app-overall-report>
+      [useProcessed]="selectedData.value === 'processed'"
+      (reportGenerated)="onOverallReportGenerated()"></app-overall-report>
 
     <ng-container *ngIf="customReportMode === 'single'">
 

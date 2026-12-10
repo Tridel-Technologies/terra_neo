@@ -1,4 +1,4 @@
-import { Component, Input, OnChanges, OnInit, SimpleChanges } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient, HttpClientModule } from '@angular/common/http';
@@ -12,18 +12,20 @@ import {
 import { OverallReportService } from './overall-report.service';
 import { OverallReportChartsService } from './overall-report-charts.service';
 import { OverallReportPdfService } from './overall-report-pdf.service';
+import { OverallReportDocxService } from './overall-report-docx.service';
 
 @Component({
   selector: 'app-overall-report',
   standalone: true,
   imports: [CommonModule, FormsModule, HttpClientModule, InputTextModule],
-  providers: [OverallReportService, OverallReportChartsService, OverallReportPdfService],
+  providers: [OverallReportService, OverallReportChartsService, OverallReportPdfService, OverallReportDocxService],
   templateUrl: './overall-report.component.html',
   styleUrl: './overall-report.component.css',
 })
 export class OverallReportComponent implements OnInit, OnChanges {
   @Input() folders: any[] = [];
   @Input() useProcessed: boolean = false;
+  @Output() reportGenerated = new EventEmitter<void>();
 
   internalFolders: any[] = [];
   selectedFolderKey: string = '';
@@ -31,6 +33,7 @@ export class OverallReportComponent implements OnInit, OnChanges {
   selectedFiles: OverallReportDbFileItem[] = [];
   searchQuery: string = '';
   isGenerating: boolean = false;
+  exportFormat: 'both' | 'pdf' | 'docx' = 'both';
   progressMessage: string = '';
   errorMessage: string = '';
   private baseUrl: string = new GlobalConfig().baseUrl;
@@ -44,6 +47,7 @@ export class OverallReportComponent implements OnInit, OnChanges {
   constructor(
     private overallService: OverallReportService,
     private pdfService: OverallReportPdfService,
+    private docxService: OverallReportDocxService,
     private toast: ToastrService,
     private http: HttpClient
   ) { }
@@ -239,6 +243,20 @@ export class OverallReportComponent implements OnInit, OnChanges {
     }
   }
 
+  resetForm(): void {
+    this.selectedFolderKey = '';
+    this.searchQuery = '';
+    this.selectedFiles = [];
+    this.exportFormat = 'both';
+    this.errorMessage = '';
+    this.progressMessage = '';
+    this.config = {
+      projectName: 'Marine Current & Tidal Observation Survey',
+      reportTitle: 'Current Meter / ADCP Observation Report',
+      preparedBy: 'Survey & Land Registration Bureau / TERRA Neo',
+    };
+  }
+
   async generateReport(): Promise<void> {
     if (this.selectedFiles.length === 0 || this.isGenerating) return;
     this.isGenerating = true;
@@ -256,14 +274,28 @@ export class OverallReportComponent implements OnInit, OnChanges {
         }
       );
 
-      this.progressMessage = 'Compiling PDF report & rendering Annexure-1 heatmaps...';
-      const outName = await this.pdfService.generateAndDownloadPdf(aggregated, (msg) => {
-        this.progressMessage = msg;
-      });
+      const downloaded: string[] = [];
+      if (this.exportFormat === 'both' || this.exportFormat === 'pdf') {
+        this.progressMessage = 'Compiling PDF report & rendering Annexure-1 heatmaps...';
+        const pdfName = await this.pdfService.generateAndDownloadPdf(aggregated, (msg) => {
+          this.progressMessage = msg;
+        });
+        downloaded.push(pdfName);
+      }
 
-      this.toast.success(`Downloaded ${outName}`, 'Overall Report Ready');
+      if (this.exportFormat === 'both' || this.exportFormat === 'docx') {
+        this.progressMessage = 'Compiling Word (.docx) report & embedding charts...';
+        const docxName = await this.docxService.generateAndDownloadDocx(aggregated, (msg) => {
+          this.progressMessage = msg;
+        });
+        downloaded.push(docxName);
+      }
+
+      this.toast.success(`Downloaded ${downloaded.join(' & ')}`, 'Overall Report Ready');
+      this.resetForm();
+      this.reportGenerated.emit();
     } catch (err: any) {
-      const msg = err?.message || 'Failed to generate Overall Report PDF.';
+      const msg = err?.message || 'Failed to generate Overall Report.';
       this.errorMessage = msg;
       this.toast.error(msg, 'Overall Report Error');
     } finally {

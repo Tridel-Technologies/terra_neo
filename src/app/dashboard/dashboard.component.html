@@ -30,7 +30,7 @@
       </svg>
     </div>
 
-    <div class="folder" [class.folder-expanded]="expandedFolders[i]" *ngFor="let folder of files_list; let i = index">
+    <div class="folder" [class.folder-expanded]="expandedFolders[i]" *ngFor="let folder of files_list; let i = index; trackBy: trackByFolder">
       <div class="folder-header" (click)="toggleFolder(i, folder.folder_id)">
         <div class="folder-icon-wrapper" [class.folder-open]="expandedFolders[i]">
           <svg *ngIf="expandedFolders[i]" class="folder-svg" viewBox="0 0 24 24" fill="none"
@@ -54,7 +54,7 @@
           </div>
           <div class="folder-meta-row">
             <span class="folder-file-count">
-              <i class="pi pi-file"></i> {{ folder.files.length || 0 }}
+              <i class="pi pi-file"></i> {{ folder.files?.length || 0 }}
             </span>
             <span class="folder-date" *ngIf="folder.timestamp">
               {{ folder.timestamp | date : "shortDate" }}
@@ -68,7 +68,7 @@
       </div>
 
       <div class="file-list" *ngIf="expandedFolders[i]">
-        <div *ngFor="let f of folder.files" class="file-item-wrapper" [ngClass]="getFileClass(f.file_name, f.file_id)"
+        <div *ngFor="let f of (folder.files || [])" class="file-item-wrapper" [ngClass]="getFileClass(f.file_name, f.file_id)"
           (click)="
             toggleFileSelection(
               f.file_name,
@@ -220,7 +220,7 @@
         <div class="ids">
           <div class="station-id">
             <h5 class="title">Station ID</h5>
-            <p class="sub-title">{{ selected_data.id || selectedFiles[0]?.file_name || opened_file }}</p>
+            <p class="sub-title">{{ selected_data?.id || selectedFiles[0]?.file_name || opened_file }}</p>
           </div>
           <div class="orientation" *ngIf="selectedFiles.length > 0">
             <div class="orientation-header-row">
@@ -655,6 +655,64 @@
           </div>
         </div>
         <div class="bin_currents" *ngIf="isVrs">
+          <div class="bins arg-overall-bin" *ngIf="fileType === 'arg' && isLive">
+            <div class="current_speed_bin">
+              <p>Current Speed (Overall)</p>
+              <div class="inside_bin">
+                <svg width="80" height="80" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+                  <circle cx="60" cy="60" r="55" fill="#001F3F" stroke="#003366" stroke-width="3" />
+                  <path d="M20,75 Q35,65 50,75 T80,75 T110,75" stroke="#00BFFF" stroke-width="4" fill="none" />
+                  <path d="M30,45 C40,30 60,30 70,45" stroke="#00CED1" stroke-width="3" fill="none"
+                    marker-end="url(#arrowhead)" />
+                  <path d="M70,45 C80,60 100,60 90,40" stroke="#00CED1" stroke-width="3" fill="none"
+                    marker-end="url(#arrowhead)" />
+                </svg>
+                <p>
+                  {{
+                  selected_data.current_speed !== null && selected_data.current_speed !== undefined && selected_data.current_speed !== ''
+                  ? convertcoored(
+                  parseFloat(selected_data.current_speed),
+                  speed_unit,
+                  unitssTo ? unitssTo.currentSpeed : speed_unit
+                  )
+                  : '-'
+                  }}
+                  {{ unitssTo!.currentSpeed || speed_unit || 'm/s' }}
+                </p>
+              </div>
+            </div>
+            <div class="current_direction_bin">
+              <p>Current Direction (Overall)</p>
+              <div class="inside_bin">
+                <div class="compass">
+                  <img [style.transform]="
+                    'rotate(' +
+                    (selected_data.current_direction !== null && selected_data.current_direction !== undefined && selected_data.current_direction !== ''
+                      ? convertcoored(
+                          parseFloat(selected_data.current_direction),
+                          directtion_unit,
+                          '°'
+                        )
+                      : 0) +
+                    'deg)'
+                  " src="../../assets/Task_7518573_35103318.png" alt="Compass" style="width: 50px; height: 50px;" />
+                </div>
+                <p>
+                  {{
+                  selected_data.current_direction !== null && selected_data.current_direction !== undefined && selected_data.current_direction !== ''
+                  ? convertcoored(
+                  parseFloat(selected_data.current_direction),
+                  directtion_unit,
+                  unitssTo ? unitssTo.currentDirection : directtion_unit
+                  )
+                  : '-'
+                  }}
+                  {{ unitssTo!.currentDirection || directtion_unit || '°' }}
+                  <span *ngIf="selected_data.current_direction"> (towards {{ directionTo }})</span>
+                </p>
+              </div>
+            </div>
+          </div>
           @for (item of current_bins; track item.binNumber || $index) {
           <div class="bins">
             <div class="current_speed_bin">

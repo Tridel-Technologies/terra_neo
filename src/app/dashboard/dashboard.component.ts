@@ -112,7 +112,25 @@ export class DashboardComponent implements OnInit {
   current_hours_data: any[] = [];
   files_list: Files[] = [];
   selected_folder_name!: string;
-  selected_data!: dashdata;
+  selected_data: dashdata = {
+    id: '',
+    tide: '',
+    dateTime: '',
+    depth: '',
+    battery: '',
+    current_speed: '',
+    current_direction: '',
+    lat: '',
+    lon: '',
+    pitch: null,
+    roll: null,
+    temperature: null,
+    heading: null,
+    current_speed_b_6: '',
+    current_dir_b_6: '',
+    current_speed_after_6: '',
+    current_dir_after_6: '',
+  };
   before_data!: any[];
   after_data!: any[];
   isLive: boolean = true;
@@ -1086,7 +1104,15 @@ export class DashboardComponent implements OnInit {
 
   fileID: number | undefined;
   Array_item: number[] = [1, 2, 3, 4, 5, 3, 6, 7, 8, 8, 9, 9, 10];
-  unitssTo!: UnitSettings;
+  unitssTo: UnitSettings = {
+    battery: 'volts',
+    currentDirection: '°',
+    currentSpeed: 'm/s',
+    depth: 'm',
+    latandlong: 'dd',
+    waterLevel: 'm',
+    datetime: 'dd MMM yyyy HH:mm:ss',
+  };
 
   ngOnInit(): void {
     const datetimeValue = JSON.parse(
@@ -1224,7 +1250,7 @@ export class DashboardComponent implements OnInit {
   }
 
   getFileImage(fileName: string): string {
-    const extension = fileName.split('.').pop()?.toLowerCase();
+    const extension = (fileName || '').split('.').pop()?.toLowerCase();
 
     switch (extension) {
       case 'csv':
@@ -1410,6 +1436,7 @@ export class DashboardComponent implements OnInit {
   }
 
   private applyLoadedFileData(response: any[]): void {
+    this.main_table = response;
     const first = response[0];
     const rowType = (first.type || this.fileType || '').toLowerCase();
     if (rowType) {
@@ -1448,7 +1475,6 @@ export class DashboardComponent implements OnInit {
       datetime: this.dateFormat,
     };
 
-    this.main_table = response;
     this.buildTimestampIndex(response);
     this.tap_date(first.date, first.time, first);
   }
@@ -1480,6 +1506,10 @@ export class DashboardComponent implements OnInit {
         );
       }
     }
+  }
+
+  trackByFolder(index: number, folder: any): any {
+    return folder?.folder_id ?? index;
   }
 
   trackByDate(index: number, item: any): string {

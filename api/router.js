@@ -1,6 +1,6 @@
 const express = require('express')
 
-const { importAll, getFiles, getDataByFolderIdAndFileName,getProcessedDataByFileId, updateValues, addNewRow, updateData, createFolderAndFile, getFoldersWithFiles, getUser, loginUser, signup, checkusername, forget_password,
+const { importAll, getFiles, getDataByFolderIdAndFileName, getProcessedDataByFileId, updateValues, addNewRow, updateData, createFolderAndFile, getFoldersWithFiles, getUser, loginUser, signup, checkusername, forget_password,
   change_password, changeFolder, createFolder, checkLicenseValidityHandler, updateToUnits, getAllFoldersWithFiles, getFileBinsHandler, processFileHandler, saveWaveData, getWaveDataByFileId } = require('./controller')
 
 const router = express.Router();
@@ -20,12 +20,12 @@ router.post('/change_folder', changeFolder);
 router.post('/create_folder', createFolder);
 router.post('/update_unit', updateToUnits);
 
-router.get('/getuser',getUser);
+router.get('/getuser', getUser);
 router.post('/login', loginUser);
-router.post('/signup',signup);
-router.post('/check',checkusername);
-router.post('/verifyUser',forget_password);
-router.post('/resetPassword',change_password);
+router.post('/signup', signup);
+router.post('/check', checkusername);
+router.post('/verifyUser', forget_password);
+router.post('/resetPassword', change_password);
 router.get('/check', checkLicenseValidityHandler);
 
 

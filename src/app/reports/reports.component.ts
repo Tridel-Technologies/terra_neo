@@ -4,6 +4,7 @@ import {
   OnDestroy,
   OnChanges,
   SimpleChanges,
+  ViewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TableModule } from 'primeng/table';
@@ -205,6 +206,7 @@ export class ReportsComponent implements OnInit, OnChanges {
   searchQuery: string = '';
   exportSelectedOption: any = null;
   customReportMode: 'single' | 'overall' = 'single';
+  @ViewChild(OverallReportComponent) overallReportComp?: OverallReportComponent;
 
 
   private baseUrl: string;
@@ -2203,6 +2205,24 @@ export class ReportsComponent implements OnInit, OnChanges {
     );
     this.selectedTemplateName = null;
     this.toast.info(`Template "${templateName}" deleted.`);
+  }
+
+  onOverallReportGenerated(): void {
+    this.showCustomReportDialog = false;
+    this.onCustomReportDialogHide();
+  }
+
+  onCustomReportDialogHide(): void {
+    this.overallReportComp?.resetForm();
+    this.customReportMode = 'single';
+    this.customReportFormat = 'csv';
+    this.customReportFileName = '';
+    this.customReportTitle = '';
+    this.customReportIncludeSerial = true;
+    this.customReportSelectedFields = [];
+    this.customReportFieldSearch = '';
+    this.selectedTemplateName = '';
+    this.newTemplateName = '';
   }
 
   generateCustomReport(dt: any): void {

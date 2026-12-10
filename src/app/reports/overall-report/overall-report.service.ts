@@ -526,25 +526,39 @@ export class OverallReportService {
     const expectedRecords = Math.max(samples.length, Math.round((endMs - startMs) / (samplingIntervalSec * 1000)) + 1);
     const completenessPct = Math.min(100, Number(((samples.length / expectedRecords) * 100).toFixed(2)));
 
-    // Spring vs Neap Tide detection via daily tidal range
-    const dailyMap = new Map<string, { min: number; max: number; midMs: number }>();
+    // Spring vs Neap Tide detection via daily tidal range (ignoring partial first/last days when full days exist)
+    const dailyMap = new Map<string, { min: number; max: number; firstMs: number; lastMs: number; count: number }>();
     for (const s of samples) {
       const dayKey = s.isoDate.slice(0, 10);
       const entry = dailyMap.get(dayKey);
       if (!entry) {
-        dailyMap.set(dayKey, { min: s.waterLevelM, max: s.waterLevelM, midMs: s.timeMs });
+        dailyMap.set(dayKey, {
+          min: s.waterLevelM,
+          max: s.waterLevelM,
+          firstMs: s.timeMs,
+          lastMs: s.timeMs,
+          count: 1,
+        });
       } else {
         if (s.waterLevelM < entry.min) entry.min = s.waterLevelM;
         if (s.waterLevelM > entry.max) entry.max = s.waterLevelM;
+        if (s.timeMs < entry.firstMs) entry.firstMs = s.timeMs;
+        if (s.timeMs > entry.lastMs) entry.lastMs = s.timeMs;
+        entry.count++;
       }
     }
 
-    let springDay = { midMs: startMs, range: -1 };
-    let neapDay = { midMs: startMs, range: Infinity };
-    for (const [, d] of dailyMap.entries()) {
+    const allDays = Array.from(dailyMap.values());
+    const fullDays = allDays.filter((d) => d.lastMs - d.firstMs >= 18 * 3600 * 1000);
+    const candidateDays = fullDays.length > 0 ? fullDays : allDays;
+
+    let springDay = { midMs: (startMs + endMs) / 2, range: -1 };
+    let neapDay = { midMs: (startMs + endMs) / 2, range: Infinity };
+    for (const d of candidateDays) {
       const rng = d.max - d.min;
-      if (rng > springDay.range) springDay = { midMs: d.midMs, range: rng };
-      if (rng < neapDay.range) neapDay = { midMs: d.midMs, range: rng };
+      const midMs = (d.firstMs + d.lastMs) / 2;
+      if (rng > springDay.range) springDay = { midMs, range: rng };
+      if (rng < neapDay.range) neapDay = { midMs, range: rng };
     }
 
     const halfWinMs = 12.5 * 3600 * 1000;
@@ -737,9 +751,27 @@ export class OverallReportService {
     springMidMs: number,
     neapMidMs: number
   ): TidalStreamHWRow[] {
+    const minDataMs = samples[0]?.timeMs ?? springMidMs;
+    const maxDataMs = samples[samples.length - 1]?.timeMs ?? springMidMs;
+    const hasMargin = maxDataMs - minDataMs > 13 * 3600 * 1000;
+    const safeMinMs = hasMargin ? minDataMs + 6 * 3600 * 1000 : minDataMs;
+    const safeMaxMs = hasMargin ? maxDataMs - 6 * 3600 * 1000 : maxDataMs;
+
     const findPeakHW = (centerMs: number): number => {
-      const win = samples.filter((s) => Math.abs(s.timeMs - centerMs) <= 12 * 3600 * 1000);
-      if (win.length === 0) return centerMs;
+      const clampedCenter = Math.min(safeMaxMs, Math.max(safeMinMs, centerMs));
+      let win = samples.filter(
+        (s) =>
+          Math.abs(s.timeMs - clampedCenter) <= 12 * 3600 * 1000 &&
+          s.timeMs >= safeMinMs &&
+          s.timeMs <= safeMaxMs
+      );
+      if (win.length === 0) {
+        win = samples.filter((s) => s.timeMs >= safeMinMs && s.timeMs <= safeMaxMs);
+      }
+      if (win.length === 0) {
+        win = samples.filter((s) => Math.abs(s.timeMs - centerMs) <= 12 * 3600 * 1000);
+      }
+      if (win.length === 0) return clampedCenter;
       return win.reduce((best, cur) => (cur.waterLevelM > best.waterLevelM ? cur : best), win[0]).timeMs;
     };
 

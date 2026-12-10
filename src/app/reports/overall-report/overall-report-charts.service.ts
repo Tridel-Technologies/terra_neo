@@ -65,14 +65,55 @@ export class OverallReportChartsService {
         .filter((_, i) => i % stride === 0)
         .map((s) => [s.isoDate, s.waterLevelM]);
       const extra: any = {};
-      if (idx === 0) {
-        const sp = loc.samples.find((s) => s.timeMs >= loc.springStartMs) || loc.samples[0];
-        const np = loc.samples.find((s) => s.timeMs >= loc.neapStartMs) || loc.samples[0];
-        extra.markPoint = {
-          symbolSize: 42,
+      if (idx === 0 && loc.samples.length > 0) {
+        const oneDayMs = 24 * 3600 * 1000;
+        const spFromMs = Math.max(loc.startMs, loc.springStartMs - oneDayMs);
+        const spToMs = Math.min(loc.endMs, loc.springEndMs + oneDayMs);
+        const npFromMs = Math.max(loc.startMs, loc.neapStartMs - oneDayMs);
+        const npToMs = Math.min(loc.endMs, loc.neapEndMs + oneDayMs);
+
+        const spStartSample = loc.samples.find((s) => s.timeMs >= spFromMs) || loc.samples[0];
+        const spEndSample = [...loc.samples].reverse().find((s) => s.timeMs <= spToMs) || loc.samples[loc.samples.length - 1];
+        const npStartSample = loc.samples.find((s) => s.timeMs >= npFromMs) || loc.samples[0];
+        const npEndSample = [...loc.samples].reverse().find((s) => s.timeMs <= npToMs) || loc.samples[loc.samples.length - 1];
+
+        extra.markArea = {
+          silent: true,
+          label: {
+            show: true,
+            position: 'insideTop',
+            fontSize: 10,
+            fontWeight: 'bold',
+            color: '#0f172a',
+            backgroundColor: 'rgba(255, 255, 255, 0.85)',
+            padding: [3, 6],
+            borderRadius: 4,
+          },
           data: [
-            { name: 'Spring Tide', coord: [sp.isoDate, loc.maxWaterLevel], value: `Spring\n${loc.springPeakDate}`, itemStyle: { color: '#dc2626' } },
-            { name: 'Neap Tide', coord: [np.isoDate, np.waterLevelM], value: `Neap\n${loc.neapMinDate}`, itemStyle: { color: '#0ea5e9' } },
+            [
+              {
+                name: `Spring Tide\n(${loc.springPeakDate} ±1d)`,
+                xAxis: spStartSample.isoDate,
+                itemStyle: {
+                  color: 'rgba(249, 115, 22, 0.22)',
+                  borderColor: 'rgba(234, 88, 12, 0.55)',
+                  borderWidth: 1,
+                },
+              },
+              { xAxis: spEndSample.isoDate },
+            ],
+            [
+              {
+                name: `Neap Tide\n(${loc.neapMinDate} ±1d)`,
+                xAxis: npStartSample.isoDate,
+                itemStyle: {
+                  color: 'rgba(14, 165, 233, 0.20)',
+                  borderColor: 'rgba(2, 132, 199, 0.55)',
+                  borderWidth: 1,
+                },
+              },
+              { xAxis: npEndSample.isoDate },
+            ],
           ],
         };
       }
@@ -167,8 +208,11 @@ export class OverallReportChartsService {
   }
 
   renderSpringMidTimeSeries(loc: LocationProcessedData): string {
-    const win = loc.samples.filter((s) => s.timeMs >= loc.springStartMs && s.timeMs <= loc.springEndMs);
-    const pts = win.length > 0 ? win : loc.samples.slice(0, 144);
+    const oneDayMs = 24 * 3600 * 1000;
+    const win = loc.samples.filter(
+      (s) => s.timeMs >= loc.springStartMs - oneDayMs && s.timeMs <= loc.springEndMs + oneDayMs
+    );
+    const pts = win.length > 0 ? win : loc.samples.slice(0, 288);
 
     return this.renderOffscreen(840, 320, {
       title: {
@@ -178,11 +222,38 @@ export class OverallReportChartsService {
         textStyle: { fontSize: 12.5 },
       },
       legend: { top: 28, data: ['Water Level', 'Mid Speed (kts)', 'Mid Direction (°)'] },
-      grid: { top: 64, left: 56, right: 64, bottom: 42 },
+      grid: { top: 64, left: 56, right: 108, bottom: 42 },
       xAxis: { type: 'time', axisLabel: { fontSize: 10 } },
       yAxis: [
-        { type: 'value', name: 'WL / Speed (kts)', scale: true },
-        { type: 'value', name: 'Direction (°)', min: 0, max: 360 },
+        {
+          type: 'value',
+          name: 'Water Level (m)',
+          position: 'left',
+          scale: true,
+          axisLine: { show: true, lineStyle: { color: '#0284c7' } },
+          axisLabel: { fontSize: 10 },
+        },
+        {
+          type: 'value',
+          name: 'Direction (°)',
+          position: 'right',
+          min: 0,
+          max: 360,
+          interval: 60,
+          axisLine: { show: true, lineStyle: { color: '#f97316' } },
+          axisLabel: { fontSize: 10 },
+        },
+        {
+          type: 'value',
+          name: 'Speed (kts)',
+          position: 'right',
+          offset: 48,
+          min: 0,
+          scale: true,
+          axisLine: { show: true, lineStyle: { color: '#16a34a' } },
+          axisLabel: { fontSize: 10 },
+          splitLine: { show: false },
+        },
       ],
       series: [
         {
@@ -196,10 +267,11 @@ export class OverallReportChartsService {
         {
           name: 'Mid Speed (kts)',
           type: 'line',
-          yAxisIndex: 0,
+          yAxisIndex: 2,
           data: pts.map((s) => [s.isoDate, s.midSpeedKnots]),
           showSymbol: false,
           lineStyle: { width: 2, color: '#16a34a' },
+          areaStyle: { opacity: 0.16, color: '#16a34a' },
         },
         {
           name: 'Mid Direction (°)',
@@ -211,5 +283,153 @@ export class OverallReportChartsService {
         },
       ],
     });
+  }
+
+  /**
+   * Renders a vertical water-column Sensor + Measurement Cells/Bins diagram
+   * (matching the sample report's "Cells distribution" illustration).
+   */
+  renderSensorBinDiagram(loc: LocationProcessedData): string {
+    const w = 440;
+    const h = 520;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+
+    // White background & crisp outer border
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+
+    // Top-left water column depth / bin range label
+    const totalDepthM =
+      loc.binSizeM != null && loc.blankSpaceM != null
+        ? `${(loc.blankSpaceM + loc.totalBins * loc.binSizeM).toFixed(1)} m`
+        : `${loc.totalBins} Cells`;
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 16px Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(totalDepthM, 24, 38);
+
+    // Vertical scale bar on left of cells
+    const barX = 112;
+    const topY = 26;
+    const bottomBarY = 430;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(barX, topY, 6, bottomBarY - topY);
+
+    // Determine cell labels to display from top (Surface) to bottom (Cell 1)
+    const total = Math.max(1, loc.totalBins);
+    type Slot = { kind: 'cell'; bin: number; tag?: string } | { kind: 'dots' };
+    const slots: Slot[] = [];
+    if (total <= 6) {
+      for (let b = total; b >= 1; b--) {
+        const tag =
+          b === loc.surfaceBin
+            ? 'Surface'
+            : b === loc.midBin
+              ? 'Mid'
+              : b === loc.bottomBin
+                ? 'Bottom'
+                : undefined;
+        slots.push({ kind: 'cell', bin: b, tag });
+      }
+    } else {
+      slots.push({ kind: 'cell', bin: total, tag: 'Surface' });
+      slots.push({ kind: 'cell', bin: total - 1 });
+      if (loc.midBin < total - 1 && loc.midBin > 2) {
+        slots.push({ kind: 'dots' });
+        slots.push({ kind: 'cell', bin: loc.midBin, tag: 'Mid' });
+        slots.push({ kind: 'dots' });
+      } else {
+        slots.push({ kind: 'dots' });
+      }
+      slots.push({ kind: 'cell', bin: 2 });
+      slots.push({ kind: 'cell', bin: 1, tag: 'Bottom' });
+    }
+
+    // Draw cells stacked vertically above the sensor
+    const cellX = 152;
+    const cellW = 76;
+    const cellAreaTop = 26;
+    const cellAreaBottom = 415;
+    const totalSlots = slots.length;
+    const slotStep = (cellAreaBottom - cellAreaTop) / totalSlots;
+    const cellH = Math.min(48, slotStep - 10);
+
+    slots.forEach((slot, idx) => {
+      const sy = cellAreaTop + idx * slotStep;
+      if (slot.kind === 'dots') {
+        const cx = cellX + cellW / 2;
+        ctx.fillStyle = '#0f172a';
+        for (let d = -1; d <= 1; d++) {
+          ctx.fillRect(cx - 5, sy + slotStep / 2 + d * 12 - 4, 10, 8);
+        }
+        return;
+      }
+
+      // Highlight Surface / Mid / Bottom cells subtly
+      if (slot.tag === 'Surface') {
+        ctx.fillStyle = '#e0f2fe';
+      } else if (slot.tag === 'Mid') {
+        ctx.fillStyle = '#dcfce7';
+      } else if (slot.tag === 'Bottom') {
+        ctx.fillStyle = '#fef9c3';
+      } else {
+        ctx.fillStyle = '#f8fafc';
+      }
+      ctx.fillRect(cellX, sy, cellW, cellH);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(cellX, sy, cellW, cellH);
+
+      // Cell label on the right
+      ctx.fillStyle = '#0f172a';
+      ctx.font = slot.tag ? 'bold 15px Arial, sans-serif' : '15px Arial, sans-serif';
+      ctx.textAlign = 'left';
+      const label = slot.tag ? `Cell ${slot.bin} (${slot.tag})` : `Cell ${slot.bin}`;
+      ctx.fillText(label, cellX + cellW + 16, sy + cellH / 2 + 5);
+    });
+
+    // Draw ADCP / Argonaut cylindrical sensor unit at bottom
+    const sx = cellX + cellW / 2;
+    const sy = 456;
+
+    // Yellow sensor head cap
+    ctx.fillStyle = '#eab308';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy - 16, 30, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#854d0e';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // 3 Acoustic transducer domes on top
+    for (const dx of [-14, 0, 14]) {
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.ellipse(sx + dx, sy - 18 + (dx === 0 ? 3 : -1), 7, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Black cylindrical body
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(sx - 28, sy - 14, 56, 38);
+    ctx.beginPath();
+    ctx.ellipse(sx, sy + 24, 28, 8, 0, 0, Math.PI);
+    ctx.fill();
+
+    // White instrument band
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(sx - 28, sy + 2, 56, 10);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 8px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ADCP', sx, sy + 10);
+
+    return canvas.toDataURL('image/png');
   }
 }

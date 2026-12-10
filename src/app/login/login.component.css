@@ -37,6 +37,28 @@
   width: 100%;
 }
 
+/* === Top-Right SLRB Logo === */
+.slrb-top-right-logo {
+  position: absolute;
+  top: 20px;
+  right: 2px;
+  z-index: 10;
+  background: transparent;
+  padding: 5px 5px;
+  border-radius: 12px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.slrb-top-right-logo img {
+  height: 176px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+}
+
 /* === Company Header === */
 .company-header {
   position: absolute;
