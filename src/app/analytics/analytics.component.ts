@@ -264,7 +264,6 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     '#3182bd', '#e6550d', '#31a354', '#756bb1', '#08519c',
     '#a63603', '#006d2c', '#54278f'
   ];
-  PolarSelectedInterVal: number | 'all' = 60;
 
   selectedPolarDateRange: Date[] = []; // Changed from single date to date range
   maxDate: Date = new Date(); // restrict future dates
@@ -445,7 +444,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       },
       direction: {
         name: 'Current Direction',
-        defaultUnit: 'Â°',
+        defaultUnit: '°',
         type: 'direction',
         palette: ['#dc2626', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899', '#dc2626'],
         defaultMin: 0,
@@ -1041,32 +1040,9 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       endDate = this.formatDateToYMD(end) + 'T23:59:59';
     }
 
-    const interval =
-      typeof this.PolarSelectedInterVal === 'number'
-        ? this.PolarSelectedInterVal
-        : 60;
-
-    this.availableRoseBins = this.availableBins.filter((b) => {
-      if (startDate && endDate) {
-        const grouped = this.groupByIntervalWithinDateRange(
-          this.fullData,
-          startDate,
-          endDate,
-          interval,
-          b
-        );
-        const avg = this.computeAverages(grouped);
-        return avg.length > 0;
-      } else {
-        return this.fullData.some((row) => {
-          const spd = this.getBinValue(row, b, 'speed');
-          const dir = this.getBinValue(row, b, 'direction');
-          const spdNum = spd != null && spd !== '' ? parseFloat(spd) : NaN;
-          const dirNum = dir != null && dir !== '' ? parseFloat(dir) : NaN;
-          return !isNaN(spdNum) && !isNaN(dirNum);
-        });
-      }
-    });
+    this.availableRoseBins = this.availableBins.filter((b) =>
+      this.hasValidPolarData(b, startDate, endDate)
+    );
 
     this.availableRoseBinOptions = this.availableRoseBins.map((b) => ({
       label: `Bin ${b}`,
@@ -1437,7 +1413,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       if (seriesName.toLowerCase().includes('speed')) {
         unit = this.units?.currentSpeed || this.fullData?.[0]?.current_speed_unit_to || 'm/s';
       } else if (seriesName.toLowerCase().includes('direction')) {
-        unit = this.units?.currentDirection || this.fullData?.[0]?.current_direction_unit_to || 'Â°';
+        unit = this.units?.currentDirection || this.fullData?.[0]?.current_direction_unit_to || '°';
       } else if (seriesName.toLowerCase().includes('water level') || seriesName.toLowerCase().includes('tide') || seriesName.toLowerCase().includes('pressure')) {
         unit = this.units?.waterLevel || this.fullData?.[0]?.water_level_unit_to || 'm';
       }
@@ -1640,9 +1616,9 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             'en-US',
             this.timezone,
           );
-        } catch {}
+        } catch { }
         return {
-          label: `${dtLabel} (Hm0: ${w.hm0 ?? 'â€”'})`,
+          label: `${dtLabel} (Hm0: ${w.hm0 ?? '-'})`,
           value: idx,
         };
       });
@@ -1697,9 +1673,8 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     this.loadData({ first: 0, rows: 20 });
     if (this.fullData.length > 0) {
       const firstDate = new Date(this.fullData[0].date);
-      const endDate = new Date(firstDate);
-      endDate.setDate(endDate.getDate() + 1);
-      this.selectedPolarDateRange = [firstDate, endDate];
+      const lastDate = new Date(this.fullData[this.fullData.length - 1].date);
+      this.selectedPolarDateRange = [firstDate, lastDate];
       this.ngZone.runOutsideAngular(() => {
         this.loadChart();
       });
@@ -2641,7 +2616,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         //   );
         // }
 
-        // if waterLevel unit mismatches â†’ convert pressure
+        // if waterLevel unit mismatches’ convert pressure
         if (sourceUnits['waterLevel'] !== this.units['waterLevel']) {
           const hasSeparateWl =
             (newItem as any).water_level !== null &&
@@ -2660,7 +2635,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           }
         }
 
-        // if currentSpeed unit mismatches â†’ convert speed
+        // if currentSpeed unit mismatches’ convert speed
         if (sourceUnits['currentSpeed'] !== this.units['currentSpeed']) {
           if (newItem.speed !== null && newItem.speed !== undefined) {
             const converted = this.convertValues(
@@ -2673,7 +2648,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           }
         }
 
-        // if currentDirection unit mismatches â†’ convert direction
+        // if currentDirection unit mismatches’ convert direction
         if (
           sourceUnits['currentDirection'] !== this.units['currentDirection']
         ) {
@@ -4217,123 +4192,52 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
 
-    if (this.PolarSelectedInterVal === 'all') {
-      const intervals = [30, 60, 360, 1440];
-      const binDataMap = new Map<
-        number,
-        { interval: number; averagedData: { speed: number; direction: number }[] }[]
-      >();
-      const nonNullBins: number[] = [];
+    const binDataMap = new Map<
+      number,
+      { speed: number; direction: number }[]
+    >();
+    const nonNullBins: number[] = [];
 
-      candidateBins.forEach((b) => {
-        const intvResults: {
-          interval: number;
-          averagedData: { speed: number; direction: number }[];
-        }[] = [];
-        let hasAnyData = false;
+    candidateBins.forEach((b) => {
+      const actualData = this.getPolarDataWithinDateRange(
+        this.fullData,
+        startDate,
+        endDate,
+        b
+      );
 
-        intervals.forEach((interval) => {
-          const groupedData = this.groupByIntervalWithinDateRange(
-            this.fullData,
-            startDate,
-            endDate,
-            interval,
-            b
-          );
-          const averagedData = this.computeAverages(groupedData);
-          if (averagedData.length > 0) {
-            hasAnyData = true;
-          }
-          intvResults.push({ interval, averagedData });
-        });
-
-        if (hasAnyData) {
-          nonNullBins.push(b);
-          binDataMap.set(b, intvResults);
-        }
-      });
-
-      this.validRoseBinsForRange = nonNullBins;
-      this.cleanupRoseCharts();
-
-      if (this.validRoseBinsForRange.length === 0) {
-        return;
+      if (actualData.length > 0) {
+        nonNullBins.push(b);
+        binDataMap.set(b, actualData);
       }
+    });
 
-      setTimeout(() => {
-        this.validRoseBinsForRange.forEach((b) => {
-          const intvResults = binDataMap.get(b);
-          if (intvResults) {
-            intvResults.forEach(({ interval, averagedData }) => {
-              this.renderPolarChart(
-                `midpolar_${b}_${interval}`,
-                averagedData,
-                startDate,
-                endDate,
-                interval,
-                b
-              );
-            });
-          }
-        });
-      }, 150);
-    } else {
-      const interval =
-        typeof this.PolarSelectedInterVal === 'number'
-          ? this.PolarSelectedInterVal
-          : 60;
+    this.validRoseBinsForRange = nonNullBins;
+    this.cleanupRoseCharts();
 
-      const binDataMap = new Map<
-        number,
-        { speed: number; direction: number }[]
-      >();
-      const nonNullBins: number[] = [];
+    if (this.validRoseBinsForRange.length === 0) {
+      return;
+    }
 
-      candidateBins.forEach((b) => {
-        const groupedData = this.groupByIntervalWithinDateRange(
-          this.fullData,
+    setTimeout(() => {
+      this.validRoseBinsForRange.forEach((b) => {
+        const actualData = binDataMap.get(b) || [];
+        this.renderPolarChart(
+          `midpolar_bin_${b}`,
+          actualData,
           startDate,
           endDate,
-          interval,
           b
         );
-        const averagedData = this.computeAverages(groupedData);
-
-        if (averagedData.length > 0) {
-          nonNullBins.push(b);
-          binDataMap.set(b, averagedData);
-        }
       });
-
-      this.validRoseBinsForRange = nonNullBins;
-      this.cleanupRoseCharts();
-
-      if (this.validRoseBinsForRange.length === 0) {
-        return;
-      }
-
-      setTimeout(() => {
-        this.validRoseBinsForRange.forEach((b) => {
-          const averagedData = binDataMap.get(b) || [];
-          this.renderPolarChart(
-            `midpolar_bin_${b}`,
-            averagedData,
-            startDate,
-            endDate,
-            interval,
-            b
-          );
-        });
-      }, 150);
-    }
+    }, 150);
   }
 
   private renderPolarChart(
     elementId: string,
-    averagedPolarData: { speed: number; direction: number }[],
+    polarData: { speed: number; direction: number }[],
     startDate: string,
     endDate: string,
-    interval: number,
     binNumber?: number
   ): void {
     const computedStyle = getComputedStyle(document.body);
@@ -4346,7 +4250,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const element = document.getElementById(elementId);
 
     const speedUnit = this.units?.currentSpeed || 'm/s';
-    const directionUnit = this.units?.currentDirection || 'Â°';
+    const directionUnit = this.units?.currentDirection || '°';
     if (!element) {
       return;
     }
@@ -4359,14 +4263,14 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const chart = echarts.init(element);
     this.addChartInstance(chart, element);
 
-    const directionLabels = Array.from({ length: 36 }, (_, i) => `${i * 10}Â°`);
+    const directionLabels = Array.from({ length: 36 }, (_, i) => `${i * 10}°`);
     const speedLabelUnit = speedUnit === 'knots' ? 'knots' : 'm/s';
 
     // Sizing dynamics based on the number of selected bins
     const totalSelected = this.validRoseBinsForRange ? this.validRoseBinsForRange.length : 1;
-    const isSingle = this.PolarSelectedInterVal !== 'all' && totalSelected === 1;
-    const isDouble = this.PolarSelectedInterVal !== 'all' && totalSelected === 2;
-    const isTriple = this.PolarSelectedInterVal !== 'all' && totalSelected === 3;
+    const isSingle = totalSelected === 1;
+    const isDouble = totalSelected === 2;
+    const isTriple = totalSelected === 3;
 
     const polarRadius = isSingle ? '68%' : (isDouble ? '62%' : (isTriple ? '58%' : '55%'));
     const polarCenter = isSingle ? ['42%', '50%'] : (isDouble ? ['39%', '50%'] : ['36%', '50%']);
@@ -4385,7 +4289,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       '#FF3300',
     ];
 
-    const validSpeeds = averagedPolarData
+    const validSpeeds = polarData
       .filter((d) => d.speed != null && !isNaN(d.speed) && d.direction != null && !isNaN(d.direction))
       .map((d) => d.speed);
 
@@ -4421,13 +4325,13 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
     type DirectionBin = Record<
       string,
-      { count: number; averageSpeed: number; totalSpeed: number }
+      { count: number }
     >;
 
     const dataBins: DirectionBin[] = directionLabels.map(() => {
       const binObj: DirectionBin = {};
       for (const cat of speedCategories) {
-        binObj[cat] = { count: 0, averageSpeed: 0, totalSpeed: 0 };
+        binObj[cat] = { count: 0 };
       }
       return binObj;
     });
@@ -4437,7 +4341,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     let sumV = 0;
     let validCount = 0;
 
-    averagedPolarData.forEach(({ speed, direction }) => {
+    polarData.forEach(({ speed, direction }) => {
       if (speed != null && !isNaN(speed) && direction != null && !isNaN(direction)) {
         const normalizedDirection =
           directionUnit === 'radians' ? direction * (180 / Math.PI) : direction;
@@ -4446,10 +4350,6 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         const speedCategory = categorizeSpeed(speed);
 
         dataBins[directionIndex][speedCategory].count += 1;
-        dataBins[directionIndex][speedCategory].totalSpeed += speed;
-        dataBins[directionIndex][speedCategory].averageSpeed =
-          dataBins[directionIndex][speedCategory].totalSpeed /
-          dataBins[directionIndex][speedCategory].count;
 
         const rad = normalizedDeg * (Math.PI / 180);
         sumU += speed * Math.sin(rad);
@@ -4490,7 +4390,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         left: '4%',
         bottom: '2.5%',
         style: {
-          text: `Resultant: ${resMagnitude.toFixed(2)} ${speedUnit} @ ${resDirection.toFixed(1)}Â°`,
+          text: `Resultant: ${resMagnitude.toFixed(2)} ${speedUnit} @ ${resDirection.toFixed(1)}°`,
           fill: '#e11d48',
           font: isSingle ? 'bold 12px sans-serif' : 'bold 10px sans-serif',
           textAlign: 'left',
@@ -4507,7 +4407,6 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         z: 5,
         data: dataBins.map((bin) => ({
           value: bin[speedCategory].count,
-          averageSpeed: bin[speedCategory].averageSpeed,
         })),
         itemStyle: {
           color: speedColors[index],
@@ -4526,8 +4425,8 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           const cy = params.coordSys.cy;
           const r = params.coordSys.r;
 
-          // In this polar chart with startAngle: 95 and 36 categories, 0Â° (North) is at 12 o'clock (canvas angle 90Â°)
-          // Compass heading increases clockwise, so canvas angle decreases from 90Â°
+          // In this polar chart with startAngle: 95 and 36 categories, 0° (North) is at 12 o'clock (canvas angle 90°)
+          // Compass heading increases clockwise, so canvas angle decreases from 90°
           const canvasAngleRad = (90 - resDirection) * (Math.PI / 180);
           const length = r * 0.84;
           const endX = cx + length * Math.cos(canvasAngleRad);
@@ -4684,17 +4583,16 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           if (params.seriesName === 'Resultant Vector') {
             const binLabel =
               binNumber != null ? `<strong>Bin ${binNumber}</strong><br/>` : '';
-            return `${binLabel}<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#e11d48;margin-right:5px;"></span><strong>Resultant Vector</strong><br/>Mean Direction: <b>${resDirection.toFixed(1)}Â°</b><br/>Mean Speed: <b>${resMagnitude.toFixed(3)} ${speedUnit}</b>`;
+            return `${binLabel}<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#e11d48;margin-right:5px;"></span><strong>Resultant Vector</strong><br/>Mean Direction: <b>${resDirection.toFixed(1)}°</b><br/>Mean Speed: <b>${resMagnitude.toFixed(3)} ${speedUnit}</b>`;
           }
           const speedCategory = params.seriesName;
           const count = params.data.value;
-          const avgSpd = params.data.averageSpeed;
           const binLabel =
             binNumber != null ? `<strong>Bin ${binNumber}</strong><br/>` : '';
           if (count === 0) {
             return `${binLabel}Direction: <strong>${params.name}</strong><br/>${speedCategory}: No data`;
           }
-          return `${binLabel}Direction: <strong>${params.name}</strong><br/>Range: <b>${speedCategory} ${speedUnit}</b><br/>Samples: <b>${count}</b><br/>Average Speed: <b>${avgSpd ? avgSpd.toFixed(3) : '0.000'} ${speedUnit}</b>`;
+          return `${binLabel}Direction: <strong>${params.name}</strong><br/>Range: <b>${speedCategory} ${speedUnit}</b><br/>Samples: <b>${count}</b>`;
         },
       },
       series: seriesData,
@@ -4704,38 +4602,19 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     chart.setOption(option);
   }
 
-  formatInterval(interval: number | string): string {
-    const num = typeof interval === 'string' ? parseInt(interval, 10) : interval;
-    switch (num) {
-      case 30:
-        return '30 Min';
-      case 60:
-        return '1 Hour';
-      case 360:
-        return '6 Hours';
-      case 1440:
-        return '24 Hours';
-      default:
-        return typeof interval === 'string' && interval === 'all'
-          ? 'All Intervals'
-          : `${interval} Min`;
-    }
-  }
-
   private toTimezoneDate(dateStr: string): Date {
     const date = new Date(dateStr);
     // The timezone handling is now managed by formatDate with the timezone parameter
     return date;
   }
 
-  private groupByIntervalWithinDateRange(
+  private getPolarDataWithinDateRange(
     data: ApiData[],
     startDate: string,
     endDate: string,
-    intervalMinutes: number,
     targetBin?: number
-  ): Record<string, { speed: number; direction: number }[]> {
-    const grouped: Record<string, { speed: number; direction: number }[]> = {};
+  ): { speed: number; direction: number }[] {
+    const result: { speed: number; direction: number }[] = [];
 
     const dateStart = new Date(startDate);
     const dateEnd = new Date(endDate);
@@ -4744,15 +4623,6 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       const localTime = this.toTimezoneDate(entry.date);
 
       if (localTime >= dateStart && localTime <= dateEnd) {
-        const roundedTime = new Date(
-          Math.floor(localTime.getTime() / (intervalMinutes * 60 * 1000)) *
-          intervalMinutes *
-          60 *
-          1000
-        );
-
-        const key = roundedTime.toISOString();
-
         if (targetBin != null) {
           const spd = this.getBinValue(entry, targetBin, 'speed');
           const dir = this.getBinValue(entry, targetBin, 'direction');
@@ -4760,10 +4630,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
           const dirNum = dir != null && dir !== '' ? parseFloat(dir) : NaN;
 
           if (!isNaN(spdNum) && !isNaN(dirNum)) {
-            if (!grouped[key]) {
-              grouped[key] = [];
-            }
-            grouped[key].push({
+            result.push({
               speed: spdNum,
               direction: dirNum,
             });
@@ -4783,10 +4650,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             const dirNum = dir != null && dir !== '' ? parseFloat(dir) : NaN;
 
             if (!isNaN(spdNum) && !isNaN(dirNum)) {
-              if (!grouped[key]) {
-                grouped[key] = [];
-              }
-              grouped[key].push({
+              result.push({
                 speed: spdNum,
                 direction: dirNum,
               });
@@ -4796,28 +4660,13 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       }
     });
 
-    return grouped;
+    return result;
   }
 
   private toIST(dateStr: string): Date {
     const utcDate = new Date(dateStr);
     const istOffset = 5.5 * 60 * 60 * 1000; // IST offset in ms
     return new Date(utcDate.getTime() + istOffset);
-  }
-
-  private computeAverages(
-    grouped: Record<string, { speed: number; direction: number }[]>
-  ): { speed: number; direction: number }[] {
-    return Object.values(grouped)
-      .filter((group) => group && group.length > 0)
-      .map((group) => {
-        const avgSpeed =
-          group.reduce((sum, item) => sum + item.speed, 0) / group.length;
-        const avgDirection =
-          group.reduce((sum, item) => sum + item.direction, 0) / group.length;
-        return { speed: avgSpeed, direction: avgDirection };
-      })
-      .filter((avg) => !isNaN(avg.speed) && !isNaN(avg.direction));
   }
 
   private formatDateToYMD(date: Date): string {
@@ -5210,13 +5059,13 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const list: { label: string; value: string; unit: string }[] = [];
     const speedUnit = this.units?.currentSpeed || 'm/s';
-    const dirUnit = this.units?.currentDirection || 'Â°';
+    const dirUnit = this.units?.currentDirection || '°';
 
     if (speedAvail) list.push({ label: `Current Speed (${speedUnit})`, value: 'speed', unit: speedUnit });
     if (dirAvail) list.push({ label: `Current Direction (${dirUnit})`, value: 'direction', unit: dirUnit });
-    if (uAvail) list.push({ label: `East Velocity â€“ U (${speedUnit})`, value: 'u', unit: speedUnit });
-    if (vAvail) list.push({ label: `North Velocity â€“ V (${speedUnit})`, value: 'v', unit: speedUnit });
-    if (wAvail) list.push({ label: `Vertical Velocity â€“ W (${speedUnit})`, value: 'w', unit: speedUnit });
+    if (uAvail) list.push({ label: `East Velocity U (${speedUnit})`, value: 'u', unit: speedUnit });
+    if (vAvail) list.push({ label: `North Velocity V (${speedUnit})`, value: 'v', unit: speedUnit });
+    if (wAvail) list.push({ label: `Vertical Velocity W (${speedUnit})`, value: 'w', unit: speedUnit });
     if (ampAvail) list.push({ label: `Amplitude / Echo Intensity (counts)`, value: 'amplitude', unit: 'counts' });
     if (corrAvail) list.push({ label: `Correlation (counts)`, value: 'correlation', unit: 'counts' });
     if (pgAvail) list.push({ label: `Percent Good (%)`, value: 'percent_good', unit: '%' });
@@ -6128,8 +5977,8 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const option: EChartsOption = {
       backgroundColor: 'transparent',
       title: {
-        text: `Amplitude Heatmap â€” ${fileName}`,
-        subtext: `Acoustic Signal Strength (${this.amplitudeUnit})${showBeamInTooltip ? ` â€¢ ${beamLabel}` : ''}`,
+        text: `Amplitude Heatmap ${fileName}`,
+        subtext: `Acoustic Signal Strength (${this.amplitudeUnit})${showBeamInTooltip ? ` ${beamLabel}` : ''}`,
         left: 'center',
         top: 6,
         textStyle: { color: mainText, fontSize: 15, fontWeight: 'bold' },
@@ -6144,7 +5993,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         textStyle: { color: mainText, fontSize: 12.5 },
         formatter: (params: any) => {
           const [xIdx, yIdx, val] = params.value || [];
-          const tsLabel = xLabels[xIdx] ?? 'â€”';
+          const tsLabel = xLabels[xIdx] ?? '-';
           const binNum = targetBins[yIdx];
           const depthVal = this.hasPhysicalDepth ? this.binDepthsMap.get(binNum) : null;
           const valStr =
@@ -6521,7 +6370,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const series: any[] = [];
     if (this.hasPitchCol && this.tiltShowPitch) {
       series.push({
-        name: 'Pitch (Â°)',
+        name: 'Pitch (°)',
         type: 'line',
         yAxisIndex: 0,
         data: pitchArr,
@@ -6533,7 +6382,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     if (this.hasRollCol && this.tiltShowRoll) {
       series.push({
-        name: 'Roll (Â°)',
+        name: 'Roll (°)',
         type: 'line',
         yAxisIndex: 0,
         data: rollArr,
@@ -6555,18 +6404,18 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         itemStyle: { color: '#f59e0b' },
         markLine: this.tiltShowThreshold
           ? {
-              silent: true,
-              symbol: 'none',
-              lineStyle: { color: '#ef4444', type: 'dashed', width: 1.5 },
-              label: { formatter: `Threshold Â±${threshold}Â°`, color: '#ef4444', fontSize: 11 },
-              data: [{ yAxis: threshold }, { yAxis: -threshold }],
-            }
+            silent: true,
+            symbol: 'none',
+            lineStyle: { color: '#ef4444', type: 'dashed', width: 1.5 },
+            label: { formatter: `Threshold ±${threshold}°`, color: '#ef4444', fontSize: 11 },
+            data: [{ yAxis: threshold }, { yAxis: -threshold }],
+          }
           : undefined,
       });
     }
     if (this.hasHeadingCol && this.tiltShowHeading) {
       series.push({
-        name: 'Heading (Â°)',
+        name: 'Heading (°)',
         type: 'line',
         yAxisIndex: 1,
         data: headingArr,
@@ -6580,8 +6429,8 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const option: EChartsOption = {
       backgroundColor: 'transparent',
       title: {
-        text: `Instrument Tilt Monitoring â€” ${this.selectedFiles[0]?.file_name || 'ADCP'}`,
-        subtext: `Pitch / Roll / ${this.tiltMonitorStats.tiltSourceLabel} (Â°)${this.hasHeadingCol && this.tiltShowHeading ? ' & Heading (0â€“360Â°)' : ''}`,
+        text: `Instrument Tilt Monitoring ${this.selectedFiles[0]?.file_name || 'ADCP'}`,
+        subtext: `Pitch / Roll / ${this.tiltMonitorStats.tiltSourceLabel} (°)${this.hasHeadingCol && this.tiltShowHeading ? ' & Heading (0-360°)' : ''}`,
         left: 'center',
         top: 6,
         textStyle: { color: mainText, fontSize: 15, fontWeight: 'bold' },
@@ -6608,21 +6457,21 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       yAxis: [
         {
           type: 'value',
-          name: 'Tilt / Pitch / Roll (Â°)',
+          name: 'Tilt / Pitch / Roll (°)',
           nameTextStyle: { color: mainText, fontSize: 11.5 },
           axisLine: { lineStyle: { color: borderColor } },
-          axisLabel: { color: secondaryText, formatter: '{value}Â°' },
+          axisLabel: { color: secondaryText, formatter: '{value}°' },
           splitLine: { lineStyle: { color: borderColor, opacity: 0.45 } },
         },
         {
           type: 'value',
-          name: 'Heading (Â°)',
+          name: 'Heading (°)',
           min: 0,
           max: 360,
           show: this.hasHeadingCol && this.tiltShowHeading,
           nameTextStyle: { color: '#8b5cf6', fontSize: 11.5 },
           axisLine: { lineStyle: { color: '#8b5cf6' } },
-          axisLabel: { color: '#8b5cf6', formatter: '{value}Â°' },
+          axisLabel: { color: '#8b5cf6', formatter: '{value}°' },
           splitLine: { show: false },
         },
       ],
@@ -6799,13 +6648,13 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   get selectedProfileTimestampLabel(): string {
-    if (this.profileFilteredIndices.length === 0) return 'â€”';
+    if (this.profileFilteredIndices.length === 0) return '-';
     const row = this.fullData[this.profileFilteredIndices[this.selectedProfileIndex]];
-    if (!row) return 'â€”';
+    if (!row) return '-';
     try {
       return formatDate(new Date(row.date), this.dateFormat || 'yyyy-MM-dd HH:mm:ss', 'en-US', this.timezone);
     } catch {
-      return String(row.date || 'â€”');
+      return String(row.date || '-');
     }
   }
 
@@ -6961,8 +6810,8 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const option: EChartsOption = {
       backgroundColor: 'transparent',
       title: {
-        text: `Vertical Current Velocity Profile â€” ${tsLabel}`,
-        subtext: `Coord: ${coordSystem} â€¢ Orientation: ${this.getSelectedFileOrientation()} â€¢ Units: ${speedUnit}`,
+        text: `Vertical Current Velocity Profile ${tsLabel}`,
+        subtext: `Coord: ${coordSystem} Orientation: ${this.getSelectedFileOrientation()} Units: ${speedUnit}`,
         left: 'center',
         top: 6,
         textStyle: { color: mainText, fontSize: 15, fontWeight: 'bold' },
@@ -6988,7 +6837,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
               <div style="font-weight:700;margin-bottom:4px;border-bottom:1px solid ${borderColor};padding-bottom:3px;">${tsLabel}</div>
               <div><b>Bin:</b> #${b}${depthVal != null ? ` (Depth: ${depthVal.toFixed(2)} m)` : ''}</div>
               <div><b>Speed:</b> ${spd != null ? `${spd} ${speedUnit}` : 'Missing'}</div>
-              <div><b>Direction:</b> ${dir != null ? `${dir}Â°` : 'Missing'}</div>
+              <div><b>Direction:</b> ${dir != null ? `${dir}°` : 'Missing'}</div>
               <div><b>East (U):</b> ${u != null ? `${u} ${speedUnit}` : 'Missing'}</div>
               <div><b>North (V):</b> ${v != null ? `${v} ${speedUnit}` : 'Missing'}</div>
             </div>
@@ -7068,7 +6917,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       let lbl = String(r?.date || '');
       try {
         lbl = formatDate(new Date(r.date), this.dateFormat || 'yyyy-MM-dd HH:mm:ss', 'en-US', this.timezone);
-      } catch {}
+      } catch { }
       times.push(lbl);
 
       let sum = 0;
@@ -7241,7 +7090,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       let lbl = String(r.date || '');
       try {
         lbl = formatDate(dt, this.dateFormat || 'yyyy-MM-dd HH:mm:ss', 'en-US', this.timezone);
-      } catch {}
+      } catch { }
       xLabels.push(lbl);
 
       const row = r as any;
@@ -8001,7 +7850,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
               return `<div style="padding:4px 8px;font-family:inherit;">
                 <div style="font-size:12px;font-weight:700;color:#ef4444;margin-bottom:3px;">Net Displacement Vector</div>
                 <div style="font-size:11px;">Magnitude: <b>${s.netMagnitude.toFixed(2)} ${s.unit}</b></div>
-                <div style="font-size:11px;">Bearing: <b>${s.netBearing.toFixed(1)}Â° (${s.compassBearing})</b></div>
+                <div style="font-size:11px;">Bearing: <b>${s.netBearing.toFixed(1)}° (${s.compassBearing})</b></div>
                 <div style="font-size:11px;color:#94a3b8;">East: <b>${s.netX.toFixed(2)} ${s.unit}</b> | North: <b>${s.netY.toFixed(2)} ${s.unit}</b></div>
               </div>`;
             }
@@ -8024,7 +7873,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
           const gapBadge = p.isGap
             ? `<div style="font-size:10.5px;color:#f59e0b;font-weight:600;margin-top:3px;background:rgba(245,158,11,0.12);padding:2px 4px;border-radius:3px;">
-                âš ï¸ Data Gap (&gt;${this.pvdGapThresholdHours}h) - Displacement paused
+                 Data Gap (&gt;${this.pvdGapThresholdHours}h) - Displacement paused
               </div>`
             : '';
 
@@ -8037,7 +7886,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
               <span>Current Speed:</span> <b>${p.speed.toFixed(3)} m/s (${p.speedKnots.toFixed(2)} kn)</b>
             </div>
             <div style="font-size:11.5px;display:flex;justify-content:space-between;">
-              <span>Direction (${this.pvdDirectionConvention}):</span> <b>${p.directionTo.toFixed(1)}Â° (${p.compassTo})</b>
+              <span>Direction (${this.pvdDirectionConvention}):</span> <b>${p.directionTo.toFixed(1)}° (${p.compassTo})</b>
             </div>
             <div style="font-size:11px;color:#94a3b8;margin-top:2px;">
               East Velocity (U): <b>${p.u.toFixed(3)} m/s</b> | North (V): <b>${p.v.toFixed(3)} m/s</b>
@@ -8052,7 +7901,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
               Cumul. North (Y): <b>${p.cumY.toFixed(3)} ${this.pvdUnit}</b>
             </div>
             <div style="font-size:11px;color:#64748b;margin-top:2px;">
-              Net Drift: <b>${p.netDist.toFixed(3)} ${this.pvdUnit}</b> @ <b>${p.netBearing.toFixed(1)}Â°</b>
+              Net Drift: <b>${p.netDist.toFixed(3)} ${this.pvdUnit}</b> @ <b>${p.netBearing.toFixed(1)}°</b>
             </div>
             ${gapBadge}
           </div>`;
@@ -8791,7 +8640,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const style = getComputedStyle(document.body);
     const mainText = style.getPropertyValue('--text-color').trim() || '#334155';
-    const dUnit = this.waveMeta?.wave_direction_unit_to || 'Â°';
+    const dUnit = this.waveMeta?.wave_direction_unit_to || '°';
 
     const valid = this.waveData.filter((w) => w && w.is_valid !== false);
     const peakDir = valid.map((w) => [w.datetime, w.peak_direction]);
@@ -8808,7 +8657,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       dataZoom: [{ type: 'inside' }, { type: 'slider' }],
       xAxis: { type: 'time', axisLabel: { color: mainText } },
       yAxis: [
-        { type: 'value', name: `Direction (${dUnit})`, min: 0, max: dUnit === 'Â°' ? 360 : undefined, axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
+        { type: 'value', name: `Direction (${dUnit})`, min: 0, max: dUnit === '°' ? 360 : undefined, axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
         { type: 'value', name: `Spread (${dUnit})`, axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
       ],
       series: [
@@ -8847,12 +8696,12 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         formatter: (params: any) => {
           const pt = params?.[0];
           if (!pt?.data) return '';
-          return `Freq: <b>${pt.data[0]} Hz</b><br/>Energy: <b>${Number(pt.data[1]).toFixed(4)} mÂ²/Hz</b>`;
+          return `Freq: <b>${pt.data[0]} Hz</b><br/>Energy: <b>${Number(pt.data[1]).toFixed(4)} m²/Hz</b>`;
         },
       },
       grid: { left: '7%', right: '5%', top: '12%', bottom: '14%', containLabel: true },
       xAxis: { type: 'value', name: 'Frequency (Hz)', axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
-      yAxis: { type: 'value', name: 'Energy Density (mÂ²/Hz)', axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
+      yAxis: { type: 'value', name: 'Energy Density (m²/Hz)', axisLabel: { color: mainText }, nameTextStyle: { color: mainText } },
       series: [
         {
           name: 'Wave Energy Spectrum',

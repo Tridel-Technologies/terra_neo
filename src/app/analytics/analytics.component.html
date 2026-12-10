@@ -174,18 +174,19 @@
           [style.color]="tiltCriticalCount > 0 ? '#dc2626' : tiltWarningCount > 0 ? '#d97706' : '#059669'"
           [pTooltip]="'Tilt Check — Avg: ' + avgTiltDeg + '° | Warning (>15°): ' + tiltWarningCount + ' | Excessive (>=20°): ' + tiltCriticalCount"
           tooltipPosition="top">
-          | {{ tiltCriticalCount > 0 ? '⚠ Tilt High (' + tiltCriticalCount + ')' : tiltWarningCount > 0 ? '⚠ Tilt Warn (' + tiltWarningCount + ')' : '✓ Tilt OK (' + avgTiltDeg + '°)' }}
+          | {{ tiltCriticalCount > 0 ? '⚠ Tilt High (' + tiltCriticalCount + ')' : tiltWarningCount > 0 ? '⚠ Tilt Warn
+          (' + tiltWarningCount + ')' : '✓ Tilt OK (' + avgTiltDeg + '°)' }}
         </span>
       </div>
 
-      <!-- Tilt Correction Toggle (shown only when Pitch/Roll data exists) -->
+      <!-- Tilt Correction Toggle (shown only when Pitch/Roll data exists) 
       <div class="toggle-wrapper" *ngIf="hasTiltData"
         pTooltip="Apply Pitch/Roll tilt compensation (intended for uncorrected/instrument-frame data; ENU exports are typically pre-compensated)"
         tooltipPosition="top">
         <label class="viewLabel">Tilt Correction</label>
         <p-toggleswitch class="custom-toggle" [(ngModel)]="isTiltCorrected"
           (onChange)="onTiltCorrectionChange()"></p-toggleswitch>
-      </div>
+      </div> -->
 
       <!-- Raw / Processed Data Toggle -->
       <div class="toggle-wrapper">
@@ -241,15 +242,6 @@
           [placeholder]="'Select Date Range'" selectionMode="range" [showButtonBar]="false">
         </p-date-picker>
 
-        <!-- Interval Dropdown -->
-        <p-select [options]="[
-            { label: '30 Min', value: 30 },
-            { label: '1 Hour', value: 60 },
-            { label: '6 Hours', value: 360 },
-            { label: '24 Hours', value: 1440 },
-            { label: 'All', value: 'all' }
-          ]" [(ngModel)]="PolarSelectedInterVal" (onChange)="midpolar()"></p-select>
-
         <!-- Rose Plot Bin Multiselect Dropdown & Select All / Clear All -->
         <div class="bin-select-wrapper" *ngIf="availableRoseBinOptions.length > 0">
           <label class="bin-label">Bins:</label>
@@ -286,8 +278,8 @@
         <span>Selected bin(s) have no valid data for the chosen date range.</span>
       </div>
 
-      <!-- Single Interval Selected: 4 per row across all selected bins with non-null data -->
-      <div *ngIf="PolarSelectedInterVal !== 'all' && validRoseBinsForRange.length > 0" class="rose-grid-container">
+      <!-- Rose Plots: 4 per row across all selected bins with non-null data -->
+      <div *ngIf="validRoseBinsForRange.length > 0" class="rose-grid-container">
         <div class="rose-grid" [ngClass]="getRoseGridClass()">
           <div *ngFor="let b of validRoseBinsForRange" class="rose-card">
             <div class="rose-card-header">
@@ -298,36 +290,8 @@
                   ({{ binDepth }})
                 </span>
               </div>
-              <span class="rose-card-subtitle">{{ formatInterval(PolarSelectedInterVal) }}</span>
             </div>
             <div [id]="'midpolar_bin_' + b" class="chart-diagram rose-chart"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 'All' Interval Selected: 4 intervals per row for each bin with non-null data -->
-      <div *ngIf="PolarSelectedInterVal === 'all' && validRoseBinsForRange.length > 0" class="rose-grid-container">
-        <div *ngFor="let b of validRoseBinsForRange" class="rose-bin-section">
-          <div class="rose-section-header">
-            <div class="rose-header-left">
-              <span class="bin-color-dot" [style.backgroundColor]="getBinColor(b)"></span>
-              <span class="rose-section-title">Bin {{ b }} - All Intervals</span>
-              <span *ngIf="getBinDepthLabel(b) as binDepth" style="font-size: 11.5px; opacity: 0.78; margin-left: 8px;">
-                ({{ binDepth }})
-              </span>
-            </div>
-          </div>
-          <div class="rose-grid count-4">
-            <div *ngFor="let intv of [30, 60, 360, 1440]" class="rose-card">
-              <div class="rose-card-header">
-                <div class="rose-header-left">
-                  <span class="bin-color-dot" [style.backgroundColor]="getBinColor(b)"></span>
-                  <span class="rose-card-title">Bin {{ b }}</span>
-                </div>
-                <span class="rose-card-subtitle">{{ formatInterval(intv) }}</span>
-              </div>
-              <div [id]="'midpolar_' + b + '_' + intv" class="chart-diagram rose-chart"></div>
-            </div>
           </div>
         </div>
       </div>
@@ -422,7 +386,8 @@
           </span>
           <span class="spectrogram-stat-pill" *ngIf="selectedSpectrogramParam === 'w'"
             [pTooltip]="'Coordinate: ' + getSelectedCoordSystem() + ' | Orientation: ' + (getSelectedFileOrientation() | titlecase) + '. Positive/negative W sign depends on instrument coordinate convention.'">
-            <i class="pi pi-info-circle"></i> Zero Ref: <b>0 {{ spectrogramStats.unit }}</b> ({{ getSelectedFileOrientation() | titlecase }}, {{ getSelectedCoordSystem() }} coord)
+            <i class="pi pi-info-circle"></i> Zero Ref: <b>0 {{ spectrogramStats.unit }}</b> ({{
+            getSelectedFileOrientation() | titlecase }}, {{ getSelectedCoordSystem() }} coord)
           </span>
         </div>
       </div>
@@ -539,10 +504,12 @@
             </ng-container>
           </span>
           <span class="spectrogram-stat-pill">
-            <i class="pi pi-bars"></i> <b>{{ amplitudeStats.binCount }}</b> {{ amplitudeYAxisMode === 'depth' && hasPhysicalDepth ? 'Depth Levels' : 'Bins' }}
+            <i class="pi pi-bars"></i> <b>{{ amplitudeStats.binCount }}</b> {{ amplitudeYAxisMode === 'depth' &&
+            hasPhysicalDepth ? 'Depth Levels' : 'Bins' }}
           </span>
           <span class="spectrogram-stat-pill" *ngIf="amplitudeStats.minVal != null && amplitudeStats.maxVal != null">
-            <i class="pi pi-chart-bar"></i> Amplitude ({{ amplitudeStats.unit }}): <b>{{ amplitudeStats.minVal.toFixed(2) }}</b> to <b>{{ amplitudeStats.maxVal.toFixed(2) }}</b>
+            <i class="pi pi-chart-bar"></i> Amplitude ({{ amplitudeStats.unit }}): <b>{{
+              amplitudeStats.minVal.toFixed(2) }}</b> to <b>{{ amplitudeStats.maxVal.toFixed(2) }}</b>
           </span>
           <span class="spectrogram-stat-pill" *ngIf="amplitudeStats.depthRange">
             <i class="pi pi-compass"></i> Depth: <b>{{ amplitudeStats.depthRange }}</b>
@@ -589,14 +556,16 @@
               <button *ngIf="hasDirectTiltCol || hasPitchCol || hasRollCol" type="button" class="spectrogram-toggle-btn"
                 [class.active]="tiltShowTilt"
                 (click)="tiltShowTilt = !tiltShowTilt; renderTiltMonitoringChart()">Tilt</button>
-              <button *ngIf="hasHeadingCol" type="button" class="spectrogram-toggle-btn" [class.active]="tiltShowHeading"
+              <button *ngIf="hasHeadingCol" type="button" class="spectrogram-toggle-btn"
+                [class.active]="tiltShowHeading"
                 (click)="tiltShowHeading = !tiltShowHeading; renderTiltMonitoringChart()">Heading</button>
             </div>
           </div>
 
           <!-- Configurable Warning Threshold -->
           <div class="spectrogram-control-group color-range-group">
-            <label class="spectrogram-control-label"><i class="pi pi-exclamation-triangle"></i> Warn Threshold (°):</label>
+            <label class="spectrogram-control-label"><i class="pi pi-exclamation-triangle"></i> Warn Threshold
+              (°):</label>
             <input type="number" pInputText [(ngModel)]="tiltWarningThresholdDeg" min="1" max="89"
               class="spectrogram-num-input" />
             <button type="button" class="spectrogram-toggle-btn" [class.active]="tiltShowThreshold"
@@ -608,8 +577,10 @@
         </div>
 
         <div class="spectrogram-stats-bar" *ngIf="tiltMonitorStats">
-          <span class="spectrogram-stat-pill"><i class="pi pi-clock"></i> <b>{{ tiltMonitorStats.count }}</b> Observations</span>
-          <span class="spectrogram-stat-pill"><i class="pi pi-info-circle"></i> Tilt Source: <b>{{ tiltMonitorStats.tiltSourceLabel }}</b></span>
+          <span class="spectrogram-stat-pill"><i class="pi pi-clock"></i> <b>{{ tiltMonitorStats.count }}</b>
+            Observations</span>
+          <span class="spectrogram-stat-pill"><i class="pi pi-info-circle"></i> Tilt Source: <b>{{
+              tiltMonitorStats.tiltSourceLabel }}</b></span>
           <span class="spectrogram-stat-pill" *ngIf="tiltMonitorStats.maxAbsPitch != null">
             Max |Pitch|: <b>{{ tiltMonitorStats.maxAbsPitch.toFixed(2) }}°</b>
           </span>
@@ -619,8 +590,7 @@
           <span class="spectrogram-stat-pill" *ngIf="tiltMonitorStats.maxTilt != null">
             Max Tilt: <b>{{ tiltMonitorStats.maxTilt.toFixed(2) }}°</b>
           </span>
-          <span class="spectrogram-stat-pill"
-            [style.color]="tiltMonitorStats.exceedCount > 0 ? '#dc2626' : '#059669'">
+          <span class="spectrogram-stat-pill" [style.color]="tiltMonitorStats.exceedCount > 0 ? '#dc2626' : '#059669'">
             &ge; {{ tiltWarningThresholdDeg }}°: <b>{{ tiltMonitorStats.exceedCount }}</b> rows
           </span>
         </div>
@@ -706,7 +676,8 @@
         </div>
 
         <div class="spectrogram-stats-bar" *ngIf="profileStats">
-          <span class="spectrogram-stat-pill"><i class="pi pi-bars"></i> <b>{{ profileStats.binCount }}</b> {{ profileYAxisMode === 'depth' && hasPhysicalDepth ? 'Depth Levels' : 'Bins' }}</span>
+          <span class="spectrogram-stat-pill"><i class="pi pi-bars"></i> <b>{{ profileStats.binCount }}</b> {{
+            profileYAxisMode === 'depth' && hasPhysicalDepth ? 'Depth Levels' : 'Bins' }}</span>
           <span class="spectrogram-stat-pill" *ngIf="profileStats.meanSpeed != null">
             Mean Speed: <b>{{ profileStats.meanSpeed.toFixed(3) }} {{ profileStats.unit }}</b>
           </span>
@@ -733,7 +704,8 @@
       </div>
 
       <!-- Compact Playback Controls -->
-      <div class="pvd-controls-row pvd-playback-row" *ngIf="availableBins.length > 0 && profileFilteredIndices.length > 0"
+      <div class="pvd-controls-row pvd-playback-row"
+        *ngIf="availableBins.length > 0 && profileFilteredIndices.length > 0"
         style="margin-top: 2px; padding: 8px 14px; border-top: 1px solid var(--surface-border, rgba(128,128,128,0.2));">
         <div class="pvd-anim-buttons">
           <button type="button" class="pvd-play-btn" [class.playing]="profileIsPlaying" (click)="toggleProfilePlay()"
@@ -744,7 +716,8 @@
           <button type="button" class="bin-action-btn" (click)="stepProfileTimestamp(-1)"
             [disabled]="selectedProfileIndex <= 0" title="Previous Timestamp">&lsaquo;</button>
           <button type="button" class="bin-action-btn" (click)="stepProfileTimestamp(1)"
-            [disabled]="selectedProfileIndex >= profileFilteredIndices.length - 1" title="Next Timestamp">&rsaquo;</button>
+            [disabled]="selectedProfileIndex >= profileFilteredIndices.length - 1"
+            title="Next Timestamp">&rsaquo;</button>
           <div class="pvd-speed-pills">
             <button type="button" class="pvd-speed-btn" [class.active]="profileAnimSpeed === 0.5"
               (click)="setProfileAnimSpeed(0.5)">0.5x</button>
@@ -759,7 +732,8 @@
 
         <div class="pvd-anim-readout" style="margin-left: auto;">
           <span class="pvd-readout-time"><i class="pi pi-clock"></i> {{ selectedProfileTimestampLabel }}</span>
-          <span class="pvd-slider-current-step">Step {{ selectedProfileIndex + 1 }} / {{ profileFilteredIndices.length }}</span>
+          <span class="pvd-slider-current-step">Step {{ selectedProfileIndex + 1 }} / {{ profileFilteredIndices.length
+            }}</span>
         </div>
       </div>
     </div>
@@ -794,11 +768,12 @@
       </div>
 
       <div *ngIf="!hasEnvData" class="no-bins-warning">
-        <span>Environmental and sensor trend columns (Temperature, Pressure, Battery) are not available in the selected dataset.</span>
+        <span>Environmental and sensor trend columns (Temperature, Pressure, Battery) are not available in the selected
+          dataset.</span>
       </div>
 
-      <div [style.display]="hasEnvData ? 'block' : 'none'" id="envTrendsChart"
-        class="chart-diagram spectrogram-chart" style="width: 100%; height: 520px;">
+      <div [style.display]="hasEnvData ? 'block' : 'none'" id="envTrendsChart" class="chart-diagram spectrogram-chart"
+        style="width: 100%; height: 520px;">
       </div>
     </div>
 
@@ -822,7 +797,8 @@
         <div class="spectrogram-stats-bar" *ngIf="datasetCapabilities">
           <span class="spectrogram-stat-pill"><b>{{ datasetCapabilities.recordCount }}</b> Records</span>
           <span class="spectrogram-stat-pill" *ngIf="datasetCapabilities.samplingIntervalSec != null">
-            Interval: <b>{{ datasetCapabilities.samplingIntervalSec }}s</b> (Gaps: <b>{{ datasetCapabilities.gapCount }}</b>)
+            Interval: <b>{{ datasetCapabilities.samplingIntervalSec }}s</b> (Gaps: <b>{{ datasetCapabilities.gapCount
+              }}</b>)
           </span>
           <span class="spectrogram-stat-pill" *ngIf="datasetCapabilities.durationHours != null">
             Duration: <b>{{ datasetCapabilities.durationHours }}h</b>
