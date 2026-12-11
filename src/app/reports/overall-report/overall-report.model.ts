@@ -26,10 +26,22 @@ export interface OverallReportFileItem {
   sizeBytes: number;
 }
 
+export interface OverallReportSections {
+  introduction: boolean;
+  scopeOfWork: boolean;
+  equipmentDetails: boolean;
+  waterLevelObservation: boolean;
+  speedVsDirection: boolean;
+  tidalStreamHW: boolean;
+  deliverables: boolean;
+  annexure1: boolean;
+}
+
 export interface OverallReportConfig {
   projectName: string;
   reportTitle: string;
   preparedBy: string;
+  sections?: OverallReportSections;
 }
 
 export interface NormalizedSamplePoint {

@@ -104,6 +104,23 @@
     </div>
   </div>
 
+  <!-- Report Sections Selection (All Checked by Default) -->
+  <div class="or-sections-box" *ngIf="config.sections">
+    <div class="or-sections-header">
+      <span class="or-label"><i class="pi pi-list-check"></i> Report Sections ({{ selectedSectionsCount }}/{{ sectionOptions.length }})</span>
+      <div class="or-sections-actions">
+        <button type="button" class="or-mini-btn" (click)="setAllSections(true)">Select All</button>
+        <button type="button" class="or-mini-btn" (click)="setAllSections(false)">Clear</button>
+      </div>
+    </div>
+    <div class="or-sections-grid">
+      <label class="or-section-check" *ngFor="let sec of sectionOptions">
+        <input type="checkbox" [(ngModel)]="config.sections[sec.key]" />
+        <span>{{ sec.label }}</span>
+      </label>
+    </div>
+  </div>
+
   <!-- Progress Indicator -->
   <div class="or-progress" *ngIf="isGenerating">
     <i class="pi pi-spin pi-spinner"></i>
@@ -134,7 +151,7 @@
       </button>
     </div>
 
-    <button type="button" class="or-generate-btn" [disabled]="selectedFiles.length === 0 || isGenerating"
+    <button type="button" class="or-generate-btn" [disabled]="selectedFiles.length === 0 || selectedSectionsCount === 0 || isGenerating"
       (click)="generateReport()">
       <i class="pi" [ngClass]="isGenerating ? 'pi-spin pi-spinner' : (exportFormat === 'docx' ? 'pi-file-word' : 'pi-file-pdf')"></i>
       <span>{{

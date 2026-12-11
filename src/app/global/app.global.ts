@@ -1,5 +1,5 @@
 export class GlobalConfig {
-  baseUrl: string = 'http://192.168.0.4:3500/api/';
+  baseUrl: string = 'http://192.168.0.9:3500/api/';
 
   convertValue(value: number | string, fromUnit: string, toUnit: string): any {
     if (fromUnit === toUnit) return value;

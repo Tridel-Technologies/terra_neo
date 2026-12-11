@@ -194,29 +194,44 @@ export class OverallReportPdfService {
     const samplingSec = repLoc?.samplingIntervalSec || 600;
     const samplingMin = Math.max(1, Math.round(samplingSec / 60));
     const models = Array.from(new Set(data.locations.map((l) => l.instrumentModel))).join(', ');
+    const sec = {
+      introduction: data.config.sections?.introduction !== false,
+      scopeOfWork: data.config.sections?.scopeOfWork !== false,
+      equipmentDetails: data.config.sections?.equipmentDetails !== false,
+      waterLevelObservation: data.config.sections?.waterLevelObservation !== false,
+      speedVsDirection: data.config.sections?.speedVsDirection !== false,
+      tidalStreamHW: data.config.sections?.tidalStreamHW !== false,
+      deliverables: data.config.sections?.deliverables !== false,
+      annexure1: data.config.sections?.annexure1 !== false,
+    };
 
     // =========================================================================
     // 1. INTRODUCTION & 2. SCOPE OF WORK
     // =========================================================================
-    addSectionHeading('1   Introduction', 0, true);
-    addParagraph(
-      `The Hydrographic Survey Directorate carried out ${data.totalDurationDays} days of tidal stream observations at the ${data.config.projectName || 'survey'} area in ${locCountPad} locations to understand the tidal stream pattern prevailing in the area.`
-    );
+    if (sec.introduction) {
+      addSectionHeading('1   Introduction', 0, true);
+      addParagraph(
+        `The Hydrographic Survey Directorate carried out ${data.totalDurationDays} days of tidal stream observations at the ${data.config.projectName || 'survey'} area in ${locCountPad} locations to understand the tidal stream pattern prevailing in the area.`
+      );
+    }
 
-    addSectionHeading('2   Scope of work', 0);
-    addParagraph(
-      `To determine the effect of current as accurately as possible, the observation duration was planned to cover the lunar cycle as the moon cycle affects the current to the maximum. The client provided ${data.locations.length} deployment locations to have an overall picture of the prevailing currents and their patterns. Subsequent analysis of the collected data was conducted at the office and the following practices were compiled to achieve the initial deployment:`
-    );
-    addParagraph(
-      `    1. Mobilize ${data.locations.length} ${models || 'SonTek Argonaut XR Current Meters'}.\n` +
-      `    2. Collect data for at least one Lunar Cycle.\n` +
-      `    3. Analyze the data and produce report.`
-    );
+    if (sec.scopeOfWork) {
+      addSectionHeading('2   Scope of work', 0);
+      addParagraph(
+        `To determine the effect of current as accurately as possible, the observation duration was planned to cover the lunar cycle as the moon cycle affects the current to the maximum. The client provided ${data.locations.length} deployment locations to have an overall picture of the prevailing currents and their patterns. Subsequent analysis of the collected data was conducted at the office and the following practices were compiled to achieve the initial deployment:`
+      );
+      addParagraph(
+        `    1. Mobilize ${data.locations.length} ${models || 'SonTek Argonaut XR Current Meters'}.\n` +
+        `    2. Collect data for at least one Lunar Cycle.\n` +
+        `    3. Analyze the data and produce report.`
+      );
+    }
 
     // =========================================================================
     // 3. EQUIPMENT DETAILS
     // =========================================================================
-    addSectionHeading('3   Equipment Details', 0);
+    if (sec.equipmentDetails) {
+      addSectionHeading('3   Equipment Details', 0);
     addSectionHeading('3.1   Equipment', 1);
     addParagraph(
       `Argonaut-XR / ADCP current meters (${models || 'SonTek'}) were deployed at ${locCountPad} locations for current measurement. The basic autonomous system includes an Argonaut sensor, batteries, an internal recorder, a compass/tilt sensor, pressure and temperature sensor. The sensor consists of acoustic transducers permanently mounted in the transducer head. The processor sends and receives signals from the sensor, performs Doppler calculations to compute velocity, controls the operation of all other sensors, and records data to its internal recorder.`
@@ -305,24 +320,28 @@ export class OverallReportPdfService {
       styles: { fontSize: 9, cellPadding: 2.5, halign: 'center', textColor: [0, 0, 0], lineColor: [0, 0, 0], lineWidth: 0.25 },
       margin: { left: margin, right: margin },
     });
-    y = (doc as any).lastAutoTable.finalY + 8;
+      y = (doc as any).lastAutoTable.finalY + 8;
+    }
 
     // =========================================================================
     // 4. WATER LEVEL OBSERVATION
     // =========================================================================
-    addSectionHeading('4   Water level observation', 0, true);
-    addParagraph(
-      `The water level data were internally recorded for the entire deployment duration at ${samplingMin}-minute intervals by the pressure sensor of current meters. As per the water level observation data, the spring tide was observed on ${data.globalSpringDate} and the neap tide was observed on ${data.globalNeapDate}. The water level observation graph for the entire duration of deployment is as follows: -`
-    );
-    const wlImg = this.charts.renderWaterLevelOverview(data);
-    doc.addImage(wlImg, 'PNG', margin, y, contentW, 74);
-    y += 78;
-    addCaption(`Water level observation (${data.overallStartStr} to ${data.overallEndStr})`);
+    if (sec.waterLevelObservation) {
+      addSectionHeading('4   Water level observation', 0, true);
+      addParagraph(
+        `The water level data were internally recorded for the entire deployment duration at ${samplingMin}-minute intervals by the pressure sensor of current meters. As per the water level observation data, the spring tide was observed on ${data.globalSpringDate} and the neap tide was observed on ${data.globalNeapDate}. The water level observation graph for the entire duration of deployment is as follows: -`
+      );
+      const wlImg = this.charts.renderWaterLevelOverview(data);
+      doc.addImage(wlImg, 'PNG', margin, y, contentW, 74);
+      y += 78;
+      addCaption(`Water level observation (${data.overallStartStr} to ${data.overallEndStr})`);
+    }
 
     // =========================================================================
     // 5. SPEED VS. DIRECTION DATA ANALYSIS & PLOTS
     // =========================================================================
-    addSectionHeading('5   Speed vs Direction Data Analysis & Plots', 0, true);
+    if (sec.speedVsDirection) {
+      addSectionHeading('5   Speed vs Direction Data Analysis & Plots', 0, true);
     addParagraph(
       `The current speed and direction of all ${locCountPad} locations were recorded at ${samplingMin}-minute intervals from ${data.overallStartStr} to ${data.overallEndStr}. Multicell data at ${repLoc?.binSizeM ?? '—'} m bin size were collected by the deployed current meter across the water column, however, for ease of calculation only three layers viz. surface (Cell ${repLoc?.surfaceBin ?? 1}), mid-depth (Cell ${repLoc?.midBin ?? 1}) and above sea floor (Bottom Cell ${repLoc?.bottomBin ?? 1}) were chosen to analyze the current pattern over the area.`
     );
@@ -385,11 +404,13 @@ export class OverallReportPdfService {
       y += 70;
       addCaption(`Water Level vs Surface speed & direction during springs – ${loc.locationName} (Mid Cells)`);
     }
+    }
 
     // =========================================================================
     // 6. TIDAL STREAM REFERRED TO HIGH WATER
     // =========================================================================
-    addSectionHeading('6   Tidal Stream referred to High Water', 0, true);
+    if (sec.tidalStreamHW) {
+      addSectionHeading('6   Tidal Stream referred to High Water', 0, true);
     addParagraph(
       'The mid-cell tidal streams referred to Highwater during spring & neap tides are as tabulated below:'
     );
@@ -579,33 +600,37 @@ export class OverallReportPdfService {
       });
       y = (doc as any).lastAutoTable.finalY + 8;
     }
+    }
 
     // =========================================================================
     // 7. DELIVERABLES
     // =========================================================================
-    addSectionHeading('7   Deliverables:', 0, true);
-    addParagraph(
-      'The details of current speed & direction measured at the surface, mid and above seabed at the deployed locations:'
-    );
-    autoTable(doc, {
-      startY: y,
-      head: [['#', 'Description']],
-      body: [
-        ['01', 'Raw Data'],
-        ['02', 'Current meter Report'],
-      ],
-      theme: 'grid',
-      headStyles: { fillColor: [255, 255, 255], textColor: [0, 0, 0], fontStyle: 'bold', halign: 'center' },
-      styles: { fontSize: 10.5, cellPadding: 3, textColor: [0, 0, 0], lineColor: [0, 0, 0], lineWidth: 0.25 },
-      columnStyles: { 0: { cellWidth: 20, halign: 'center' }, 1: { cellWidth: 90 } },
-      margin: { left: margin, right: margin },
-    });
-    y = (doc as any).lastAutoTable.finalY + 10;
+    if (sec.deliverables) {
+      addSectionHeading('7   Deliverables:', 0, true);
+      addParagraph(
+        'The details of current speed & direction measured at the surface, mid and above seabed at the deployed locations:'
+      );
+      autoTable(doc, {
+        startY: y,
+        head: [['#', 'Description']],
+        body: [
+          ['01', 'Raw Data'],
+          ['02', 'Current meter Report'],
+        ],
+        theme: 'grid',
+        headStyles: { fillColor: [255, 255, 255], textColor: [0, 0, 0], fontStyle: 'bold', halign: 'center' },
+        styles: { fontSize: 10.5, cellPadding: 3, textColor: [0, 0, 0], lineColor: [0, 0, 0], lineWidth: 0.25 },
+        columnStyles: { 0: { cellWidth: 20, halign: 'center' }, 1: { cellWidth: 90 } },
+        margin: { left: margin, right: margin },
+      });
+      y = (doc as any).lastAutoTable.finalY + 10;
+    }
 
     // =========================================================================
     // 8. ANNEXURE - 1 (JOINT SPEED & DIRECTION FREQUENCY TABLES + PLOTS)
     // =========================================================================
-    addSectionHeading('8   Annexure -1', 0, true);
+    if (sec.annexure1) {
+      addSectionHeading('8   Annexure -1', 0, true);
     addUnderlinedHeading('TABLE SHOWING DISTRIBUTION PATTERN FOR OBSERVED SPEED & DIRECTION', 10.5, true);
     addUnderlinedHeading('Speed & Direction distribution table', 11, false);
     addParagraph(
@@ -675,6 +700,7 @@ export class OverallReportPdfService {
       renderAnnexureTable(loc.fullDistributions.bottom);
       renderAnnexureTable(loc.fullDistributions.mid);
       renderAnnexureTable(loc.fullDistributions.surface);
+    }
     }
 
     // =========================================================================

@@ -8,6 +8,7 @@ import { GlobalConfig } from '../../global/app.global';
 import {
   OverallReportConfig,
   OverallReportDbFileItem,
+  OverallReportSections,
 } from './overall-report.model';
 import { OverallReportService } from './overall-report.service';
 import { OverallReportChartsService } from './overall-report-charts.service';
@@ -38,11 +39,51 @@ export class OverallReportComponent implements OnInit, OnChanges {
   errorMessage: string = '';
   private baseUrl: string = new GlobalConfig().baseUrl;
 
+  readonly sectionOptions: Array<{ key: keyof OverallReportSections; label: string }> = [
+    { key: 'introduction', label: '1. Introduction' },
+    { key: 'scopeOfWork', label: '2. Scope of work' },
+    { key: 'equipmentDetails', label: '3. Equipment Details' },
+    { key: 'waterLevelObservation', label: '4. Water level observation' },
+    { key: 'speedVsDirection', label: '5. Speed vs Direction Data Analysis & Plots' },
+    { key: 'tidalStreamHW', label: '6. Tidal Stream referred to High Water' },
+    { key: 'deliverables', label: '7. Deliverables' },
+    { key: 'annexure1', label: '8. Annexure -1 (Distribution Tables & Plots)' },
+  ];
+
+  private defaultSections(): OverallReportSections {
+    return {
+      introduction: true,
+      scopeOfWork: true,
+      equipmentDetails: true,
+      waterLevelObservation: true,
+      speedVsDirection: true,
+      tidalStreamHW: true,
+      deliverables: true,
+      annexure1: true,
+    };
+  }
+
   config: OverallReportConfig = {
     projectName: 'Marine Current & Tidal Observation Survey',
     reportTitle: 'Current Meter / ADCP Observation Report',
     preparedBy: 'Survey & Land Registration Bureau / TERRA Neo',
+    sections: this.defaultSections(),
   };
+
+  get selectedSectionsCount(): number {
+    const s = this.config.sections;
+    if (!s) return 0;
+    return this.sectionOptions.filter((opt) => s[opt.key]).length;
+  }
+
+  setAllSections(checked: boolean): void {
+    if (!this.config.sections) {
+      this.config.sections = this.defaultSections();
+    }
+    for (const opt of this.sectionOptions) {
+      this.config.sections[opt.key] = checked;
+    }
+  }
 
   constructor(
     private overallService: OverallReportService,
@@ -254,11 +295,16 @@ export class OverallReportComponent implements OnInit, OnChanges {
       projectName: 'Marine Current & Tidal Observation Survey',
       reportTitle: 'Current Meter / ADCP Observation Report',
       preparedBy: 'Survey & Land Registration Bureau / TERRA Neo',
+      sections: this.defaultSections(),
     };
   }
 
   async generateReport(): Promise<void> {
     if (this.selectedFiles.length === 0 || this.isGenerating) return;
+    if (this.selectedSectionsCount === 0) {
+      this.toast.warning('Please select at least one report section to export.', 'No Sections Selected');
+      return;
+    }
     this.isGenerating = true;
     this.errorMessage = '';
     this.progressMessage = 'Fetching database records...';

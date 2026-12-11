@@ -306,6 +306,16 @@ export class OverallReportDocxService {
     const samplingSec = repLoc?.samplingIntervalSec || 600;
     const samplingMin = Math.max(1, Math.round(samplingSec / 60));
     const models = Array.from(new Set(data.locations.map((l) => l.instrumentModel))).join(', ');
+    const sec = {
+      introduction: data.config.sections?.introduction !== false,
+      scopeOfWork: data.config.sections?.scopeOfWork !== false,
+      equipmentDetails: data.config.sections?.equipmentDetails !== false,
+      waterLevelObservation: data.config.sections?.waterLevelObservation !== false,
+      speedVsDirection: data.config.sections?.speedVsDirection !== false,
+      tidalStreamHW: data.config.sections?.tidalStreamHW !== false,
+      deliverables: data.config.sections?.deliverables !== false,
+      annexure1: data.config.sections?.annexure1 !== false,
+    };
 
     // =========================================================================
     // PAGE 1: COVER PAGE
@@ -356,21 +366,28 @@ export class OverallReportDocxService {
     // =========================================================================
     parts.push(pageBreakXml());
     parts.push(pXml('Table of Contents', { bold: true, sizePt: 16, align: 'center', spaceAfter: 240 }));
-    const tocList = [
-      '1   Introduction',
-      '2   Scope of work',
-      '3   Equipment Details',
-      '    3.1   Equipment',
-      '    3.2   Deployment Location',
-      '    3.3   Measurement Cells & Bins',
-      '    3.4   Equipment Recovery & Data Result',
-      '4   Water level observation',
-      '5   Speed vs Direction Data Analysis & Plots',
-      ...data.locations.map((l, idx) => `    5.${idx + 1}   ${l.locationName}`),
-      '6   Tidal Stream referred to High Water',
-      '7   Deliverables:',
-      '8   Annexure -1',
-    ];
+    const tocList: string[] = [];
+    if (sec.introduction) tocList.push('1   Introduction');
+    if (sec.scopeOfWork) tocList.push('2   Scope of work');
+    if (sec.equipmentDetails) {
+      tocList.push(
+        '3   Equipment Details',
+        '    3.1   Equipment',
+        '    3.2   Deployment Location',
+        '    3.3   Measurement Cells & Bins',
+        '    3.4   Equipment Recovery & Data Result'
+      );
+    }
+    if (sec.waterLevelObservation) tocList.push('4   Water level observation');
+    if (sec.speedVsDirection) {
+      tocList.push(
+        '5   Speed vs Direction Data Analysis & Plots',
+        ...data.locations.map((l, idx) => `    5.${idx + 1}   ${l.locationName}`)
+      );
+    }
+    if (sec.tidalStreamHW) tocList.push('6   Tidal Stream referred to High Water');
+    if (sec.deliverables) tocList.push('7   Deliverables:');
+    if (sec.annexure1) tocList.push('8   Annexure -1');
     for (const item of tocList) {
       parts.push(pXml(item, { sizePt: 11, spaceAfter: 80 }));
     }
@@ -378,28 +395,38 @@ export class OverallReportDocxService {
     // =========================================================================
     // 1. INTRODUCTION & 2. SCOPE OF WORK
     // =========================================================================
-    parts.push(pageBreakXml());
-    parts.push(pXml('1   Introduction', { bold: true, sizePt: 13, spaceAfter: 100 }));
-    parts.push(
-      pXml(
-        `The Hydrographic Survey Directorate carried out ${data.totalDurationDays} days of tidal stream observations at the ${data.config.projectName || 'survey'} area in ${locCountPad} locations to understand the tidal stream pattern prevailing in the area.`
-      )
-    );
+    if (sec.introduction || sec.scopeOfWork) {
+      parts.push(pageBreakXml());
+    }
+    if (sec.introduction) {
+      parts.push(pXml('1   Introduction', { bold: true, sizePt: 13, spaceAfter: 100 }));
+      parts.push(
+        pXml(
+          `The Hydrographic Survey Directorate carried out ${data.totalDurationDays} days of tidal stream observations at the ${data.config.projectName || 'survey'} area in ${locCountPad} locations to understand the tidal stream pattern prevailing in the area.`
+        )
+      );
+    }
 
-    parts.push(pXml('2   Scope of work', { bold: true, sizePt: 13, spaceBefore: 140, spaceAfter: 100 }));
-    parts.push(
-      pXml(
-        `To determine the effect of current as accurately as possible, the observation duration was planned to cover the lunar cycle as the moon cycle affects the current to the maximum. The client provided ${data.locations.length} deployment locations to have an overall picture of the prevailing currents and their patterns. Subsequent analysis of the collected data was conducted at the office and the following practices were compiled to achieve the initial deployment:`
-      )
-    );
-    parts.push(pXml(`    1. Mobilize ${data.locations.length} ${models || 'SonTek Argonaut XR Current Meters'}.`, { spaceAfter: 40 }));
-    parts.push(pXml('    2. Collect data for at least one Lunar Cycle.', { spaceAfter: 40 }));
-    parts.push(pXml('    3. Analyze the data and produce report.', { spaceAfter: 160 }));
+    if (sec.scopeOfWork) {
+      parts.push(pXml('2   Scope of work', { bold: true, sizePt: 13, spaceBefore: 140, spaceAfter: 100 }));
+      parts.push(
+        pXml(
+          `To determine the effect of current as accurately as possible, the observation duration was planned to cover the lunar cycle as the moon cycle affects the current to the maximum. The client provided ${data.locations.length} deployment locations to have an overall picture of the prevailing currents and their patterns. Subsequent analysis of the collected data was conducted at the office and the following practices were compiled to achieve the initial deployment:`
+        )
+      );
+      parts.push(pXml(`    1. Mobilize ${data.locations.length} ${models || 'SonTek Argonaut XR Current Meters'}.`, { spaceAfter: 40 }));
+      parts.push(pXml('    2. Collect data for at least one Lunar Cycle.', { spaceAfter: 40 }));
+      parts.push(pXml('    3. Analyze the data and produce report.', { spaceAfter: 160 }));
+    }
 
     // =========================================================================
     // 3. EQUIPMENT DETAILS
     // =========================================================================
-    parts.push(pXml('3   Equipment Details', { bold: true, sizePt: 13, spaceBefore: 120, spaceAfter: 80 }));
+    if (sec.equipmentDetails) {
+      if (!sec.introduction && !sec.scopeOfWork) {
+        parts.push(pageBreakXml());
+      }
+      parts.push(pXml('3   Equipment Details', { bold: true, sizePt: 13, spaceBefore: 120, spaceAfter: 80 }));
     parts.push(pXml('3.1   Equipment', { bold: true, sizePt: 12, spaceAfter: 80 }));
     parts.push(
       pXml(
@@ -507,10 +534,12 @@ export class OverallReportDocxService {
         ]),
       ])
     );
+    }
 
     // =========================================================================
     // 4. WATER LEVEL OBSERVATION
     // =========================================================================
+    if (sec.waterLevelObservation) {
     parts.push(pageBreakXml());
     parts.push(pXml('4   Water level observation', { bold: true, sizePt: 13, spaceAfter: 100 }));
     parts.push(
@@ -527,10 +556,12 @@ export class OverallReportDocxService {
         `Water level observation (${data.overallStartStr} to ${data.overallEndStr})`
       )
     );
+    }
 
     // =========================================================================
     // 5. SPEED VS DIRECTION DATA ANALYSIS & PLOTS
     // =========================================================================
+    if (sec.speedVsDirection) {
     parts.push(pageBreakXml());
     parts.push(pXml('5   Speed vs Direction Data Analysis & Plots', { bold: true, sizePt: 13, spaceAfter: 100 }));
     parts.push(
@@ -615,10 +646,12 @@ export class OverallReportDocxService {
         )
       );
     }
+    }
 
     // =========================================================================
     // 6. TIDAL STREAM REFERRED TO HIGH WATER
     // =========================================================================
+    if (sec.tidalStreamHW) {
     parts.push(pageBreakXml());
     parts.push(pXml('6   Tidal Stream referred to High Water', { bold: true, sizePt: 13, spaceAfter: 80 }));
     parts.push(pXml('The mid-cell tidal streams referred to Highwater during spring & neap tides are as tabulated below:'));
@@ -676,10 +709,12 @@ export class OverallReportDocxService {
       parts.push(tableXml(hwRows));
       parts.push(pXml('Tidal stream during spring & neap tide.', { italic: true, sizePt: 8.5, align: 'center', spaceBefore: 60, spaceAfter: 140 }));
     }
+    }
 
     // =========================================================================
     // 7. DELIVERABLES
     // =========================================================================
+    if (sec.deliverables) {
     parts.push(pageBreakXml());
     parts.push(pXml('7   Deliverables:', { bold: true, sizePt: 13, spaceAfter: 80 }));
     parts.push(pXml('The details of current speed & direction measured at the surface, mid and above seabed at the deployed locations:'));
@@ -699,10 +734,12 @@ export class OverallReportDocxService {
         ],
       ], 6800)
     );
+    }
 
     // =========================================================================
     // 8. ANNEXURE - 1
     // =========================================================================
+    if (sec.annexure1) {
     parts.push(pageBreakXml());
     parts.push(pXml('8   Annexure -1', { bold: true, sizePt: 13, spaceAfter: 80 }));
     parts.push(pXml('TABLE SHOWING DISTRIBUTION PATTERN FOR OBSERVED SPEED & DIRECTION', { bold: true, underline: true, sizePt: 10.5, align: 'center', spaceAfter: 80 }));
@@ -758,6 +795,7 @@ export class OverallReportDocxService {
       appendAnnexure(loc.fullDistributions.bottom);
       appendAnnexure(loc.fullDistributions.mid);
       appendAnnexure(loc.fullDistributions.surface);
+    }
     }
 
     // =========================================================================

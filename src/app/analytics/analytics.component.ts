@@ -33,6 +33,16 @@ import { CascadeSelectModule } from 'primeng/cascadeselect';
 import { ThemeService } from '../theme_service/theme.service';
 import { UnitSettings } from '../settings/unit.service';
 import { GlobalConfig } from '../global/app.global';
+import {
+  EbbFloodBinAnalysis,
+  EbbFloodConfig,
+  ExternalTidePoint,
+  PolarObservation,
+  RosePlotMode,
+  applySampleSubset,
+  classifyEbbFloodObservations,
+  parseExternalTideCsv,
+} from './rose-ebb-flood.helper';
 import { Input } from '@angular/core';
 import { LoaderComponent } from '../widget/loader/loader.component';
 import { TooltipModule } from 'primeng/tooltip';
@@ -246,6 +256,26 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
   validRoseBinsForRange: number[] = [];
   userExplicitlyClearedBins: boolean = false;
   userExplicitlyClearedRoseBins: boolean = false;
+  roseDisplayMode: 'samples' | 'percentage' = 'samples';
+  showRoseResultantVector: boolean = true;
+  rosePlotMode: RosePlotMode = 'regular';
+  ebbFloodPanelExpanded: boolean = true;
+  ebbFloodConfig: EbbFloodConfig = {
+    method: 'direction',
+    principalFloodDirDeg: 0,
+    directionalToleranceDeg: 90,
+    slackSpeedThreshold: 0.05,
+    tideSource: 'adcp_pressure',
+    tidePhaseOffsetMin: 0,
+    displayMode: 'combined',
+    showSlackWater: false,
+    sampleSubsetMode: 'all',
+    sampleSubsetCount: 500,
+    sampleSubsetPercent: 100,
+  };
+  externalTidePoints: ExternalTidePoint[] = [];
+  externalTideFileName: string = '';
+  ebbFloodAnalysisByBin: { [bin: number]: EbbFloodBinAnalysis } = {};
   binColors: { [bin: number]: string } = {};
   isVrs: boolean = false;
   showBinColorPalette: boolean = false;
@@ -4169,6 +4199,50 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
+  setRosePlotMode(mode: RosePlotMode): void {
+    if (this.rosePlotMode === mode) return;
+    this.rosePlotMode = mode;
+    this.midpolar();
+  }
+
+  selectRoseLayerPreset(preset: 'surface' | 'middle' | 'bottom'): void {
+    if (!this.availableRoseBins || this.availableRoseBins.length === 0) return;
+    const sorted = [...this.availableRoseBins].sort((a, b) => a - b);
+    const chosen =
+      preset === 'bottom'
+        ? sorted[0]
+        : preset === 'middle'
+          ? sorted[Math.floor(sorted.length / 2)]
+          : sorted[sorted.length - 1];
+    this.userExplicitlyClearedRoseBins = false;
+    this.selectedRoseBins = [chosen];
+    this.validRoseBinsForRange = [chosen];
+    this.midpolar();
+  }
+
+  onExternalTideFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input?.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      const pts = parseExternalTideCsv(text);
+      if (pts.length < 3) {
+        this.toast.warning(
+          'Could not parse at least 3 valid (timestamp, water_level) rows from tide CSV.',
+          'Invalid Tide File'
+        );
+        return;
+      }
+      this.externalTidePoints = pts;
+      this.externalTideFileName = file.name;
+      this.toast.success(`Loaded ${pts.length} tide observations from ${file.name}`);
+      this.midpolar();
+    };
+    reader.readAsText(file);
+  }
+
   midpolar(): void {
     if (
       !this.selectedPolarDateRange ||
@@ -4188,10 +4262,60 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const candidateBins = this.selectedRoseBins || [];
     if (candidateBins.length === 0) {
       this.validRoseBinsForRange = [];
+      this.ebbFloodAnalysisByBin = {};
       this.cleanupRoseCharts();
       return;
     }
 
+    if (this.rosePlotMode === 'ebb_flood') {
+      const obsMap = new Map<number, EbbFloodBinAnalysis>();
+      const nonNullBins: number[] = [];
+
+      candidateBins.forEach((b) => {
+        const rawObs = this.getPolarObservationsWithinDateRange(
+          this.fullData,
+          startDate,
+          endDate,
+          b
+        );
+        const subsetObs = applySampleSubset(
+          rawObs,
+          this.ebbFloodConfig.sampleSubsetMode,
+          this.ebbFloodConfig.sampleSubsetCount,
+          this.ebbFloodConfig.sampleSubsetPercent
+        );
+        if (subsetObs.length > 0) {
+          const analysis = classifyEbbFloodObservations(
+            subsetObs,
+            this.ebbFloodConfig,
+            this.externalTidePoints
+          );
+          obsMap.set(b, analysis);
+          nonNullBins.push(b);
+        }
+      });
+
+      this.validRoseBinsForRange = nonNullBins;
+      this.ebbFloodAnalysisByBin = {};
+      obsMap.forEach((val, key) => {
+        this.ebbFloodAnalysisByBin[key] = val;
+      });
+      this.cleanupRoseCharts();
+
+      if (this.validRoseBinsForRange.length === 0) return;
+
+      setTimeout(() => {
+        this.validRoseBinsForRange.forEach((b) => {
+          const analysis = obsMap.get(b);
+          if (analysis) {
+            this.renderEbbFloodPolarChart(`midpolar_bin_${b}`, analysis, b);
+          }
+        });
+      }, 150);
+      return;
+    }
+
+    this.ebbFloodAnalysisByBin = {};
     const binDataMap = new Map<
       number,
       { speed: number; direction: number }[]
@@ -4370,6 +4494,9 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       hasResultant = true;
     }
 
+    const isPercentageMode = this.roseDisplayMode === 'percentage';
+    const displayResultant = hasResultant && this.showRoseResultantVector;
+
     const graphicElements: any[] = [
       {
         type: 'text',
@@ -4384,7 +4511,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       },
     ];
 
-    if (hasResultant) {
+    if (displayResultant) {
       graphicElements.push({
         type: 'text',
         left: '4%',
@@ -4405,16 +4532,24 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         stack: 'wind-speed',
         coordinateSystem: 'polar',
         z: 5,
-        data: dataBins.map((bin) => ({
-          value: bin[speedCategory].count,
-        })),
+        data: dataBins.map((bin) => {
+          const cnt = bin[speedCategory].count;
+          const val =
+            isPercentageMode && validCount > 0
+              ? Number(((cnt / validCount) * 100).toFixed(2))
+              : cnt;
+          return {
+            value: val,
+            rawCount: cnt,
+          };
+        }),
         itemStyle: {
           color: speedColors[index],
         },
       })),
     ];
 
-    if (hasResultant) {
+    if (displayResultant) {
       seriesData.push({
         name: 'Resultant Vector',
         type: 'custom',
@@ -4489,7 +4624,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       },
       legend: {
         show: true,
-        data: hasResultant ? [...speedCategories, 'Resultant Vector'] : (speedCategories as unknown as string[]),
+        data: displayResultant ? [...speedCategories, 'Resultant Vector'] : (speedCategories as unknown as string[]),
         orient: 'vertical',
         top: 'middle',
         right: '3%',
@@ -4550,7 +4685,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         axisLabel: {
           color: mainText,
           fontSize: Math.max(9, axisFontSize - 1),
-          formatter: '{value}',
+          formatter: isPercentageMode ? '{value}%' : '{value}',
         },
       },
       toolbox: {
@@ -4586,13 +4721,16 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
             return `${binLabel}<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#e11d48;margin-right:5px;"></span><strong>Resultant Vector</strong><br/>Mean Direction: <b>${resDirection.toFixed(1)}°</b><br/>Mean Speed: <b>${resMagnitude.toFixed(3)} ${speedUnit}</b>`;
           }
           const speedCategory = params.seriesName;
-          const count = params.data.value;
+          const val = params.data.value;
           const binLabel =
             binNumber != null ? `<strong>Bin ${binNumber}</strong><br/>` : '';
-          if (count === 0) {
+          if (val === 0) {
             return `${binLabel}Direction: <strong>${params.name}</strong><br/>${speedCategory}: No data`;
           }
-          return `${binLabel}Direction: <strong>${params.name}</strong><br/>Range: <b>${speedCategory} ${speedUnit}</b><br/>Samples: <b>${count}</b>`;
+          if (isPercentageMode) {
+            return `${binLabel}Direction: <strong>${params.name}</strong><br/>Range: <b>${speedCategory} ${speedUnit}</b><br/>Percentage: <b>${Number(val).toFixed(2)}%</b>`;
+          }
+          return `${binLabel}Direction: <strong>${params.name}</strong><br/>Range: <b>${speedCategory} ${speedUnit}</b><br/>Samples: <b>${val}</b>`;
         },
       },
       series: seriesData,
@@ -4600,6 +4738,324 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     };
 
     chart.setOption(option);
+  }
+
+  private renderEbbFloodPolarChart(
+    elementId: string,
+    analysis: EbbFloodBinAnalysis,
+    binNumber: number
+  ): void {
+    const computedStyle = getComputedStyle(document.body);
+    const bgColor = computedStyle.getPropertyValue('--background-color').trim();
+    const mainText =
+      computedStyle.getPropertyValue('--text-color').trim() || '#333333';
+    const subText =
+      computedStyle.getPropertyValue('--font-tertiary-color').trim() ||
+      'rgba(128, 128, 128, 0.25)';
+
+    const element = document.getElementById(elementId);
+    if (!element) return;
+
+    const existingInstance = echarts.getInstanceByDom(element);
+    if (existingInstance) existingInstance.dispose();
+
+    const chart = echarts.init(element);
+    this.addChartInstance(chart, element);
+
+    const speedUnit = this.units?.currentSpeed || 'm/s';
+    const directionUnit = this.units?.currentDirection || '°';
+    const directionLabels = Array.from({ length: 36 }, (_, i) => `${i * 10}°`);
+
+    const totalSelected = this.validRoseBinsForRange ? this.validRoseBinsForRange.length : 1;
+    const isSingle = totalSelected === 1;
+    const isDouble = totalSelected === 2;
+    const isTriple = totalSelected === 3;
+
+    const polarRadius = isSingle ? '68%' : isDouble ? '62%' : isTriple ? '58%' : '55%';
+    const polarCenter = isSingle ? ['42%', '50%'] : isDouble ? ['39%', '50%'] : ['36%', '50%'];
+    const axisFontSize = isSingle ? 12 : isDouble ? 11 : 9.5;
+    const legendFontSize = isSingle ? 12 : isDouble ? 10.5 : 9.5;
+    const legendItemWidth = isSingle ? 14 : isDouble ? 12 : 10;
+    const legendItemHeight = isSingle ? 12 : isDouble ? 10 : 9;
+
+    const floodCounts = new Array(36).fill(0);
+    const ebbCounts = new Array(36).fill(0);
+    const slackCounts = new Array(36).fill(0);
+
+    for (const obs of analysis.classified) {
+      const deg =
+        directionUnit === 'radians' ? obs.direction * (Math.PI / 180) : obs.direction;
+      const idx = Math.round((((deg % 360) + 360) % 360) / 10) % 36;
+      if (obs.phase === 'flood') floodCounts[idx]++;
+      else if (obs.phase === 'ebb') ebbCounts[idx]++;
+      else slackCounts[idx]++;
+    }
+
+    const mode = this.ebbFloodConfig.displayMode;
+    const includeFlood = mode === 'combined' || mode === 'flood';
+    const includeEbb = mode === 'combined' || mode === 'ebb';
+    const includeSlack = this.ebbFloodConfig.showSlackWater && mode === 'combined';
+
+    const denom =
+      mode === 'flood'
+        ? Math.max(1, analysis.floodStats.count)
+        : mode === 'ebb'
+          ? Math.max(1, analysis.ebbStats.count)
+          : Math.max(1, analysis.totalValid);
+
+    const isPct = this.roseDisplayMode === 'percentage';
+    const toVal = (cnt: number) =>
+      isPct ? Number(((cnt / denom) * 100).toFixed(2)) : cnt;
+
+    const seriesData: any[] = [];
+    const legendItems: string[] = [];
+
+    if (includeFlood) {
+      legendItems.push('Flooding Current');
+      seriesData.push({
+        name: 'Flooding Current',
+        type: 'bar',
+        stack: 'ebb-flood',
+        coordinateSystem: 'polar',
+        z: 5,
+        data: floodCounts.map((c) => ({ value: toVal(c), rawCount: c })),
+        itemStyle: { color: '#ef4444' },
+      });
+    }
+
+    if (includeEbb) {
+      legendItems.push('Ebbing Current');
+      seriesData.push({
+        name: 'Ebbing Current',
+        type: 'bar',
+        stack: 'ebb-flood',
+        coordinateSystem: 'polar',
+        z: 5,
+        data: ebbCounts.map((c) => ({ value: toVal(c), rawCount: c })),
+        itemStyle: { color: '#0284c7' },
+      });
+    }
+
+    if (includeSlack) {
+      legendItems.push('Slack Water');
+      seriesData.push({
+        name: 'Slack Water',
+        type: 'bar',
+        stack: 'ebb-flood',
+        coordinateSystem: 'polar',
+        z: 4,
+        data: slackCounts.map((c) => ({ value: toVal(c), rawCount: c })),
+        itemStyle: { color: '#94a3b8' },
+      });
+    }
+
+    const buildResultantSeries = (
+      name: string,
+      colorHex: string,
+      mag: number | null,
+      dirDeg: number | null,
+      lenScale: number
+    ) => {
+      if (mag === null || dirDeg === null) return null;
+      return {
+        name,
+        type: 'custom',
+        coordinateSystem: 'polar',
+        z: 20,
+        renderItem: (params: any) => {
+          const cx = params.coordSys.cx;
+          const cy = params.coordSys.cy;
+          const r = params.coordSys.r;
+          const canvasAngleRad = (90 - dirDeg) * (Math.PI / 180);
+          const length = r * lenScale;
+          const endX = cx + length * Math.cos(canvasAngleRad);
+          const endY = cy - length * Math.sin(canvasAngleRad);
+          const tBarHalfLen = isSingle ? 11 : 8;
+          const screenAngle = Math.atan2(endY - cy, endX - cx);
+          const perpAngle = screenAngle + Math.PI / 2;
+          return {
+            type: 'group',
+            children: [
+              {
+                type: 'line',
+                shape: { x1: cx, y1: cy, x2: endX, y2: endY },
+                style: { stroke: colorHex, lineWidth: isSingle ? 3.2 : 2.5, lineCap: 'round' },
+              },
+              {
+                type: 'line',
+                shape: {
+                  x1: endX + tBarHalfLen * Math.cos(perpAngle),
+                  y1: endY + tBarHalfLen * Math.sin(perpAngle),
+                  x2: endX - tBarHalfLen * Math.cos(perpAngle),
+                  y2: endY - tBarHalfLen * Math.sin(perpAngle),
+                },
+                style: { stroke: colorHex, lineWidth: isSingle ? 3.6 : 2.8, lineCap: 'round' },
+              },
+            ],
+          };
+        },
+        data: [{ value: [mag, dirDeg], mag, dirDeg }],
+        itemStyle: { color: colorHex },
+      };
+    };
+
+    const graphicElements: any[] = [
+      {
+        type: 'text',
+        right: '3%',
+        top: isSingle ? '18%' : '16%',
+        style: {
+          text: `(${speedUnit})`,
+          fill: mainText,
+          font: isSingle ? 'bold 12px sans-serif' : 'bold 10px sans-serif',
+          textAlign: 'left',
+        },
+      },
+    ];
+
+    if (this.showRoseResultantVector) {
+      if (includeFlood && analysis.floodStats.resMagnitude !== null && analysis.floodStats.resDirectionDeg !== null) {
+        const s = buildResultantSeries(
+          'Flood Resultant',
+          '#dc2626',
+          analysis.floodStats.resMagnitude,
+          analysis.floodStats.resDirectionDeg,
+          0.84
+        );
+        if (s) {
+          seriesData.push(s);
+          legendItems.push('Flood Resultant');
+        }
+      }
+      if (includeEbb && analysis.ebbStats.resMagnitude !== null && analysis.ebbStats.resDirectionDeg !== null) {
+        const s = buildResultantSeries(
+          'Ebb Resultant',
+          '#0369a1',
+          analysis.ebbStats.resMagnitude,
+          analysis.ebbStats.resDirectionDeg,
+          0.74
+        );
+        if (s) {
+          seriesData.push(s);
+          legendItems.push('Ebb Resultant');
+        }
+      }
+    }
+
+    chart.setOption({
+      polar: { center: polarCenter, radius: polarRadius },
+      legend: {
+        show: true,
+        data: legendItems,
+        orient: 'vertical',
+        top: 'middle',
+        right: '3%',
+        itemWidth: legendItemWidth,
+        itemHeight: legendItemHeight,
+        itemGap: 7,
+        textStyle: { color: mainText, fontSize: legendFontSize },
+      },
+      graphic: { elements: graphicElements },
+      angleAxis: {
+        type: 'category',
+        data: directionLabels,
+        boundaryGap: true,
+        startAngle: 95,
+        splitLine: { show: true, lineStyle: { color: subText || 'rgba(128,128,128,0.22)', width: 0.6 } },
+        axisLine: { lineStyle: { color: subText || 'rgba(128,128,128,0.3)' } },
+        axisTick: { show: false },
+        axisLabel: {
+          color: mainText,
+          fontSize: axisFontSize,
+          interval: 0,
+          formatter: (_: string, idx: number) => {
+            if (idx === 0) return 'N';
+            if (idx === 4) return 'NE';
+            if (idx === 9) return 'E';
+            if (idx === 13) return 'SE';
+            if (idx === 18) return 'S';
+            if (idx === 22) return 'SW';
+            if (idx === 27) return 'W';
+            if (idx === 31) return 'NW';
+            return '';
+          },
+        },
+      },
+      radiusAxis: {
+        min: 0,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: {
+          color: mainText,
+          fontSize: Math.max(9, axisFontSize - 1),
+          formatter: isPct ? '{value}%' : '{value}',
+        },
+      },
+      toolbox: {
+        feature: {
+          saveAsImage: {
+            title: 'Save Image',
+            name: `Bin_${binNumber}_Ebb_Flood_Rose`,
+            backgroundColor: bgColor || '#ffffff',
+            pixelRatio: 2,
+          },
+        },
+        itemSize: 18,
+        iconStyle: { borderColor: mainText, borderWidth: 1.5 },
+        top: 8,
+        right: 10,
+      },
+      tooltip: {
+        trigger: 'item',
+        renderMode: 'html',
+        formatter: (params: any) => {
+          if (params.seriesName === 'Flood Resultant' || params.seriesName === 'Ebb Resultant') {
+            const d = params.data;
+            return `<strong>Bin ${binNumber} — ${params.seriesName}</strong><br/>Mean Direction: <b>${d.dirDeg}°</b><br/>Mean Speed: <b>${d.mag} ${speedUnit}</b>`;
+          }
+          const val = params.data?.value ?? 0;
+          const raw = params.data?.rawCount ?? 0;
+          if (isPct) {
+            return `<strong>Bin ${binNumber} — ${params.seriesName}</strong><br/>Direction: <b>${params.name}</b><br/>Percentage: <b>${Number(val).toFixed(2)}%</b>`;
+          }
+          return `<strong>Bin ${binNumber} — ${params.seriesName}</strong><br/>Direction: <b>${params.name}</b><br/>Samples: <b>${raw}</b>`;
+        },
+      },
+      series: seriesData,
+      animationDuration: 500,
+    });
+  }
+
+  private getPolarObservationsWithinDateRange(
+    data: ApiData[],
+    startDate: string,
+    endDate: string,
+    targetBin: number
+  ): PolarObservation[] {
+    const result: PolarObservation[] = [];
+    const dateStart = new Date(startDate);
+    const dateEnd = new Date(endDate);
+
+    data.forEach((entry) => {
+      const localTime = this.toTimezoneDate(entry.date);
+      if (localTime >= dateStart && localTime <= dateEnd) {
+        const spd = this.getBinValue(entry, targetBin, 'speed');
+        const dir = this.getBinValue(entry, targetBin, 'direction');
+        const spdNum = spd != null && spd !== '' ? parseFloat(spd) : NaN;
+        const dirNum = dir != null && dir !== '' ? parseFloat(dir) : NaN;
+        if (!isNaN(spdNum) && !isNaN(dirNum)) {
+          const rawWl = entry['water_level'] ?? entry.pressure ?? entry['depth'] ?? null;
+          const wlNum = rawWl !== null && rawWl !== '' ? parseFloat(String(rawWl)) : NaN;
+          result.push({
+            timeMs: localTime.getTime(),
+            speed: spdNum,
+            direction: dirNum,
+            waterLevel: !isNaN(wlNum) ? wlNum : null,
+          });
+        }
+      }
+    });
+    return result;
   }
 
   private toTimezoneDate(dateStr: string): Date {

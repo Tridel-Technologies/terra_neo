@@ -198,6 +198,52 @@ export class ArgParserService {
     };
   }
 
+  private detectRecordLength(
+    view: DataView,
+    bytes: Uint8Array,
+    headerRecLen: number
+  ): number {
+    const len = bytes.length;
+    const scanLimit = Math.min(len - 41, 16384);
+    const counts = new Map<number, number>();
+
+    for (let p = ArgParserService.FILE_HEADER_SIZE; p < scanLimit; p++) {
+      if (bytes[p] !== ArgParserService.SYNC_BYTE_0) continue;
+      const candLen = bytes[p + 1];
+      if (candLen < 41 || (candLen - 41) % 12 !== 0 || p + candLen > len) continue;
+
+      let sum = ArgParserService.CHECKSUM_SEED;
+      for (let i = 0; i < candLen - 1; i++) {
+        sum = (sum + bytes[p + i]) & 0xff;
+      }
+      if (sum !== bytes[p + candLen - 1]) continue;
+
+      const timeSec = view.getUint32(p + 2, true);
+      const utcMs = ArgParserService.SONTEK_EPOCH_MS + timeSec * 1000;
+      if (
+        utcMs < ArgParserService.MIN_VALID_UTC_MS ||
+        utcMs > ArgParserService.MAX_VALID_UTC_MS
+      ) {
+        continue;
+      }
+
+      counts.set(candLen, (counts.get(candLen) || 0) + 1);
+    }
+
+    if (counts.size === 0) return headerRecLen;
+    if ((counts.get(headerRecLen) || 0) >= 2) return headerRecLen;
+
+    let bestLen = headerRecLen;
+    let bestCount = 0;
+    for (const [cand, cnt] of counts.entries()) {
+      if (cnt > bestCount) {
+        bestCount = cnt;
+        bestLen = cand;
+      }
+    }
+    return bestLen;
+  }
+
   /**
    * Scans records starting after the 418-byte header, verifying 0xB0 + Nbytes sync
    * and 8-bit checksum (0xA5 + sum(bytes[0..len-2])) & 0xFF.
@@ -208,10 +254,20 @@ export class ArgParserService {
     metadata: ArgDeploymentInfo,
     fileName: string
   ): ArgParseResult {
+    const warnings: string[] = [];
+    const detectedRecLen = this.detectRecordLength(view, bytes, metadata.recordLengthBytes);
+    if (detectedRecLen !== metadata.recordLengthBytes) {
+      const detectedBins = Math.max(0, Math.floor((detectedRecLen - 41) / 12));
+      warnings.push(
+        `Adjusted record length from ${metadata.recordLengthBytes}B (${metadata.nBins} bins) to ${detectedRecLen}B (${detectedBins} bins) based on actual binary records.`
+      );
+      metadata.recordLengthBytes = detectedRecLen;
+      metadata.nBins = detectedBins;
+    }
+
     const recLen = metadata.recordLengthBytes;
     const expectedNbytes = recLen & 0xff;
     const len = bytes.length;
-    const warnings: string[] = [];
 
     let pos = ArgParserService.FILE_HEADER_SIZE;
     let totalRecordsFound = 0;

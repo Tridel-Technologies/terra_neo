@@ -254,7 +254,135 @@
               title="Select All Bins">All</button>
             <button type="button" class="bin-action-btn" (click)="clearAllRoseBins()"
               title="Clear All Bins">Clear</button>
+            <button type="button" class="bin-action-btn" (click)="selectRoseLayerPreset('surface')"
+              title="Select Surface Bin">Surface</button>
+            <button type="button" class="bin-action-btn" (click)="selectRoseLayerPreset('middle')"
+              title="Select Middle Bin">Middle</button>
+            <button type="button" class="bin-action-btn" (click)="selectRoseLayerPreset('bottom')"
+              title="Select Bottom Bin">Bottom</button>
           </div>
+        </div>
+
+        <!-- Visualization Mode: Regular (Default) vs Ebbing & Flooding -->
+        <div class="rose-mode-group" title="Switch between Regular Rose Plot and Ebbing & Flooding Analysis">
+          <span class="bin-label">Mode:</span>
+          <button type="button" class="bin-action-btn"
+            [class.active-rose-btn]="rosePlotMode === 'regular'"
+            (click)="setRosePlotMode('regular')">
+            Regular Rose Plot
+          </button>
+          <button type="button" class="bin-action-btn"
+            [class.active-rose-btn]="rosePlotMode === 'ebb_flood'"
+            (click)="setRosePlotMode('ebb_flood')">
+            Ebbing & Flooding
+          </button>
+        </div>
+
+        <!-- Rose Plot Display Mode (Samples vs Percentage) -->
+        <div class="rose-mode-group" title="Choose whether Rose Plot shows sample counts or percentage of data">
+          <span class="bin-label">Display:</span>
+          <button type="button" class="bin-action-btn"
+            [class.active-rose-btn]="roseDisplayMode === 'samples'"
+            (click)="roseDisplayMode = 'samples'; midpolar()">
+            Samples
+          </button>
+          <button type="button" class="bin-action-btn"
+            [class.active-rose-btn]="roseDisplayMode === 'percentage'"
+            (click)="roseDisplayMode = 'percentage'; midpolar()">
+            Percentage (%)
+          </button>
+        </div>
+
+        <!-- Resultant Vector Show/Hide Checkbox -->
+        <label class="rose-resultant-toggle" title="Show or hide the Resultant Vector in the Rose Plot">
+          <input type="checkbox" [(ngModel)]="showRoseResultantVector" (ngModelChange)="midpolar()" />
+          <span>Resultant Vector</span>
+        </label>
+      </div>
+
+      <!-- Collapsible Ebbing & Flooding Configuration Panel (Only when Ebb/Flood Mode is Active) -->
+      <div class="ebb-flood-panel" *ngIf="rosePlotMode === 'ebb_flood'">
+        <div class="ebb-flood-panel-header" (click)="ebbFloodPanelExpanded = !ebbFloodPanelExpanded">
+          <span><i class="pi pi-sliders-h"></i> Ebbing & Flooding Configuration</span>
+          <i class="pi" [ngClass]="ebbFloodPanelExpanded ? 'pi-chevron-up' : 'pi-chevron-down'"></i>
+        </div>
+
+        <div class="ebb-flood-panel-body" *ngIf="ebbFloodPanelExpanded">
+          <div class="ef-control">
+            <label>Classification Method</label>
+            <select [(ngModel)]="ebbFloodConfig.method" (ngModelChange)="midpolar()" class="flow-select">
+              <option value="direction">Direction-Based (Principal Flood Direction)</option>
+              <option value="tide">Tide-Based (Water Level Rate dH/dt)</option>
+            </select>
+          </div>
+
+          <ng-container *ngIf="ebbFloodConfig.method === 'direction'">
+            <div class="ef-control">
+              <label>Principal Flood Dir (0°–360°)</label>
+              <input type="number" min="0" max="360" [(ngModel)]="ebbFloodConfig.principalFloodDirDeg"
+                (ngModelChange)="midpolar()" class="flow-custom-input ef-input" />
+            </div>
+            <div class="ef-control">
+              <label>Dir. Tolerance (±°)</label>
+              <input type="number" min="10" max="90" [(ngModel)]="ebbFloodConfig.directionalToleranceDeg"
+                (ngModelChange)="midpolar()" class="flow-custom-input ef-input" />
+            </div>
+          </ng-container>
+
+          <ng-container *ngIf="ebbFloodConfig.method === 'tide'">
+            <div class="ef-control">
+              <label>Tide Data Source</label>
+              <select [(ngModel)]="ebbFloodConfig.tideSource" (ngModelChange)="midpolar()" class="flow-select">
+                <option value="adcp_pressure">ADCP Pressure / Water Level</option>
+                <option value="external_csv">External Tide Gauge CSV</option>
+              </select>
+            </div>
+            <div class="ef-control" *ngIf="ebbFloodConfig.tideSource === 'external_csv'">
+              <label>Upload Tide CSV (timestamp, level)</label>
+              <input type="file" accept=".csv,.txt" (change)="onExternalTideFileSelected($event)" class="ef-file-input" />
+              <span *ngIf="externalTideFileName" class="ef-hint">{{ externalTideFileName }} ({{ externalTidePoints.length }} pts)</span>
+            </div>
+            <div class="ef-control">
+              <label>Phase Offset (min)</label>
+              <input type="number" [(ngModel)]="ebbFloodConfig.tidePhaseOffsetMin"
+                (ngModelChange)="midpolar()" class="flow-custom-input ef-input" />
+            </div>
+          </ng-container>
+
+          <div class="ef-control">
+            <label>Slack Speed Threshold ({{ units.currentSpeed || 'm/s' }})</label>
+            <input type="number" step="0.01" min="0" [(ngModel)]="ebbFloodConfig.slackSpeedThreshold"
+              (ngModelChange)="midpolar()" class="flow-custom-input ef-input" />
+          </div>
+
+          <div class="ef-control">
+            <label>View Mode</label>
+            <select [(ngModel)]="ebbFloodConfig.displayMode" (ngModelChange)="midpolar()" class="flow-select">
+              <option value="combined">Combined (Flood + Ebb)</option>
+              <option value="flood">Flood Only</option>
+              <option value="ebb">Ebb Only</option>
+            </select>
+          </div>
+
+          <div class="ef-control">
+            <label>Sample Subset</label>
+            <div style="display: flex; gap: 4px; align-items: center;">
+              <select [(ngModel)]="ebbFloodConfig.sampleSubsetMode" (ngModelChange)="midpolar()" class="flow-select">
+                <option value="all">All Samples</option>
+                <option value="count">Count</option>
+                <option value="percent">Percent (%)</option>
+              </select>
+              <input *ngIf="ebbFloodConfig.sampleSubsetMode === 'count'" type="number" min="1"
+                [(ngModel)]="ebbFloodConfig.sampleSubsetCount" (ngModelChange)="midpolar()" class="flow-custom-input ef-input" />
+              <input *ngIf="ebbFloodConfig.sampleSubsetMode === 'percent'" type="number" min="1" max="100"
+                [(ngModel)]="ebbFloodConfig.sampleSubsetPercent" (ngModelChange)="midpolar()" class="flow-custom-input ef-input" />
+            </div>
+          </div>
+
+          <label class="rose-resultant-toggle" style="align-self: flex-end;" *ngIf="ebbFloodConfig.displayMode === 'combined'">
+            <input type="checkbox" [(ngModel)]="ebbFloodConfig.showSlackWater" (ngModelChange)="midpolar()" />
+            <span>Show Slack Water</span>
+          </label>
         </div>
       </div>
 
@@ -292,6 +420,62 @@
               </div>
             </div>
             <div [id]="'midpolar_bin_' + b" class="chart-diagram rose-chart"></div>
+
+            <!-- Ebbing & Flooding Per-Bin Statistics Table -->
+            <div class="ebb-flood-stats-wrap" *ngIf="rosePlotMode === 'ebb_flood' && ebbFloodAnalysisByBin[b] as ef">
+              <div class="ef-warning" *ngIf="ef.warning">
+                <i class="pi pi-exclamation-triangle"></i> {{ ef.warning }}
+              </div>
+              <table class="ef-stats-table">
+                <thead>
+                  <tr>
+                    <th>Parameter</th>
+                    <th class="ef-flood-col">Flood</th>
+                    <th class="ef-ebb-col">Ebb</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Sample Count</td>
+                    <td>{{ ef.floodStats.count }}</td>
+                    <td>{{ ef.ebbStats.count }}</td>
+                  </tr>
+                  <tr>
+                    <td>Percentage</td>
+                    <td>{{ ef.floodStats.percentage }}%</td>
+                    <td>{{ ef.ebbStats.percentage }}%</td>
+                  </tr>
+                  <tr>
+                    <td>Mean Speed ({{ units.currentSpeed || 'm/s' }})</td>
+                    <td>{{ ef.floodStats.meanSpeed ?? '—' }}</td>
+                    <td>{{ ef.ebbStats.meanSpeed ?? '—' }}</td>
+                  </tr>
+                  <tr>
+                    <td>Max Speed ({{ units.currentSpeed || 'm/s' }})</td>
+                    <td>{{ ef.floodStats.maxSpeed ?? '—' }}</td>
+                    <td>{{ ef.ebbStats.maxSpeed ?? '—' }}</td>
+                  </tr>
+                  <tr>
+                    <td>Min Speed ({{ units.currentSpeed || 'm/s' }})</td>
+                    <td>{{ ef.floodStats.minSpeed ?? '—' }}</td>
+                    <td>{{ ef.ebbStats.minSpeed ?? '—' }}</td>
+                  </tr>
+                  <tr>
+                    <td>Mean Direction</td>
+                    <td>{{ ef.floodStats.meanDirectionDeg !== null ? ef.floodStats.meanDirectionDeg + '°' : '—' }}</td>
+                    <td>{{ ef.ebbStats.meanDirectionDeg !== null ? ef.ebbStats.meanDirectionDeg + '°' : '—' }}</td>
+                  </tr>
+                  <tr>
+                    <td>Duration</td>
+                    <td>{{ ef.floodStats.durationLabel }}</td>
+                    <td>{{ ef.ebbStats.durationLabel }}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="ef-slack-foot">
+                Total Valid: <b>{{ ef.totalValid }}</b> &bull; Slack/Unclassified: <b>{{ ef.slackCount }}</b> ({{ ef.slackPct }}%)
+              </div>
+            </div>
           </div>
         </div>
       </div>
