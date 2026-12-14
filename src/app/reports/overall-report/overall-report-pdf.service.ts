@@ -383,19 +383,33 @@ export class OverallReportPdfService {
       // Spring Tides 3-Panel Rose Plots
       const panelW = (contentW - 6) / 3;
       const panelH = 52;
-      doc.addImage(this.charts.renderRosePlotFromDistribution(loc.springDistributions.bottom, `${loc.locationName} Flooding/Ebbing current (Bottom)`), 'PNG', margin, y, panelW, panelH);
-      doc.addImage(this.charts.renderRosePlotFromDistribution(loc.springDistributions.mid, `${loc.locationName} Flooding/Ebbing current (Mid)`), 'PNG', margin + panelW + 3, y, panelW, panelH);
-      doc.addImage(this.charts.renderRosePlotFromDistribution(loc.springDistributions.surface, `${loc.locationName} Flooding/Ebbing current (Surface)`), 'PNG', margin + (panelW + 3) * 2, y, panelW, panelH);
+      doc.addImage(this.charts.renderFloodEbbRosePlot(loc, 'spring', 'Bottom'), 'PNG', margin, y, panelW, panelH);
+      doc.addImage(this.charts.renderFloodEbbRosePlot(loc, 'spring', 'Mid'), 'PNG', margin + panelW + 3, y, panelW, panelH);
+      doc.addImage(this.charts.renderFloodEbbRosePlot(loc, 'spring', 'Surface'), 'PNG', margin + (panelW + 3) * 2, y, panelW, panelH);
       y += panelH + 4;
-      addCaption(`Spring Tides - Speed & Direction during Flooding & Ebbing Tides at ${loc.locationName}`);
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(7.5);
+      doc.setTextColor(0, 0, 0);
+      doc.text(`${loc.locationName} Flooding/Ebbing current (Bottom)`, margin + panelW / 2, y, { align: 'center' });
+      doc.text(`${loc.locationName} Flooding/Ebbing current (Mid)`, margin + panelW + 3 + panelW / 2, y, { align: 'center' });
+      doc.text(`${loc.locationName} Flooding/Ebbing current (Surface)`, margin + (panelW + 3) * 2 + panelW / 2, y, { align: 'center' });
+      y += 5;
+      addCaption(`Spring Tides - Speed & Direction during Flooding & Ebbing tides at ${loc.locationName}`);
 
       // Neap Tides 3-Panel Rose Plots
-      if (y + panelH + 16 > pageH - 20) { doc.addPage(); y = 24; }
-      doc.addImage(this.charts.renderRosePlotFromDistribution(loc.neapDistributions.bottom, `${loc.locationName} Flooding/Ebbing current (Bottom)`), 'PNG', margin, y, panelW, panelH);
-      doc.addImage(this.charts.renderRosePlotFromDistribution(loc.neapDistributions.mid, `${loc.locationName} Flooding/Ebbing current (Mid)`), 'PNG', margin + panelW + 3, y, panelW, panelH);
-      doc.addImage(this.charts.renderRosePlotFromDistribution(loc.neapDistributions.surface, `${loc.locationName} Flooding/Ebbing current (Surface)`), 'PNG', margin + (panelW + 3) * 2, y, panelW, panelH);
+      if (y + panelH + 22 > pageH - 20) { doc.addPage(); y = 24; }
+      doc.addImage(this.charts.renderFloodEbbRosePlot(loc, 'neap', 'Bottom'), 'PNG', margin, y, panelW, panelH);
+      doc.addImage(this.charts.renderFloodEbbRosePlot(loc, 'neap', 'Mid'), 'PNG', margin + panelW + 3, y, panelW, panelH);
+      doc.addImage(this.charts.renderFloodEbbRosePlot(loc, 'neap', 'Surface'), 'PNG', margin + (panelW + 3) * 2, y, panelW, panelH);
       y += panelH + 4;
-      addCaption(`Neap Tides - Speed & Direction during Flooding & Ebbing Tides at ${loc.locationName}`);
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(7.5);
+      doc.setTextColor(0, 0, 0);
+      doc.text(`${loc.locationName} Flooding/Ebbing current (Bottom)`, margin + panelW / 2, y, { align: 'center' });
+      doc.text(`${loc.locationName} Flooding/Ebbing current (Mid)`, margin + panelW + 3 + panelW / 2, y, { align: 'center' });
+      doc.text(`${loc.locationName} Flooding/Ebbing current (Surface)`, margin + (panelW + 3) * 2 + panelW / 2, y, { align: 'center' });
+      y += 5;
+      addCaption(`Neap Tides - Speed & Direction during Flooding & Ebbing tides at ${loc.locationName}`);
 
       // Spring Tide Mid-Cell Time-Series
       if (y + 74 > pageH - 20) { doc.addPage(); y = 24; }

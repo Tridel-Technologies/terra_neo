@@ -207,6 +207,170 @@ export class OverallReportChartsService {
     });
   }
 
+  /**
+   * Renders the Section 5 Spring/Neap Flooding & Ebbing Rose Plot matching the sample report
+   * (bordered box, Speed v/s Direction title, top-left Ebbing/Flooding legend,
+   * 0/45/90/135/180/225/270/315 angle labels, radial speed in knots,
+   * Cyan/Blue Ebbing bars and Red/Orange Flooding bars).
+   */
+  renderFloodEbbRosePlot(
+    loc: LocationProcessedData,
+    phase: 'spring' | 'neap',
+    layer: 'Bottom' | 'Mid' | 'Surface'
+  ): string {
+    const startMs = phase === 'spring' ? loc.springStartMs : loc.neapStartMs;
+    const endMs = phase === 'spring' ? loc.springEndMs : loc.neapEndMs;
+    const dateStr = phase === 'spring' ? loc.springPeakDate : loc.neapMinDate;
+    const phaseTitle = phase === 'spring' ? `Springs (${dateStr})` : `Neaps (${dateStr})`;
+
+    const winSamples = loc.samples.filter((s) => s.timeMs >= startMs && s.timeMs <= endMs);
+    const pts = winSamples.length > 0 ? winSamples : loc.samples;
+
+    const sectorCount = 24; // 15° increments -> exact 0, 45, 90, 135, 180, 225, 270, 315 ticks
+    const floodMaxByDir = new Array(sectorCount).fill(0);
+    const ebbMaxByDir = new Array(sectorCount).fill(0);
+
+    for (let i = 0; i < pts.length; i++) {
+      const s = pts[i];
+      const spd =
+        layer === 'Bottom'
+          ? s.bottomSpeedKnots
+          : layer === 'Mid'
+            ? s.midSpeedKnots
+            : s.surfaceSpeedKnots;
+      const dir =
+        layer === 'Bottom'
+          ? s.bottomDirDeg
+          : layer === 'Mid'
+            ? s.midDirDeg
+            : s.surfaceDirDeg;
+      if (spd === null || dir === null || !Number.isFinite(spd) || !Number.isFinite(dir)) {
+        continue;
+      }
+
+      const prevWl = i > 0 ? pts[i - 1].waterLevelM : s.waterLevelM;
+      const nextWl = i < pts.length - 1 ? pts[i + 1].waterLevelM : s.waterLevelM;
+      const isFlood = nextWl - prevWl >= 0;
+
+      const idx = Math.min(sectorCount - 1, Math.max(0, Math.floor((((dir % 360) + 360) % 360) / 15)));
+      if (isFlood) {
+        if (spd > floodMaxByDir[idx]) floodMaxByDir[idx] = Number(spd.toFixed(3));
+      } else {
+        if (spd > ebbMaxByDir[idx]) ebbMaxByDir[idx] = Number(spd.toFixed(3));
+      }
+    }
+
+    const angles = Array.from({ length: sectorCount }, (_, i) => String(i * 15));
+    const ebbLegend = `Ebbing- ${loc.locationName}( ${layer})`;
+    const floodLegend = `Flooding- ${loc.locationName}( ${layer})`;
+
+    return this.renderOffscreen(440, 420, {
+      title: {
+        text: 'Speed v/s Direction',
+        subtext: phaseTitle,
+        left: 'center',
+        top: 6,
+        itemGap: 2,
+        textStyle: { fontSize: 12, fontWeight: 'bold', color: '#000000' },
+        subtextStyle: { fontSize: 11, fontWeight: 'bold', color: '#000000' },
+      },
+      legend: {
+        show: true,
+        orient: 'vertical',
+        left: 8,
+        top: 22,
+        padding: [4, 6],
+        backgroundColor: 'rgba(255,255,255,0.95)',
+        borderColor: '#94a3b8',
+        borderWidth: 1,
+        itemWidth: 14,
+        itemHeight: 8,
+        itemGap: 4,
+        textStyle: { fontSize: 8.5, color: '#000000' },
+        data: [ebbLegend, floodLegend],
+      },
+      graphic: [
+        {
+          type: 'rect',
+          left: 2,
+          top: 2,
+          shape: { width: 436, height: 416 },
+          style: { fill: 'none', stroke: '#0f172a', lineWidth: 2 },
+          silent: true,
+        },
+        {
+          type: 'text',
+          left: 48,
+          top: 8,
+          style: { text: 'Legend', font: 'bold 9px Arial, sans-serif', fill: '#000000' },
+          silent: true,
+        },
+      ],
+      polar: { center: ['52%', '56%'], radius: '66%' },
+      angleAxis: {
+        type: 'category',
+        data: angles,
+        startAngle: 97.5,
+        clockwise: true,
+        splitLine: { show: true, lineStyle: { color: '#94a3b8', width: 0.7 } },
+        axisLine: { show: true, lineStyle: { color: '#334155', width: 1 } },
+        axisTick: { show: false },
+        axisLabel: {
+          fontSize: 9.5,
+          color: '#000000',
+          margin: 6,
+          interval: 0,
+          formatter: (val: string) => {
+            const deg = Number(val);
+            return deg % 45 === 0 ? String(deg) : '';
+          },
+        },
+      },
+      radiusAxis: {
+        min: 0,
+        splitNumber: 6,
+        splitLine: { show: true, lineStyle: { color: '#cbd5e1', width: 0.7 } },
+        axisLine: { show: true, lineStyle: { color: '#64748b', width: 0.8 } },
+        axisLabel: {
+          fontSize: 8,
+          color: '#000000',
+          formatter: (v: number) => Number(v.toFixed(2)).toString(),
+        },
+      },
+      series: [
+        {
+          name: ebbLegend,
+          type: 'bar',
+          coordinateSystem: 'polar',
+          barWidth: '72%',
+          barGap: '-100%',
+          itemStyle: {
+            color: new echarts.graphic.RadialGradient(0.52, 0.56, 0.45, [
+              { offset: 0, color: '#67e8f9' },
+              { offset: 0.55, color: '#06b6d4' },
+              { offset: 1, color: '#0369a1' },
+            ]),
+          },
+          data: ebbMaxByDir,
+        },
+        {
+          name: floodLegend,
+          type: 'bar',
+          coordinateSystem: 'polar',
+          barWidth: '72%',
+          itemStyle: {
+            color: new echarts.graphic.RadialGradient(0.52, 0.56, 0.45, [
+              { offset: 0, color: '#fde047' },
+              { offset: 0.55, color: '#f97316' },
+              { offset: 1, color: '#dc2626' },
+            ]),
+          },
+          data: floodMaxByDir,
+        },
+      ],
+    });
+  }
+
   renderSpringMidTimeSeries(loc: LocationProcessedData): string {
     const oneDayMs = 24 * 3600 * 1000;
     const win = loc.samples.filter(

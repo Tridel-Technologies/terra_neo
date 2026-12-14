@@ -147,6 +147,7 @@ export interface PvdDataPoint {
   compassTo: string;
   u: number;
   v: number;
+  w: number | null;
   deltaT: number;
   deltaX: number;
   deltaY: number;
@@ -432,6 +433,8 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
   // Progressive Vector Diagram (PVD) State
   pvdChartInstance?: EChartsType;
   selectedPvdBin: number = 1;
+  pvdCombineBins: boolean = false;
+  selectedPvdBin2: number = 2;
   pvdDirectionConvention: 'TO' | 'FROM' = 'TO';
   pvdColorMode: 'speed' | 'uniform' = 'speed';
   pvdUnit: 'km' | 'm' = 'km';
@@ -7924,6 +7927,19 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.availableBins.length > 0 && !this.availableBins.includes(this.selectedPvdBin)) {
       this.selectedPvdBin = this.availableBins[0];
     }
+    if (this.availableBins.length > 1) {
+      if (
+        !this.availableBins.includes(this.selectedPvdBin2) ||
+        this.selectedPvdBin2 === this.selectedPvdBin
+      ) {
+        const idx = this.availableBins.indexOf(this.selectedPvdBin);
+        this.selectedPvdBin2 =
+          this.availableBins[idx + 1] ?? this.availableBins[Math.max(0, idx - 1)];
+      }
+    } else if (this.availableBins.length === 1) {
+      this.pvdCombineBins = false;
+      this.selectedPvdBin2 = this.availableBins[0];
+    }
     if (!this.pvdDateRange || this.pvdDateRange.length === 0 || !this.pvdDateRange[0]) {
       if (this.fullData && this.fullData.length > 0) {
         const firstDate = new Date(this.fullData[0].date);
@@ -7931,6 +7947,41 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         this.pvdDateRange = [firstDate, lastDate];
       }
     }
+  }
+
+  private extractBinVelocityComponents(
+    row: any,
+    bin: number
+  ): { u: number; v: number; w: number | null } | null {
+    if (!row) return null;
+    const rawU = this.getBinParamValue(row, bin, 'u_raw');
+    const rawV = this.getBinParamValue(row, bin, 'v_raw');
+    const rawW = this.getBinParamValue(row, bin, 'w');
+    const w = rawW != null && !isNaN(rawW) ? rawW : null;
+
+    // Prefer explicit U & V velocity components when available
+    if (rawU != null && !isNaN(rawU) && rawV != null && !isNaN(rawV)) {
+      if (this.pvdDirectionConvention === 'FROM') {
+        return { u: -rawU, v: -rawV, w };
+      }
+      return { u: rawU, v: rawV, w };
+    }
+
+    // Convert current speed & direction into velocity components
+    const spd = this.getBinParamValue(row, bin, 'speed');
+    const dir = this.getBinParamValue(row, bin, 'direction');
+    if (spd == null || isNaN(spd) || spd < 0) return null;
+    if (dir == null || isNaN(dir)) return null;
+
+    const normDir = ((dir % 360) + 360) % 360;
+    const dirTo =
+      this.pvdDirectionConvention === 'FROM' ? (normDir + 180) % 360 : normDir;
+    const rad = dirTo * (Math.PI / 180);
+    return {
+      u: spd * Math.sin(rad),
+      v: spd * Math.cos(rad),
+      w,
+    };
   }
 
   computePvdTrajectory(): void {
@@ -7960,26 +8011,55 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     const isRowBased = filteredData.some(
       (r) => r['bin'] != null || r['bin_number'] != null || r['bin_no'] != null
     );
+    const combineTwoBins =
+      this.pvdCombineBins &&
+      this.availableBins.length > 1 &&
+      this.selectedPvdBin2 !== this.selectedPvdBin;
 
-    let binRows: any[] = [];
+    interface PvdTimeEntry {
+      timeMs: number;
+      dateStr: string;
+      bin1Row?: any;
+      bin2Row?: any;
+    }
+
+    let timeEntries: PvdTimeEntry[] = [];
     if (isRowBased) {
-      binRows = filteredData.filter((r) => {
+      const byTime = new Map<number, PvdTimeEntry>();
+      for (const r of filteredData) {
+        const t = new Date(r.date).getTime();
+        if (isNaN(t)) continue;
         const b = parseInt(
           r['bin'] ?? r['bin_number'] ?? r['bin_no'] ?? r['bin_id'] ?? r['bin#'] ?? 1,
           10
         );
-        return b === this.selectedPvdBin;
-      });
+        if (b !== this.selectedPvdBin && (!combineTwoBins || b !== this.selectedPvdBin2)) {
+          continue;
+        }
+        let entry = byTime.get(t);
+        if (!entry) {
+          entry = { timeMs: t, dateStr: String(r.date) };
+          byTime.set(t, entry);
+        }
+        if (b === this.selectedPvdBin) entry.bin1Row = r;
+        if (combineTwoBins && b === this.selectedPvdBin2) entry.bin2Row = r;
+      }
+      timeEntries = Array.from(byTime.values());
     } else {
-      binRows = [...filteredData];
+      for (const r of filteredData) {
+        const t = new Date(r.date).getTime();
+        if (isNaN(t)) continue;
+        timeEntries.push({
+          timeMs: t,
+          dateStr: String(r.date),
+          bin1Row: r,
+          bin2Row: combineTwoBins ? r : undefined,
+        });
+      }
     }
 
     // Sort chronologically
-    binRows.sort((a, b) => {
-      const tA = new Date(a.date).getTime();
-      const tB = new Date(b.date).getTime();
-      return !isNaN(tA) && !isNaN(tB) ? tA - tB : 0;
-    });
+    timeEntries.sort((a, b) => a.timeMs - b.timeMs);
 
     const points: PvdDataPoint[] = [];
     let prevTimeMs = 0;
@@ -7989,40 +8069,39 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       this.pvdGapThresholdHours > 0 ? this.pvdGapThresholdHours * 3600 : Infinity;
     const scale = this.pvdUnit === 'km' ? 0.001 : 1;
 
-    for (let i = 0; i < binRows.length; i++) {
-      const row = binRows[i];
-      const d = new Date(row.date);
-      const timeMs = d.getTime();
-      if (isNaN(timeMs)) continue;
+    for (let i = 0; i < timeEntries.length; i++) {
+      const entry = timeEntries[i];
+      const timeMs = entry.timeMs;
 
-      let spd = this.getBinParamValue(row, this.selectedPvdBin, 'speed');
-      let dir = this.getBinParamValue(row, this.selectedPvdBin, 'direction');
-      const rawU = this.getBinParamValue(row, this.selectedPvdBin, 'u_raw');
-      const rawV = this.getBinParamValue(row, this.selectedPvdBin, 'v_raw');
+      const c1 = entry.bin1Row
+        ? this.extractBinVelocityComponents(entry.bin1Row, this.selectedPvdBin)
+        : null;
+      const c2 =
+        combineTwoBins && entry.bin2Row
+          ? this.extractBinVelocityComponents(entry.bin2Row, this.selectedPvdBin2)
+          : null;
 
-      // Calculation fallback from U & V if speed or direction is missing
-      if (
-        (spd == null || isNaN(spd)) &&
-        rawU != null &&
-        rawV != null &&
-        !isNaN(rawU) &&
-        !isNaN(rawV)
-      ) {
-        spd = Math.sqrt(rawU * rawU + rawV * rawV);
-        dir = ((Math.atan2(rawU, rawV) * (180 / Math.PI)) % 360 + 360) % 360;
-      }
+      const validComps = [c1, c2].filter(
+        (c): c is { u: number; v: number; w: number | null } => c !== null
+      );
+      if (validComps.length === 0) continue;
 
-      if (spd == null || isNaN(spd) || spd < 0) continue;
-      if (dir == null || isNaN(dir)) continue;
+      // Component-wise velocity averaging (U, V, W)
+      const u = validComps.reduce((sum, c) => sum + c.u, 0) / validComps.length;
+      const v = validComps.reduce((sum, c) => sum + c.v, 0) / validComps.length;
+      const validWs = validComps
+        .map((c) => c.w)
+        .filter((val): val is number => val !== null && !isNaN(val));
+      const w =
+        validWs.length > 0
+          ? validWs.reduce((sum, val) => sum + val, 0) / validWs.length
+          : null;
 
-      const normDir = (dir % 360 + 360) % 360;
-      const dirTo =
-        this.pvdDirectionConvention === 'FROM'
-          ? (normDir + 180) % 360
-          : normDir;
-      const rad = dirTo * (Math.PI / 180);
-      const u = spd * Math.sin(rad);
-      const v = spd * Math.cos(rad);
+      // Resultant current vector from averaged components
+      const spd = Math.sqrt(u * u + v * v);
+      const dirTo = ((Math.atan2(u, v) * (180 / Math.PI)) % 360 + 360) % 360;
+      const normDir =
+        this.pvdDirectionConvention === 'FROM' ? (dirTo + 180) % 360 : dirTo;
       const spdKnots = spd * 1.94384;
       const compassTo = this.getCompassHeading(dirTo);
 
@@ -8062,7 +8141,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
 
       points.push({
         index: points.length,
-        dateStr: String(row.date),
+        dateStr: entry.dateStr,
         timeMs,
         speed: +(spd.toFixed(3)),
         speedKnots: +(spdKnots.toFixed(3)),
@@ -8071,6 +8150,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         compassTo,
         u: +(u.toFixed(4)),
         v: +(v.toFixed(4)),
+        w: w != null ? +(w.toFixed(4)) : null,
         deltaT: Math.round(deltaT),
         deltaX: +(deltaX.toFixed(2)),
         deltaY: +(deltaY.toFixed(2)),
@@ -8333,10 +8413,15 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
               </div>`
             : '';
 
+          const binHeaderLabel = this.pvdCombineBins
+            ? `Bins ${this.selectedPvdBin} + ${this.selectedPvdBin2} (Vector Avg)`
+            : `Bin ${this.selectedPvdBin}`;
+          const wDisplay = p.w != null ? ` | Vert (W): <b>${p.w.toFixed(3)} m/s</b>` : '';
+
           return `<div style="padding:5px 8px;font-family:inherit;min-width:210px;line-height:1.45;">
             <div style="font-size:11px;color:#94a3b8;margin-bottom:2px;"><i class="pi pi-clock" style="font-size:10px;"></i> ${formattedTime} (Obs #${p.index + 1})</div>
             <div style="font-size:12px;font-weight:700;border-bottom:1px solid rgba(128,128,128,0.2);padding-bottom:3px;margin-bottom:4px;">
-              Bin ${this.selectedPvdBin} Progressive Vector
+              ${binHeaderLabel} Progressive Vector
             </div>
             <div style="font-size:11.5px;display:flex;justify-content:space-between;">
               <span>Current Speed:</span> <b>${p.speed.toFixed(3)} m/s (${p.speedKnots.toFixed(2)} kn)</b>
@@ -8345,7 +8430,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
               <span>Direction (${this.pvdDirectionConvention}):</span> <b>${p.directionTo.toFixed(1)}° (${p.compassTo})</b>
             </div>
             <div style="font-size:11px;color:#94a3b8;margin-top:2px;">
-              East Velocity (U): <b>${p.u.toFixed(3)} m/s</b> | North (V): <b>${p.v.toFixed(3)} m/s</b>
+              East Velocity (U): <b>${p.u.toFixed(3)} m/s</b> | North (V): <b>${p.v.toFixed(3)} m/s</b>${wDisplay}
             </div>
             <div style="font-size:11px;border-top:1px solid rgba(128,128,128,0.15);margin-top:4px;padding-top:3px;">
               Interval &Delta;t: <b>${this.formatPvdDuration(p.deltaT * 1000)}</b> | Step: &Delta;E <b>${p.deltaX.toFixed(1)}m</b>, &Delta;N <b>${p.deltaY.toFixed(1)}m</b>
@@ -8510,7 +8595,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
         feature: {
           saveAsImage: {
             title: 'Save Image',
-            name: `PVD_${this.selectedFiles[0]?.file_name || 'ADCP'}_Bin${this.selectedPvdBin}`,
+            name: `PVD_${this.selectedFiles[0]?.file_name || 'ADCP'}_${this.pvdCombineBins ? `Bins${this.selectedPvdBin}_${this.selectedPvdBin2}` : `Bin${this.selectedPvdBin}`}`,
             backgroundColor: bgColor || '#ffffff',
             pixelRatio: 2,
           },
@@ -8866,6 +8951,24 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
+  togglePvdCombineBins(): void {
+    if (this.availableBins.length < 2) return;
+    this.pvdCombineBins = !this.pvdCombineBins;
+    if (this.pvdCombineBins) {
+      if (
+        !this.availableBins.includes(this.selectedPvdBin2) ||
+        this.selectedPvdBin2 === this.selectedPvdBin
+      ) {
+        const idx = this.availableBins.indexOf(this.selectedPvdBin);
+        this.selectedPvdBin2 =
+          this.availableBins[idx + 1] ?? this.availableBins[Math.max(0, idx - 1)];
+      }
+    }
+    this.pausePvdAnimation();
+    this.pvdAnimIndex = 0;
+    this.renderProgressiveVector();
+  }
+
   onPvdBinChange(): void {
     this.pausePvdAnimation();
     this.pvdAnimIndex = 0;
@@ -8954,6 +9057,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       'Direction_Convention',
       'East_Velocity_U_m_s',
       'North_Velocity_V_m_s',
+      'Vertical_Velocity_W_m_s',
       'Time_Interval_sec',
       'Incremental_East_m',
       'Incremental_North_m',
@@ -8974,6 +9078,7 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       `"${this.pvdDirectionConvention}"`,
       p.u.toFixed(4),
       p.v.toFixed(4),
+      p.w != null ? p.w.toFixed(4) : '',
       p.deltaT,
       p.deltaX.toFixed(2),
       p.deltaY.toFixed(2),
@@ -8990,8 +9095,10 @@ export class AnalyticsComponent implements OnInit, AfterViewInit, OnDestroy {
       '\r\n'
     );
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const fileName = `PVD_${this.selectedFiles[0]?.file_name || 'ADCP'}_Bin${this.selectedPvdBin
-      }_${this.pvdDirectionConvention}.csv`;
+    const binTag = this.pvdCombineBins
+      ? `Bins${this.selectedPvdBin}_${this.selectedPvdBin2}`
+      : `Bin${this.selectedPvdBin}`;
+    const fileName = `PVD_${this.selectedFiles[0]?.file_name || 'ADCP'}_${binTag}_${this.pvdDirectionConvention}.csv`;
 
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

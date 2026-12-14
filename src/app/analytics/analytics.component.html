@@ -266,13 +266,11 @@
         <!-- Visualization Mode: Regular (Default) vs Ebbing & Flooding -->
         <div class="rose-mode-group" title="Switch between Regular Rose Plot and Ebbing & Flooding Analysis">
           <span class="bin-label">Mode:</span>
-          <button type="button" class="bin-action-btn"
-            [class.active-rose-btn]="rosePlotMode === 'regular'"
+          <button type="button" class="bin-action-btn" [class.active-rose-btn]="rosePlotMode === 'regular'"
             (click)="setRosePlotMode('regular')">
             Regular Rose Plot
           </button>
-          <button type="button" class="bin-action-btn"
-            [class.active-rose-btn]="rosePlotMode === 'ebb_flood'"
+          <button type="button" class="bin-action-btn" [class.active-rose-btn]="rosePlotMode === 'ebb_flood'"
             (click)="setRosePlotMode('ebb_flood')">
             Ebbing & Flooding
           </button>
@@ -281,13 +279,11 @@
         <!-- Rose Plot Display Mode (Samples vs Percentage) -->
         <div class="rose-mode-group" title="Choose whether Rose Plot shows sample counts or percentage of data">
           <span class="bin-label">Display:</span>
-          <button type="button" class="bin-action-btn"
-            [class.active-rose-btn]="roseDisplayMode === 'samples'"
+          <button type="button" class="bin-action-btn" [class.active-rose-btn]="roseDisplayMode === 'samples'"
             (click)="roseDisplayMode = 'samples'; midpolar()">
             Samples
           </button>
-          <button type="button" class="bin-action-btn"
-            [class.active-rose-btn]="roseDisplayMode === 'percentage'"
+          <button type="button" class="bin-action-btn" [class.active-rose-btn]="roseDisplayMode === 'percentage'"
             (click)="roseDisplayMode = 'percentage'; midpolar()">
             Percentage (%)
           </button>
@@ -339,13 +335,15 @@
             </div>
             <div class="ef-control" *ngIf="ebbFloodConfig.tideSource === 'external_csv'">
               <label>Upload Tide CSV (timestamp, level)</label>
-              <input type="file" accept=".csv,.txt" (change)="onExternalTideFileSelected($event)" class="ef-file-input" />
-              <span *ngIf="externalTideFileName" class="ef-hint">{{ externalTideFileName }} ({{ externalTidePoints.length }} pts)</span>
+              <input type="file" accept=".csv,.txt" (change)="onExternalTideFileSelected($event)"
+                class="ef-file-input" />
+              <span *ngIf="externalTideFileName" class="ef-hint">{{ externalTideFileName }} ({{
+                externalTidePoints.length }} pts)</span>
             </div>
             <div class="ef-control">
               <label>Phase Offset (min)</label>
-              <input type="number" [(ngModel)]="ebbFloodConfig.tidePhaseOffsetMin"
-                (ngModelChange)="midpolar()" class="flow-custom-input ef-input" />
+              <input type="number" [(ngModel)]="ebbFloodConfig.tidePhaseOffsetMin" (ngModelChange)="midpolar()"
+                class="flow-custom-input ef-input" />
             </div>
           </ng-container>
 
@@ -373,13 +371,16 @@
                 <option value="percent">Percent (%)</option>
               </select>
               <input *ngIf="ebbFloodConfig.sampleSubsetMode === 'count'" type="number" min="1"
-                [(ngModel)]="ebbFloodConfig.sampleSubsetCount" (ngModelChange)="midpolar()" class="flow-custom-input ef-input" />
+                [(ngModel)]="ebbFloodConfig.sampleSubsetCount" (ngModelChange)="midpolar()"
+                class="flow-custom-input ef-input" />
               <input *ngIf="ebbFloodConfig.sampleSubsetMode === 'percent'" type="number" min="1" max="100"
-                [(ngModel)]="ebbFloodConfig.sampleSubsetPercent" (ngModelChange)="midpolar()" class="flow-custom-input ef-input" />
+                [(ngModel)]="ebbFloodConfig.sampleSubsetPercent" (ngModelChange)="midpolar()"
+                class="flow-custom-input ef-input" />
             </div>
           </div>
 
-          <label class="rose-resultant-toggle" style="align-self: flex-end;" *ngIf="ebbFloodConfig.displayMode === 'combined'">
+          <label class="rose-resultant-toggle" style="align-self: flex-end;"
+            *ngIf="ebbFloodConfig.displayMode === 'combined'">
             <input type="checkbox" [(ngModel)]="ebbFloodConfig.showSlackWater" (ngModelChange)="midpolar()" />
             <span>Show Slack Water</span>
           </label>
@@ -473,7 +474,8 @@
                 </tbody>
               </table>
               <div class="ef-slack-foot">
-                Total Valid: <b>{{ ef.totalValid }}</b> &bull; Slack/Unclassified: <b>{{ ef.slackCount }}</b> ({{ ef.slackPct }}%)
+                Total Valid: <b>{{ ef.totalValid }}</b> &bull; Slack/Unclassified: <b>{{ ef.slackCount }}</b> ({{
+                ef.slackPct }}%)
               </div>
             </div>
           </div>
@@ -1046,10 +1048,26 @@
         <div class="pvd-controls-row">
           <!-- Bin Selection Dropdown -->
           <div class="pvd-control-group" *ngIf="availableBinOptions.length > 0">
-            <label class="pvd-control-label"><i class="pi pi-filter"></i> Bin:</label>
+            <label class="pvd-control-label"><i class="pi pi-filter"></i> {{ pvdCombineBins ? 'Bin 1:' : 'Bin:'
+              }}</label>
             <p-select [options]="availableBinOptions" [(ngModel)]="selectedPvdBin" optionLabel="label"
               optionValue="value" (onChange)="onPvdBinChange()" [style]="{ minWidth: '8.5rem' }">
             </p-select>
+          </div>
+
+          <!-- Combine 2 Bins (Vector Averaging) -->
+          <div class="pvd-control-group" *ngIf="availableBinOptions.length > 1">
+            <button type="button" class="pvd-toggle-pill-btn" [class.active]="pvdCombineBins"
+              (click)="togglePvdCombineBins()" title="Combine 2 bins using component-wise velocity averaging (U, V, W)">
+              <i class="pi pi-sliders-h"></i>
+              <span>Combine 2 Bins</span>
+            </button>
+            <ng-container *ngIf="pvdCombineBins">
+              <label class="pvd-control-label">Bin 2:</label>
+              <p-select [options]="availableBinOptions" [(ngModel)]="selectedPvdBin2" optionLabel="label"
+                optionValue="value" (onChange)="onPvdBinChange()" [style]="{ minWidth: '8.5rem' }">
+              </p-select>
+            </ng-container>
           </div>
 
           <!-- Date Range Picker -->
@@ -1234,7 +1252,8 @@
 
       <!-- No Data / No Bins Warning -->
       <div *ngIf="pvdPrecomputedPoints.length === 0" class="no-bins-warning">
-        <span>No current velocity data available for Progressive Vector in Bin {{ selectedPvdBin }}.</span>
+        <span>No current velocity data available for Progressive Vector in {{ pvdCombineBins ? ('Bins ' + selectedPvdBin
+          + ' & ' + selectedPvdBin2) : ('Bin ' + selectedPvdBin) }}.</span>
       </div>
 
       <!-- Interactive ECharts PVD Diagram -->

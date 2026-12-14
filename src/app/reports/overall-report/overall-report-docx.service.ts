@@ -611,30 +611,30 @@ export class OverallReportDocxService {
       parts.push(pXml('Please refer to the graphs below for more details:'));
 
       // 3-panel Spring Rose Plots in a clean borderless 3-col table row
-      const spBot = registerImage(this.charts.renderRosePlotFromDistribution(loc.springDistributions.bottom, `${loc.locationName} Flooding/Ebbing current (Bottom)`));
-      const spMid = registerImage(this.charts.renderRosePlotFromDistribution(loc.springDistributions.mid, `${loc.locationName} Flooding/Ebbing current (Mid)`));
-      const spSur = registerImage(this.charts.renderRosePlotFromDistribution(loc.springDistributions.surface, `${loc.locationName} Flooding/Ebbing current (Surface)`));
+      const spBot = registerImage(this.charts.renderFloodEbbRosePlot(loc, 'spring', 'Bottom'));
+      const spMid = registerImage(this.charts.renderFloodEbbRosePlot(loc, 'spring', 'Mid'));
+      const spSur = registerImage(this.charts.renderFloodEbbRosePlot(loc, 'spring', 'Surface'));
       parts.push(
         `<w:tbl><w:tblPr><w:tblW w:w="10200" w:type="dxa"/><w:jc w:val="center"/></w:tblPr><w:tr>` +
-        `<w:tc><w:tcPr><w:tcW w:w="3400" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${imageRunXml(spBot, 54, 48, 'Spring Bottom')}</w:p></w:tc>` +
-        `<w:tc><w:tcPr><w:tcW w:w="3400" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${imageRunXml(spMid, 54, 48, 'Spring Mid')}</w:p></w:tc>` +
-        `<w:tc><w:tcPr><w:tcW w:w="3400" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${imageRunXml(spSur, 54, 48, 'Spring Surface')}</w:p></w:tc>` +
+        `<w:tc><w:tcPr><w:tcW w:w="3400" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${imageRunXml(spBot, 54, 48, 'Spring Bottom')}</w:p>${pXml(`${loc.locationName} Flooding/Ebbing current (Bottom)`, { italic: true, sizePt: 8, align: 'center', spaceAfter: 40 })}</w:tc>` +
+        `<w:tc><w:tcPr><w:tcW w:w="3400" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${imageRunXml(spMid, 54, 48, 'Spring Mid')}</w:p>${pXml(`${loc.locationName} Flooding/Ebbing current (Mid)`, { italic: true, sizePt: 8, align: 'center', spaceAfter: 40 })}</w:tc>` +
+        `<w:tc><w:tcPr><w:tcW w:w="3400" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${imageRunXml(spSur, 54, 48, 'Spring Surface')}</w:p>${pXml(`${loc.locationName} Flooding/Ebbing current (Surface)`, { italic: true, sizePt: 8, align: 'center', spaceAfter: 40 })}</w:tc>` +
         `</w:tr></w:tbl>`
       );
-      parts.push(pXml(`Spring Tides - Speed & Direction during Flooding & Ebbing Tides at ${loc.locationName}`, { italic: true, sizePt: 8.5, align: 'center', spaceAfter: 120 }));
+      parts.push(pXml(`Spring Tides - Speed & Direction during Flooding & Ebbing tides at ${loc.locationName}`, { italic: true, sizePt: 8.5, align: 'center', spaceAfter: 120 }));
 
       // 3-panel Neap Rose Plots
-      const npBot = registerImage(this.charts.renderRosePlotFromDistribution(loc.neapDistributions.bottom, `${loc.locationName} Flooding/Ebbing current (Bottom)`));
-      const npMid = registerImage(this.charts.renderRosePlotFromDistribution(loc.neapDistributions.mid, `${loc.locationName} Flooding/Ebbing current (Mid)`));
-      const npSur = registerImage(this.charts.renderRosePlotFromDistribution(loc.neapDistributions.surface, `${loc.locationName} Flooding/Ebbing current (Surface)`));
+      const npBot = registerImage(this.charts.renderFloodEbbRosePlot(loc, 'neap', 'Bottom'));
+      const npMid = registerImage(this.charts.renderFloodEbbRosePlot(loc, 'neap', 'Mid'));
+      const npSur = registerImage(this.charts.renderFloodEbbRosePlot(loc, 'neap', 'Surface'));
       parts.push(
         `<w:tbl><w:tblPr><w:tblW w:w="10200" w:type="dxa"/><w:jc w:val="center"/></w:tblPr><w:tr>` +
-        `<w:tc><w:tcPr><w:tcW w:w="3400" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${imageRunXml(npBot, 54, 48, 'Neap Bottom')}</w:p></w:tc>` +
-        `<w:tc><w:tcPr><w:tcW w:w="3400" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${imageRunXml(npMid, 54, 48, 'Neap Mid')}</w:p></w:tc>` +
-        `<w:tc><w:tcPr><w:tcW w:w="3400" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${imageRunXml(npSur, 54, 48, 'Neap Surface')}</w:p></w:tc>` +
+        `<w:tc><w:tcPr><w:tcW w:w="3400" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${imageRunXml(npBot, 54, 48, 'Neap Bottom')}</w:p>${pXml(`${loc.locationName} Flooding/Ebbing current (Bottom)`, { italic: true, sizePt: 8, align: 'center', spaceAfter: 40 })}</w:tc>` +
+        `<w:tc><w:tcPr><w:tcW w:w="3400" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${imageRunXml(npMid, 54, 48, 'Neap Mid')}</w:p>${pXml(`${loc.locationName} Flooding/Ebbing current (Mid)`, { italic: true, sizePt: 8, align: 'center', spaceAfter: 40 })}</w:tc>` +
+        `<w:tc><w:tcPr><w:tcW w:w="3400" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${imageRunXml(npSur, 54, 48, 'Neap Surface')}</w:p>${pXml(`${loc.locationName} Flooding/Ebbing current (Surface)`, { italic: true, sizePt: 8, align: 'center', spaceAfter: 40 })}</w:tc>` +
         `</w:tr></w:tbl>`
       );
-      parts.push(pXml(`Neap Tides - Speed & Direction during Flooding & Ebbing Tides at ${loc.locationName}`, { italic: true, sizePt: 8.5, align: 'center', spaceAfter: 120 }));
+      parts.push(pXml(`Neap Tides - Speed & Direction during Flooding & Ebbing tides at ${loc.locationName}`, { italic: true, sizePt: 8.5, align: 'center', spaceAfter: 120 }));
 
       parts.push(
         imageParagraphXml(

@@ -559,23 +559,24 @@
       </h1>
 
       <!-- Folder Upload & File Upload Buttons -->
-      <div class="file-upload" *ngIf="uploaded_files.length === 0" style="display: flex; flex-direction: column; gap: 10px;">
-        <input type="file" autocomplete="off" data-1p-ignore="true" data-lpignore="true"
-          id="folderUpload" accept=".xlsx, .xls, .csv, .nmea, .prf, .arg" (change)="onFilesSelected($event)" multiple
-          webkitdirectory />
+      <div class="file-upload" *ngIf="uploaded_files.length === 0"
+        style="display: flex; flex-direction: column; gap: 10px;">
+        <input type="file" autocomplete="off" data-1p-ignore="true" data-lpignore="true" id="folderUpload"
+          accept=".xlsx, .xls, .csv, .nmea, .prf, .arg" (change)="onFilesSelected($event)" multiple webkitdirectory />
         <label for="folderUpload" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px;">
           <i class="pi pi-folder-open"></i> Folder Upload
         </label>
 
-        <input type="file" autocomplete="off" data-1p-ignore="true" data-lpignore="true"
-          id="fileUpload" accept=".xlsx, .xls, .csv, .nmea, .prf, .arg" (change)="onFilesSelected($event)" multiple />
+        <input type="file" autocomplete="off" data-1p-ignore="true" data-lpignore="true" id="fileUpload"
+          accept=".xlsx, .xls, .csv, .nmea, .prf, .arg" (change)="onFilesSelected($event)" multiple />
         <label for="fileUpload" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px;">
           <i class="pi pi-file"></i> Upload File
         </label>
 
         <div *ngIf="FileName !== ''" class="file-name lab">{{ FileName }}</div>
       </div>
-      <span *ngIf="uploaded_files.length === 0" style="color: red; font-size: 12px; margin: -6px 0 0 0; text-align: center;">Upload only .xlsx,
+      <span *ngIf="uploaded_files.length === 0"
+        style="color: red; font-size: 12px; margin: -6px 0 0 0; text-align: center;">Upload only .xlsx,
         .xls, .csv, .nmea, .prf, .arg file format</span>
       <div class="uploaded_files" style="margin-left: 40px">
         <p *ngFor="let file of uploaded_files" [ngStyle]="{
@@ -595,6 +596,12 @@
           <option value="downward">Downward</option>
           <option value="upward">Upward</option>
         </select>
+      </div>
+      <div style="width: 90%; margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
+        <p style="margin: 0; font-size: 13px; font-weight: 600; color: var(--font-color);">Magnetic Variation</p>
+        <input type="number" step="any" autocomplete="off" data-1p-ignore="true" data-lpignore="true" placeholder="0"
+          [(ngModel)]="magneticVariation"
+          style="width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-color, rgba(148, 163, 184, 0.45)); background: var(--background-color); color: var(--font-color); font-size: 13px;" />
       </div>
       <div style="width: 90%; margin-top: 10px" *ngIf="historyData.length !== 0">
         <!-- Tabs for From Unit / To Unit -->

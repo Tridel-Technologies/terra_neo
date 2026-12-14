@@ -76,6 +76,7 @@ export class ImporterComponent implements OnChanges {
   files_list: Folders[] = [];
   allowFolderUpload: boolean = false;
   adcpOrientation: 'downward' | 'upward' = 'downward';
+  magneticVariation: number = 0;
   adcpDepth: string | number | null = null;
   adcpBlankSpace: string | number | null = null;
   adcpBinInterval: string | number | null = null;
@@ -1622,6 +1623,7 @@ export class ImporterComponent implements OnChanges {
     this.historyData = [];
     this.FileName = '';
     this.adcpOrientation = 'downward';
+    this.magneticVariation = 0;
     this.adcpDepth = null;
     this.adcpBlankSpace = null;
     this.adcpBinInterval = null;
@@ -3176,6 +3178,49 @@ export class ImporterComponent implements OnChanges {
     );
   }
 
+  private applyMagneticVariation(dataset: { [fileName: string]: any[] }): void {
+    const magVar = Number(this.magneticVariation);
+    if (!Number.isFinite(magVar) || magVar === 0) {
+      return;
+    }
+
+    const dirFrom = this.selectedUnitsFrom['currentDirection'];
+    const isRadiansInput = dirFrom === 'radians';
+
+    const adjustDirection = (val: any): any => {
+      if (val === null || val === undefined || val === '') return val;
+      const num = Number(val);
+      if (!Number.isFinite(num)) return val;
+
+      const deg = isRadiansInput ? (num * 180) / Math.PI : num;
+      let normalized = (((deg + magVar) % 360) + 360) % 360;
+      normalized = Number(normalized.toFixed(6));
+      if (normalized >= 360) {
+        normalized = 0;
+      }
+
+      return isRadiansInput ? (normalized * Math.PI) / 180 : normalized;
+    };
+
+    Object.keys(dataset).forEach((fileName) => {
+      const rows = dataset[fileName];
+      if (!Array.isArray(rows)) return;
+      rows.forEach((row: any) => {
+        if (!row || typeof row !== 'object') return;
+        Object.keys(row).forEach((key) => {
+          const lower = key.toLowerCase();
+          if (
+            lower === 'direction' ||
+            lower === 'current_direction' ||
+            /^bin_\d+_(direction|dir)$/i.test(key)
+          ) {
+            row[key] = adjustDirection(row[key]);
+          }
+        });
+      });
+    });
+  }
+
   private applyUnitConversions(dataset: { [fileName: string]: any[] }): void {
     const simpleFieldMap = {
       speed: 'currentSpeed',
@@ -3536,6 +3581,8 @@ export class ImporterComponent implements OnChanges {
       return;
     }
     this.files_list = [];
+    // Apply magnetic variation only to the processed dataset (not rawPristineFileWiseData)
+    this.applyMagneticVariation(this.fileWiseUploadData);
     // Conversion logic before API call (applied to both processed and raw datasets)
     this.applyUnitConversions(this.fileWiseUploadData);
     this.applyUnitConversions(this.rawPristineFileWiseData);
@@ -3616,6 +3663,7 @@ export class ImporterComponent implements OnChanges {
           this.historyData = [];
           this.FileName = '';
           this.adcpOrientation = 'downward';
+    this.magneticVariation = 0;
           this.adcpDepth = null;
           this.adcpBlankSpace = null;
           this.adcpBinInterval = null;
