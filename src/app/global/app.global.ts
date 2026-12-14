@@ -1,5 +1,9 @@
+import { isDevMode } from '@angular/core';
+
 export class GlobalConfig {
-  baseUrl: string = 'http://localhost:3500/api/';
+  baseUrl: string = isDevMode()
+    ? 'http://localhost:3500/api/'
+    : 'https://neo.trideltechnologiesindia.com/api/';
 
   convertValue(value: number | string, fromUnit: string, toUnit: string): any {
     if (fromUnit === toUnit) return value;

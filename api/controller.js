@@ -1,6 +1,5 @@
 const fs = require("fs").promises;
 const path = require("path");
-const { poo, file } = require("fontawesome");
 const { pool } = require("./db");
 const bcrypt = require("bcrypt");
 // import { promises as fs } from 'fs';
