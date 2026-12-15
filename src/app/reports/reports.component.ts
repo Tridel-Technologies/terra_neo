@@ -2527,7 +2527,11 @@ export class ReportsComponent implements OnInit, OnChanges {
       const afterFontColor =
         this.getCSSVariableValue('--after-font-color') || '#212529';
 
-      const doc = new jsPDF('landscape');
+      const isWideTable = headers.length > 15;
+      const doc = new jsPDF({
+        orientation: 'landscape',
+        format: isWideTable ? 'a3' : 'a4',
+      });
       let startYPos: number | undefined = undefined;
       if (customTitle) {
         doc.setFontSize(13);
@@ -2542,13 +2546,48 @@ export class ReportsComponent implements OnInit, OnChanges {
         );
         startYPos = 25;
       }
+
+      // Repeat key identifying columns (S No, Station ID, Date/TimeStamp) on horizontal page breaks
+      const repeatColumnIndices: number[] = [];
+      if (includeSerial) {
+        repeatColumnIndices.push(0);
+      }
+      const colOffset = includeSerial ? 1 : 0;
+      const columnStyles: { [key: number]: any } = {};
+      if (includeSerial) {
+        columnStyles[0] = { cellWidth: isWideTable ? 11 : 15 };
+      }
+      fields.forEach((field, idx) => {
+        const colIdx = idx + colOffset;
+        const lower = field.toLowerCase();
+        if (
+          lower === 'station_id' ||
+          lower === 'date' ||
+          lower === 'datetime' ||
+          lower === 'timestamp'
+        ) {
+          if (repeatColumnIndices.length < 3) {
+            repeatColumnIndices.push(colIdx);
+          }
+          if (isWideTable) {
+            columnStyles[colIdx] = {
+              minCellWidth: lower === 'station_id' ? 20 : 28,
+            };
+          }
+        }
+      });
+
       autoTable(doc, {
         startY: startYPos,
+        margin: isWideTable
+          ? { top: 10, right: 8, bottom: 10, left: 8 }
+          : undefined,
         head: [headers],
         body: data,
         styles: {
-          fontSize: headers.length > 30 ? 4.5 : headers.length > 15 ? 6 : 8,
-          cellPadding: headers.length > 20 ? 0.5 : 1,
+          fontSize: isWideTable ? 7 : 8,
+          cellPadding: isWideTable ? 1.5 : 1,
+          minCellWidth: isWideTable ? 16 : undefined,
           overflow: 'linebreak',
           valign: 'middle',
           textColor: hexToRgb(fontColor),
@@ -2557,16 +2596,18 @@ export class ReportsComponent implements OnInit, OnChanges {
           fillColor: [41, 128, 185],
           textColor: [255, 255, 255],
           halign: 'center',
-          fontSize: headers.length > 30 ? 5 : headers.length > 15 ? 6.5 : 9,
+          fontSize: isWideTable ? 7.5 : 9,
         },
         bodyStyles: {
           halign: 'center',
         },
-        columnStyles: includeSerial
-          ? {
-            0: { cellWidth: headers.length > 20 ? 10 : 15 },
-          }
-          : {},
+        columnStyles,
+        horizontalPageBreak: isWideTable,
+        horizontalPageBreakBehaviour: 'afterAllRows',
+        horizontalPageBreakRepeat:
+          isWideTable && repeatColumnIndices.length > 0
+            ? repeatColumnIndices
+            : undefined,
         didParseCell: (data) => {
           if (data.section === 'body') {
             const rowIndex = data.row.index;

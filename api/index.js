@@ -5,7 +5,7 @@ const { connectDB } = require("./db");
 const userRouter = require("./router");
 
 const app = express();
-const PORT = process.env.PORT || 3600;
+const PORT = process.env.PORT || 3500;
 
 // Fix CORS for Angular
 app.use(cors());

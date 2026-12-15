@@ -1,16 +1,16 @@
 const { Pool } = require("pg");
 
 const pool = new Pool({
-  // database: "terra-neo-v2",
-  // user: "sa",
-  // password: "Tridel@2025",
-  // port: "5432",
-  // host: "localhost",
-  user: "tridel",
-  password: "3Del@sanmar@2025",
-  host: "trideltechnologiesindia.com",
-  port: 5432,
-  database: "db_neo",
+  database: "terra-neo-v2",
+  user: "sa",
+  password: "Tridel@2025",
+  port: "5432",
+  host: "localhost",
+  // user: "tridel",
+  // password: "3Del@sanmar@2025",
+  // host: "trideltechnologiesindia.com",
+  // port: 5432,
+  // database: "db_neo",
 });
 
 // Ensure required columns and indexes exist efficiently
